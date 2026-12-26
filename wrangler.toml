@@ -1,1 +1,18 @@
-75838dc9-164a-4690-ab43-e7011e93391c
+name = "educore-saas"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public/public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "educore_db"
+database_id = "75838dc9-164a-4690-ab43-e7011e93391c"
+
+[triggers]
+crons = ["0 20 * * *"]
+
+[vars]
+JWT_SECRET = "change-this-secret-in-cloudflare-dashboard-2026"
