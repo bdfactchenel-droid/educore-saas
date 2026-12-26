@@ -103,12 +103,28 @@ function evaluateCombinedTwoPaper(p1: any, p2: any, comboRules: any[], totalFull
   return { total: grandTotal, grade: g.grade, gpa: g.gpa, status: g.gpa > 0 ? 'Pass' : 'Fail', failReason: '', combinedComps };
 }
 
+async function ensureAcademicTables(db: D1Database) {
+  const stmts = [
+    `CREATE TABLE IF NOT EXISTS question_bank (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, class_name TEXT NOT NULL, subject_name TEXT NOT NULL, chapter TEXT DEFAULT '', topic TEXT DEFAULT '', q_type TEXT NOT NULL, difficulty TEXT DEFAULT 'Medium', question_text TEXT NOT NULL, options_json TEXT DEFAULT '[]', correct_answer TEXT DEFAULT '', marks REAL DEFAULT 1, tags TEXT DEFAULT '', created_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS question_papers (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, title TEXT NOT NULL, class_name TEXT NOT NULL, subject_name TEXT NOT NULL, exam_type TEXT DEFAULT 'Written & MCQ', duration_min INTEGER DEFAULT 60, total_marks REAL DEFAULT 0, question_ids_json TEXT NOT NULL, created_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS online_exams (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, title TEXT NOT NULL, class_name TEXT NOT NULL, subject_name TEXT NOT NULL, duration_min INTEGER DEFAULT 30, question_ids_json TEXT NOT NULL, randomize INTEGER DEFAULT 1, is_active INTEGER DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS online_exam_attempts (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, online_exam_id TEXT NOT NULL, student_id TEXT NOT NULL, student_name TEXT NOT NULL, roll INTEGER DEFAULT 0, answers_json TEXT DEFAULT '{}', score REAL DEFAULT 0, total_marks REAL DEFAULT 0, submitted_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS lms_courses (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, title TEXT NOT NULL, class_name TEXT NOT NULL, subject_name TEXT NOT NULL, teacher_name TEXT DEFAULT '', description TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS lms_materials (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, course_id TEXT NOT NULL, chapter TEXT DEFAULT '', material_type TEXT NOT NULL, title TEXT NOT NULL, url_or_content TEXT NOT NULL, schedule_time TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS lms_assignments (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, course_id TEXT NOT NULL, class_name TEXT NOT NULL, title TEXT NOT NULL, description TEXT DEFAULT '', due_date TEXT DEFAULT '', max_marks REAL DEFAULT 10, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS lms_submissions (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, assignment_id TEXT NOT NULL, student_id TEXT NOT NULL, student_name TEXT NOT NULL, answer_text TEXT DEFAULT '', file_url TEXT DEFAULT '', obtained_marks REAL DEFAULT 0, feedback TEXT DEFAULT '', status TEXT DEFAULT 'Submitted', submitted_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS certificates (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, cert_code TEXT UNIQUE NOT NULL, cert_type TEXT NOT NULL, student_id TEXT NOT NULL, student_uid TEXT NOT NULL, student_name TEXT NOT NULL, class_name TEXT NOT NULL, roll INTEGER DEFAULT 0, issue_date TEXT NOT NULL, extra_json TEXT DEFAULT '{}', issued_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`
+  ];
+  await db.batch(stmts.map(s => db.prepare(s)));
+}
+
 async function logAudit(db: D1Database, tid: string | null, email: string, action: string, details: string) {
   await db.prepare('INSERT INTO audit_logs (id, tenant_id, actor_email, action, details) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), tid, email, action, details).run();
 }
 
 const app = new Hono<{ Bindings: Bindings; Variables: { user: AuthUser } }>();
 app.use('/api/*', cors());
+app.onError((err, c) => c.json({ error: err?.message || 'Server error' }, 500));
 
 const requireAuth = async (c: any, next: any) => {
   const token = c.req.header('Authorization')?.replace('Bearer ', ''); if (!token) return c.json({ error: 'Unauthorized' }, 401);
@@ -427,21 +443,30 @@ app.get('/api/bd-exam/run-tests', requireAuth, async (c) => {
   return c.json({ allPassed: tests.every(x => x.ok), tests });
 });
 
-// ---------- QUESTION BANK, ONLINE EXAM, LMS & CERTIFICATES ----------
+// ---------- QUESTION BANK, ONLINE EXAM, LMS & CERTIFICATES (AUTO-HEALING) ----------
+async function fetchHubData(db: D1Database, tid: string) {
+  const [questions, papers, onlineExams, attempts, courses, materials, assignments, submissions, certificates] = await Promise.all([
+    db.prepare('SELECT * FROM question_bank WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200').bind(tid).all(),
+    db.prepare('SELECT * FROM question_papers WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    db.prepare('SELECT * FROM online_exams WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    db.prepare('SELECT * FROM online_exam_attempts WHERE tenant_id = ? ORDER BY submitted_at DESC LIMIT 100').bind(tid).all(),
+    db.prepare('SELECT * FROM lms_courses WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    db.prepare('SELECT * FROM lms_materials WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    db.prepare('SELECT * FROM lms_assignments WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    db.prepare('SELECT * FROM lms_submissions WHERE tenant_id = ? ORDER BY submitted_at DESC LIMIT 100').bind(tid).all(),
+    db.prepare('SELECT * FROM certificates WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100').bind(tid).all()
+  ]);
+  return { questions: questions.results, papers: papers.results, onlineExams: onlineExams.results, attempts: attempts.results, courses: courses.results, materials: materials.results, assignments: assignments.results, submissions: submissions.results, certificates: certificates.results };
+}
+
 app.get('/api/academics/hub', requireAuth, async (c) => {
   const tid = c.get('user').tenantId!;
-  const [questions, papers, onlineExams, attempts, courses, materials, assignments, submissions, certificates] = await Promise.all([
-    c.env.DB.prepare('SELECT * FROM question_bank WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM question_papers WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM online_exams WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM online_exam_attempts WHERE tenant_id = ? ORDER BY submitted_at DESC LIMIT 100').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM lms_courses WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM lms_materials WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM lms_assignments WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM lms_submissions WHERE tenant_id = ? ORDER BY submitted_at DESC LIMIT 100').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM certificates WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100').bind(tid).all()
-  ]);
-  return c.json({ questions: questions.results, papers: papers.results, onlineExams: onlineExams.results, attempts: attempts.results, courses: courses.results, materials: materials.results, assignments: assignments.results, submissions: submissions.results, certificates: certificates.results });
+  try {
+    return c.json(await fetchHubData(c.env.DB, tid));
+  } catch {
+    await ensureAcademicTables(c.env.DB);
+    return c.json(await fetchHubData(c.env.DB, tid));
+  }
 });
 
 app.post('/api/academics/questions', requireAuth, async (c) => {
@@ -521,9 +546,11 @@ app.post('/api/academics/certificates', requireAuth, async (c) => {
 });
 
 app.get('/verify/:code', async (c) => {
-  const cert = await c.env.DB.prepare('SELECT c.*, t.name as school_name, t.eiin FROM certificates c JOIN tenants t ON c.tenant_id = t.id WHERE c.cert_code = ?').bind(c.req.param('code')).first<any>();
-  if (!cert) return c.html('<h2>Invalid or unverified certificate code.</h2>', 404);
-  return c.html(`<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verified Certificate</title></head><body style="font-family:system-ui;background:#F6F8FA;padding:30px"><div style="max-width:520px;margin:auto;background:#fff;border:2px solid #047857;border-radius:8px;padding:24px"><h2 style="color:#047857;margin-top:0">✓ Official Verified Certificate</h2><p><b>Institution:</b> ${esc(cert.school_name)} (EIIN: ${esc(cert.eiin)})</p><p><b>Certificate Type:</b> ${esc(cert.cert_type)}</p><p><b>Certificate No:</b> ${esc(cert.cert_code)}</p><p><b>Student:</b> ${esc(cert.student_name)} (${esc(cert.student_uid)})</p><p><b>Class & Roll:</b> ${esc(cert.class_name)} • Roll ${cert.roll}</p><p><b>Issue Date:</b> ${esc(cert.issue_date)}</p></div></body></html>`);
+  try {
+    const cert = await c.env.DB.prepare('SELECT c.*, t.name as school_name, t.eiin FROM certificates c JOIN tenants t ON c.tenant_id = t.id WHERE c.cert_code = ?').bind(c.req.param('code')).first<any>();
+    if (!cert) return c.html('<h2>Invalid or unverified certificate code.</h2>', 404);
+    return c.html(`<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verified Certificate</title></head><body style="font-family:system-ui;background:#F6F8FA;padding:30px"><div style="max-width:520px;margin:auto;background:#fff;border:2px solid #047857;border-radius:8px;padding:24px"><h2 style="color:#047857;margin-top:0">✓ Official Verified Certificate</h2><p><b>Institution:</b> ${esc(cert.school_name)} (EIIN: ${esc(cert.eiin)})</p><p><b>Certificate Type:</b> ${esc(cert.cert_type)}</p><p><b>Certificate No:</b> ${esc(cert.cert_code)}</p><p><b>Student:</b> ${esc(cert.student_name)} (${esc(cert.student_uid)})</p><p><b>Class & Roll:</b> ${esc(cert.class_name)} • Roll ${cert.roll}</p><p><b>Issue Date:</b> ${esc(cert.issue_date)}</p></div></body></html>`);
+  } catch { return c.html('<h2>Certificate table initializing. Please check once inside Admin.</h2>', 404); }
 });
 
 // ---------- EXISTING SCHOOL CORE ROUTES ----------
@@ -595,6 +622,7 @@ app.post('/api/school/custom-records', requireAuth, async (c) => { const { modul
 app.delete('/api/school/custom-records/:id', requireAuth, async (c) => { await c.env.DB.prepare('DELETE FROM custom_records WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), c.get('user').tenantId).run(); return c.json({ success: true }); });
 app.post('/api/school/tickets', requireAuth, async (c) => { const u = c.get('user'), { subject, message } = await c.req.json(), t = await c.env.DB.prepare('SELECT name FROM tenants WHERE id = ?').bind(u.tenantId).first<any>(); await c.env.DB.prepare('INSERT INTO tickets (id, tenant_id, tenant_name, subject, message) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), u.tenantId, t?.name || '', subject, message).run(); return c.json({ success: true }); });
 app.get('/api/school/export-backup', requireAuth, async (c) => new Response(JSON.stringify(await buildTenantSnapshot(c.env.DB, c.get('user').tenantId!), null, 2), { headers: { 'Content-Type': 'application/json' } }));
+app.all('/api/*', (c) => c.json({ error: 'Route not found: ' + c.req.path }, 404));
 
 // ---------- PUBLIC SCHOOL WEBSITE ----------
 app.get('/api/public/:sub/info', async (c) => { const t = await c.env.DB.prepare('SELECT id, name, subdomain FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first(); return t ? c.json(t) : c.json({ error: 'Not found' }, 404); });
