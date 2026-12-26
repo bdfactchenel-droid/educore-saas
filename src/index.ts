@@ -1,80 +1,16 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-
-type Bindings = {
-  DB: D1Database;
-  ASSETS: Fetcher;
-  JWT_SECRET: string;
-};
-
-type AuthUser = {
-  userId: string;
-  email: string;
-  name: string;
-  role: 'super_admin' | 'school_admin' | 'accountant' | 'teacher';
-  tenantId: string | null;
-};
+import {
+  Bindings, AuthUser, hashPassword, signJWT, esc, requireAuth,
+  logAudit, buildTenantSnapshot, runNightlyMasterBackup, parseJson, DEFAULT_FEATURES, evaluateScore, parseRules
+} from './lib/core';
+import superRoutes from './routes/super';
+import examRoutes from './routes/exams';
 
 const app = new Hono<{ Bindings: Bindings; Variables: { user: AuthUser } }>();
 app.use('/api/*', cors());
 
-async function hashPassword(password: string, secret: string): Promise<string> {
-  const data = new TextEncoder().encode(`${password}::${secret.slice(0, 12)}`);
-  const hash = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-async function signJWT(payload: object, secret: string): Promise<string> {
-  const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const body = btoa(JSON.stringify({ ...payload, exp: Date.now() + 86400000 * 7 }));
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${header}.${body}`));
-  return `${header}.${body}.${btoa(String.fromCharCode(...new Uint8Array(sig)))}`;
-}
-
-async function verifyJWT(token: string, secret: string): Promise<AuthUser | null> {
-  try {
-    const [h, b, s] = token.split('.');
-    if (!h || !b || !s) return null;
-    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-    const valid = await crypto.subtle.verify('HMAC', key, Uint8Array.from(atob(s), c => c.charCodeAt(0)), new TextEncoder().encode(`${h}.${b}`));
-    if (!valid) return null;
-    const parsed = JSON.parse(atob(b));
-    return parsed.exp > Date.now() ? (parsed as AuthUser) : null;
-  } catch { return null; }
-}
-
-function calcBDGrade(obtained: number, full = 100) {
-  const pct = (obtained / full) * 100;
-  if (pct >= 80) return { grade: 'A+', gpa: 5.0 };
-  if (pct >= 70) return { grade: 'A', gpa: 4.0 };
-  if (pct >= 60) return { grade: 'A-', gpa: 3.5 };
-  if (pct >= 50) return { grade: 'B', gpa: 3.0 };
-  if (pct >= 40) return { grade: 'C', gpa: 2.0 };
-  if (pct >= 33) return { grade: 'D', gpa: 1.0 };
-  return { grade: 'F', gpa: 0.0 };
-}
-
-function esc(s: unknown) {
-  return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]!));
-}
-
-const requireAuth = async (c: any, next: any) => {
-  const token = c.req.header('Authorization')?.replace('Bearer ', '');
-  if (!token) return c.json({ error: 'Unauthorized' }, 401);
-  const user = await verifyJWT(token, c.env.JWT_SECRET);
-  if (!user) return c.json({ error: 'Session expired' }, 401);
-
-  if (user.role !== 'super_admin' && user.tenantId) {
-    const t = await c.env.DB.prepare('SELECT subscription_status FROM tenants WHERE id = ?').bind(user.tenantId).first<any>();
-    if (!t || t.subscription_status !== 'active') {
-      return c.json({ error: 'Subscription suspended. Your data is safe. Contact provider to renew.', code: 'LOCKED' }, 402);
-    }
-  }
-  c.set('user', user);
-  await next();
-};
-
+// ---------- Auth & Setup ----------
 app.get('/api/auth/has-super-admin', async (c) => {
   const ex = await c.env.DB.prepare("SELECT id FROM users WHERE role = 'super_admin' LIMIT 1").first();
   return c.json({ initialized: !!ex });
@@ -86,131 +22,135 @@ app.post('/api/auth/setup', async (c) => {
   const { name, email, password } = await c.req.json();
   const hash = await hashPassword(password, c.env.JWT_SECRET);
   await c.env.DB.prepare("INSERT INTO users (id, tenant_id, name, email, password_hash, role) VALUES (?, NULL, ?, ?, ?, 'super_admin')")
-    .bind(crypto.randomUUID(), name, email.toLowerCase(), hash).run();
+    .bind(crypto.randomUUID(), name, email.trim().toLowerCase(), hash).run();
   return c.json({ success: true });
 });
 
 app.post('/api/auth/login', async (c) => {
   const { email, password } = await c.req.json();
+  const cleanEmail = String(email || '').trim().toLowerCase();
   const hash = await hashPassword(password, c.env.JWT_SECRET);
   const user = await c.env.DB.prepare(
-    'SELECT id, tenant_id, name, email, role FROM users WHERE email = ? AND password_hash = ? AND is_active = 1'
-  ).bind(email.toLowerCase(), hash).first<any>();
-  if (!user) return c.json({ error: 'Invalid email or password' }, 401);
+    'SELECT id, tenant_id, name, email, role, branch_id, permissions_json FROM users WHERE email = ? AND password_hash = ? AND is_active = 1'
+  ).bind(cleanEmail, hash).first<any>();
+
+  const ip = c.req.header('cf-connecting-ip') || '';
+  const ua = c.req.header('user-agent') || '';
+  if (!user) {
+    await c.env.DB.prepare("INSERT INTO login_history (id, user_email, ip_address, user_agent, status) VALUES (?, ?, ?, ?, 'FAILED')")
+      .bind(crypto.randomUUID(), cleanEmail, ip, ua).run();
+    return c.json({ error: 'Invalid email or password' }, 401);
+  }
+
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(new Date().toISOString(), user.id),
+    c.env.DB.prepare("INSERT INTO login_history (id, tenant_id, user_email, ip_address, user_agent, status) VALUES (?, ?, ?, ?, ?, 'SUCCESS')")
+      .bind(crypto.randomUUID(), user.tenant_id, cleanEmail, ip, ua)
+  ]);
 
   let tenant = null;
-  if (user.tenant_id) {
-    tenant = await c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(user.tenant_id).first();
-  }
-  const token = await signJWT({ userId: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenant_id }, c.env.JWT_SECRET);
+  if (user.tenant_id) tenant = await c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(user.tenant_id).first();
+  const token = await signJWT({ userId: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenant_id, branchId: user.branch_id }, c.env.JWT_SECRET);
   return c.json({ token, user, tenant });
 });
 
-app.get('/api/super/overview', requireAuth, async (c) => {
-  if (c.get('user').role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
-  const [tenants, deleted, backups, tickets] = await Promise.all([
-    c.env.DB.prepare('SELECT * FROM tenants ORDER BY created_at DESC').all(),
-    c.env.DB.prepare('SELECT s.*, t.name as tenant_name FROM students s LEFT JOIN tenants t ON s.tenant_id = t.id WHERE s.is_deleted = 1 ORDER BY s.deleted_at DESC').all(),
-    c.env.DB.prepare('SELECT b.id, b.tenant_id, b.record_count, b.created_at, t.name as tenant_name FROM master_backups b LEFT JOIN tenants t ON b.tenant_id = t.id ORDER BY b.created_at DESC LIMIT 30').all(),
-    c.env.DB.prepare('SELECT * FROM tickets ORDER BY created_at DESC').all()
-  ]);
-  return c.json({ tenants: tenants.results, deletedStudents: deleted.results, backups: backups.results, tickets: tickets.results });
-});
+// Mount Modular Enterprise Routes
+app.route('/api/super', superRoutes);
+app.route('/api/exams', examRoutes);
 
-app.post('/api/super/tenants', requireAuth, async (c) => {
-  if (c.get('user').role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
-  const { name, subdomain, eiin, phone, address, planName, monthlyFee, adminName, adminEmail, adminPassword } = await c.req.json();
-  const cleanSub = subdomain.toLowerCase().replace(/[^a-z0-9-]/g, '');
-  const tenantId = crypto.randomUUID();
-  const hash = await hashPassword(adminPassword, c.env.JWT_SECRET);
-  const expires = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
-
-  await c.env.DB.batch([
-    c.env.DB.prepare('INSERT INTO tenants (id, name, subdomain, eiin, phone, address, plan_name, monthly_fee, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(tenantId, name, cleanSub, eiin || '', phone || '', address || '', planName || 'Pro Monthly', Number(monthlyFee || 2500), expires),
-    c.env.DB.prepare("INSERT INTO users (id, tenant_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?, 'school_admin')")
-      .bind(crypto.randomUUID(), tenantId, adminName, adminEmail.toLowerCase(), hash),
-    c.env.DB.prepare('INSERT INTO notices (id, tenant_id, title, published_date) VALUES (?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), tenantId, `${name} — Online Portal & Admission Open`, new Date().toISOString().slice(0, 10))
-  ]);
-  return c.json({ success: true, tenantId, subdomain: cleanSub });
-});
-
-app.patch('/api/super/tenants/:id', requireAuth, async (c) => {
-  if (c.get('user').role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
-  const { status, smsAdd, extendDays } = await c.req.json();
-  if (status) {
-    await c.env.DB.prepare('UPDATE tenants SET subscription_status = ? WHERE id = ?').bind(status, c.req.param('id')).run();
-  }
-  if (smsAdd) {
-    await c.env.DB.prepare('UPDATE tenants SET sms_balance = sms_balance + ? WHERE id = ?').bind(Number(smsAdd), c.req.param('id')).run();
-  }
-  if (extendDays) {
-    const newExp = new Date(Date.now() + Number(extendDays) * 86400000).toISOString().slice(0, 10);
-    await c.env.DB.prepare("UPDATE tenants SET expires_at = ?, subscription_status = 'active' WHERE id = ?").bind(newExp, c.req.param('id')).run();
-  }
-  return c.json({ success: true });
-});
-
-app.post('/api/super/vault/restore-student/:id', requireAuth, async (c) => {
-  if (c.get('user').role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
-  await c.env.DB.prepare('UPDATE students SET is_deleted = 0, deleted_at = NULL, deleted_by = NULL WHERE id = ?').bind(c.req.param('id')).run();
-  return c.json({ success: true });
-});
-
-app.post('/api/super/vault/snapshot-now', requireAuth, async (c) => {
-  if (c.get('user').role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
-  await runNightlyMasterBackup(c.env);
-  return c.json({ success: true });
-});
-
-app.get('/api/super/vault/download-snapshot/:id', requireAuth, async (c) => {
-  if (c.get('user').role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
-  const row = await c.env.DB.prepare('SELECT snapshot_json FROM master_backups WHERE id = ?').bind(c.req.param('id')).first<any>();
-  if (!row) return c.json({ error: 'Not found' }, 404);
-  return new Response(row.snapshot_json, { headers: { 'Content-Type': 'application/json' } });
-});
-
-app.patch('/api/super/tickets/:id', requireAuth, async (c) => {
-  if (c.get('user').role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
-  const { reply } = await c.req.json();
-  await c.env.DB.prepare("UPDATE tickets SET reply = ?, status = 'Resolved' WHERE id = ?").bind(reply, c.req.param('id')).run();
-  return c.json({ success: true });
-});
-
+// ---------- School Enterprise Dashboard & Modules ----------
 app.get('/api/school/dashboard', requireAuth, async (c) => {
   const tid = c.get('user').tenantId;
-  const [tenant, students, apps, fees, ledger, inventory, marks, routines, staff, notices, diaries, tickets, users] = await Promise.all([
-    c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(tid).first(),
-    c.env.DB.prepare('SELECT * FROM students WHERE tenant_id = ? AND is_deleted = 0 ORDER BY class_name, roll ASC').bind(tid).all(),
-    c.env.DB.prepare("SELECT * FROM admissions WHERE tenant_id = ? AND status = 'pending' ORDER BY created_at DESC").bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM fee_invoices WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM ledger_entries WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100').bind(tid).all(),
+  const branchId = c.req.query('branch') || '';
+  const sessionFilter = c.req.query('session') || '';
+  const today = new Date().toISOString().slice(0, 10);
+
+  const [tenant, branches, sessions, students, apps, attendanceToday, fees, ledger, inventory, marks, exams, subjects, routines, staff, notices, diaries, tickets, users, customModules, customRecords, auditLogs] = await Promise.all([
+    c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(tid).first<any>(),
+    c.env.DB.prepare('SELECT * FROM branches WHERE tenant_id = ?').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM academic_sessions WHERE tenant_id = ?').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM students WHERE tenant_id = ? AND is_deleted = 0 ORDER BY class_name, roll ASC').bind(tid).all<any>(),
+    c.env.DB.prepare("SELECT * FROM admissions WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100").bind(tid).all(),
+    c.env.DB.prepare('SELECT status, COUNT(*) as cnt FROM attendance WHERE tenant_id = ? AND att_date = ? GROUP BY status').bind(tid, today).all<any>(),
+    c.env.DB.prepare('SELECT * FROM fee_invoices WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 150').bind(tid).all<any>(),
+    c.env.DB.prepare('SELECT * FROM ledger_entries WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 150').bind(tid).all<any>(),
     c.env.DB.prepare('SELECT * FROM inventory_items WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM exam_marks WHERE tenant_id = ? ORDER BY class_name, roll ASC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM exam_marks WHERE tenant_id = ? ORDER BY class_name, roll ASC LIMIT 200').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM exams WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM subjects WHERE tenant_id = ? ORDER BY class_name, subject_name').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM routines WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM staff WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM notices WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM diaries WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 30').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM tickets WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT id, name, email, role, is_active FROM users WHERE tenant_id = ?').bind(tid).all(),
+    c.env.DB.prepare('SELECT id, name, email, role, branch_id, is_active, last_login_at FROM users WHERE tenant_id = ?').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM custom_modules WHERE tenant_id = ? ORDER BY created_at ASC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM custom_records WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM audit_logs WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 30').bind(tid).all()
   ]);
+
+  let filteredStudents = students.results;
+  if (branchId && branchId !== 'all') filteredStudents = filteredStudents.filter((s: any) => (s.branch_id || 'main') === branchId);
+  if (sessionFilter && sessionFilter !== 'all') filteredStudents = filteredStudents.filter((s: any) => (s.session_year || '2026') === sessionFilter);
+
+  const presentToday = attendanceToday.results.find((a: any) => a.status === 'Present')?.cnt || 0;
+  const absentToday = attendanceToday.results.find((a: any) => a.status === 'Absent')?.cnt || 0;
+
   return c.json({
-    tenant, students: students.results, admissions: apps.results, fees: fees.results,
-    ledger: ledger.results, inventory: inventory.results, marks: marks.results,
+    tenant, features: parseJson(tenant?.features_json, DEFAULT_FEATURES),
+    branches: branches.results, sessions: sessions.results,
+    students: filteredStudents, allStudentsCount: students.results.length,
+    admissions: apps.results,
+    stats: { presentToday, absentToday },
+    fees: fees.results, ledger: ledger.results, inventory: inventory.results,
+    marks: marks.results, exams: exams.results, subjects: subjects.results,
     routines: routines.results, staff: staff.results, notices: notices.results,
-    diaries: diaries.results, tickets: tickets.results, users: users.results
+    diaries: diaries.results, tickets: tickets.results, users: users.results,
+    customModules: customModules.results, customRecords: customRecords.results,
+    auditLogs: auditLogs.results
   });
 });
 
+// Branches & Academic Sessions
+app.post('/api/school/branches', requireAuth, async (c) => {
+  const { name, code, address, phone } = await c.req.json();
+  await c.env.DB.prepare('INSERT INTO branches (id, tenant_id, name, code, address, phone) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), c.get('user').tenantId, name, code.toUpperCase(), address || '', phone || '').run();
+  return c.json({ success: true });
+});
+
+app.post('/api/school/sessions', requireAuth, async (c) => {
+  const { sessionName, startDate, endDate } = await c.req.json();
+  await c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, start_date, end_date) VALUES (?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), c.get('user').tenantId, sessionName, startDate || '', endDate || '').run();
+  return c.json({ success: true });
+});
+
+// Students 360 CRUD, Status, Bulk & Migration
 app.post('/api/school/students', requireAuth, async (c) => {
-  const tid = c.get('user').tenantId;
+  const user = c.get('user');
   const b = await c.req.json();
   const uid = 'STD-' + Math.floor(10000 + Math.random() * 90000);
+  const admNo = b.admissionNo || ('ADM-' + new Date().getFullYear() + '-' + Math.floor(100 + Math.random() * 900));
   await c.env.DB.prepare(
-    'INSERT INTO students (id, tenant_id, student_uid, name, class_name, section, shift, group_name, roll, guardian_phone, blood_group, session_year) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(crypto.randomUUID(), tid, uid, b.name, b.className, b.section || 'A', b.shift || 'Day', b.groupName || 'General', Number(b.roll), b.guardianPhone, b.bloodGroup || 'N/A', b.sessionYear || '2026').run();
-  return c.json({ success: true, uid });
+    'INSERT INTO students (id, tenant_id, branch_id, student_uid, admission_no, name, class_name, section, shift, group_name, roll, gender, dob, father_name, mother_name, guardian_name, guardian_phone, emergency_phone, present_address, permanent_address, previous_institution, blood_group, session_year, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).bind(
+    crypto.randomUUID(), user.tenantId, b.branchId || 'main', uid, admNo, b.name, b.className, b.section || 'A',
+    b.shift || 'Day', b.groupName || 'General', Number(b.roll), b.gender || 'Male', b.dob || '',
+    b.fatherName || '', b.motherName || '', b.guardianName || '', b.guardianPhone, b.emergencyPhone || '',
+    b.presentAddress || '', b.permanentAddress || '', b.previousInstitution || '', b.bloodGroup || 'N/A', b.sessionYear || '2026', 'Active'
+  ).run();
+  await logAudit(c.env.DB, user.tenantId, user.email, 'ADD_STUDENT', `${b.name} (${uid})`);
+  return c.json({ success: true, uid, admNo });
+});
+
+app.patch('/api/school/students/:id/status', requireAuth, async (c) => {
+  const user = c.get('user');
+  const { status, className, section } = await c.req.json();
+  await c.env.DB.prepare('UPDATE students SET status = COALESCE(?, status), class_name = COALESCE(?, class_name), section = COALESCE(?, section) WHERE id = ? AND tenant_id = ?')
+    .bind(status ?? null, className ?? null, section ?? null, c.req.param('id'), user.tenantId).run();
+  await logAudit(c.env.DB, user.tenantId, user.email, 'UPDATE_STUDENT_STATUS', `Student ${c.req.param('id')} -> ${status || className}`);
+  return c.json({ success: true });
 });
 
 app.post('/api/school/students/bulk', requireAuth, async (c) => {
@@ -218,18 +158,19 @@ app.post('/api/school/students/bulk', requireAuth, async (c) => {
   const { rows } = await c.req.json();
   const stmts = (rows || []).slice(0, 200).map((r: any) =>
     c.env.DB.prepare(
-      'INSERT INTO students (id, tenant_id, student_uid, name, class_name, section, group_name, roll, guardian_phone, blood_group) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    ).bind(crypto.randomUUID(), tid, 'STD-' + Math.floor(10000 + Math.random() * 90000), r.name, r.className, r.section || 'A', r.groupName || 'General', Number(r.roll || 1), r.guardianPhone || '01700000000', r.bloodGroup || 'N/A')
+      'INSERT INTO students (id, tenant_id, student_uid, name, class_name, section, group_name, roll, guardian_phone, blood_group, gender) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(crypto.randomUUID(), tid, 'STD-' + Math.floor(10000 + Math.random() * 90000), r.name, r.className, r.section || 'A', r.groupName || 'General', Number(r.roll || 1), r.guardianPhone || '01700000000', r.bloodGroup || 'N/A', r.gender || 'Male')
   );
   if (stmts.length) await c.env.DB.batch(stmts);
   return c.json({ success: true, imported: stmts.length });
 });
 
 app.post('/api/school/students/migrate', requireAuth, async (c) => {
-  const tid = c.get('user').tenantId;
+  const user = c.get('user');
   const { fromClass, toClass, newSession } = await c.req.json();
-  await c.env.DB.prepare('UPDATE students SET class_name = ?, session_year = ? WHERE tenant_id = ? AND class_name = ? AND is_deleted = 0')
-    .bind(toClass, newSession || '2027', tid, fromClass).run();
+  await c.env.DB.prepare("UPDATE students SET class_name = ?, session_year = ? WHERE tenant_id = ? AND class_name = ? AND is_deleted = 0 AND status = 'Active'")
+    .bind(toClass, newSession || '2027', user.tenantId, fromClass).run();
+  await logAudit(c.env.DB, user.tenantId, user.email, 'PROMOTE_CLASS', `${fromClass} -> ${toClass} (${newSession})`);
   return c.json({ success: true });
 });
 
@@ -237,6 +178,7 @@ app.delete('/api/school/students/:id', requireAuth, async (c) => {
   const user = c.get('user');
   await c.env.DB.prepare('UPDATE students SET is_deleted = 1, deleted_at = ?, deleted_by = ? WHERE id = ? AND tenant_id = ?')
     .bind(new Date().toISOString(), user.email, c.req.param('id'), user.tenantId).run();
+  await logAudit(c.env.DB, user.tenantId, user.email, 'SOFT_DELETE_STUDENT', `Soft deleted ${c.req.param('id')}`);
   return c.json({ success: true });
 });
 
@@ -245,13 +187,19 @@ app.post('/api/school/admissions/:id/approve', requireAuth, async (c) => {
   const appRow = await c.env.DB.prepare('SELECT * FROM admissions WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), tid).first<any>();
   if (!appRow) return c.json({ error: 'Not found' }, 404);
   await c.env.DB.batch([
-    c.env.DB.prepare('INSERT INTO students (id, tenant_id, student_uid, name, class_name, roll, guardian_phone) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), tid, 'STD-' + Math.floor(10000 + Math.random() * 90000), appRow.applicant_name, appRow.target_class, Math.floor(1 + Math.random() * 90), appRow.guardian_phone),
+    c.env.DB.prepare('INSERT INTO students (id, tenant_id, student_uid, name, class_name, roll, guardian_phone, previous_institution) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), tid, 'STD-' + Math.floor(10000 + Math.random() * 90000), appRow.applicant_name, appRow.target_class, Math.floor(1 + Math.random() * 90), appRow.guardian_phone, appRow.previous_school || ''),
     c.env.DB.prepare("UPDATE admissions SET status = 'approved' WHERE id = ?").bind(appRow.id)
   ]);
   return c.json({ success: true });
 });
 
+app.post('/api/school/admissions/:id/reject', requireAuth, async (c) => {
+  await c.env.DB.prepare("UPDATE admissions SET status = 'rejected' WHERE id = ? AND tenant_id = ?").bind(c.req.param('id'), c.get('user').tenantId).run();
+  return c.json({ success: true });
+});
+
+// Attendance, Diary, Accounts, HR, CMS, Custom Records
 app.post('/api/school/attendance', requireAuth, async (c) => {
   const tid = c.get('user').tenantId;
   const { records } = await c.req.json();
@@ -303,7 +251,8 @@ app.post('/api/school/inventory', requireAuth, async (c) => {
 app.post('/api/school/marks', requireAuth, async (c) => {
   const tid = c.get('user').tenantId;
   const { examName, className, roll, studentName, subject, obtainedMarks, fullMarks } = await c.req.json();
-  const { grade, gpa } = calcBDGrade(Number(obtainedMarks), Number(fullMarks || 100));
+  const tenant = await c.env.DB.prepare('SELECT grading_rules_json FROM tenants WHERE id = ?').bind(tid).first<any>();
+  const { grade, gpa } = evaluateScore(Number(obtainedMarks), Number(fullMarks || 100), 33, parseRules(tenant?.grading_rules_json));
   await c.env.DB.prepare('INSERT INTO exam_marks (id, tenant_id, exam_name, class_name, roll, student_name, subject, obtained_marks, full_marks, grade, gpa) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(crypto.randomUUID(), tid, examName, className, Number(roll), studentName, subject, Number(obtainedMarks), Number(fullMarks || 100), grade, gpa).run();
   return c.json({ success: true, grade, gpa });
@@ -311,9 +260,14 @@ app.post('/api/school/marks', requireAuth, async (c) => {
 
 app.patch('/api/school/settings', requireAuth, async (c) => {
   const tid = c.get('user').tenantId;
-  const { motto, principalName, principalMsg, resultPublished, address, phone } = await c.req.json();
-  await c.env.DB.prepare('UPDATE tenants SET motto = COALESCE(?, motto), principal_name = COALESCE(?, principal_name), principal_msg = COALESCE(?, principal_msg), result_published = COALESCE(?, result_published), address = COALESCE(?, address), phone = COALESCE(?, phone) WHERE id = ?')
-    .bind(motto ?? null, principalName ?? null, principalMsg ?? null, resultPublished ?? null, address ?? null, phone ?? null, tid).run();
+  const { motto, tagline, email, website, logoSvg, brandColor, principalName, principalMsg, resultPublished, address, phone, gradingRules, optionalSubjectRule } = await c.req.json();
+  await c.env.DB.prepare(
+    'UPDATE tenants SET motto = COALESCE(?, motto), tagline = COALESCE(?, tagline), email = COALESCE(?, email), website = COALESCE(?, website), logo_svg = COALESCE(?, logo_svg), brand_color = COALESCE(?, brand_color), principal_name = COALESCE(?, principal_name), principal_msg = COALESCE(?, principal_msg), result_published = COALESCE(?, result_published), address = COALESCE(?, address), phone = COALESCE(?, phone), grading_rules_json = COALESCE(?, grading_rules_json), optional_subject_rule = COALESCE(?, optional_subject_rule) WHERE id = ?'
+  ).bind(
+    motto ?? null, tagline ?? null, email ?? null, website ?? null, logoSvg ?? null, brandColor ?? null,
+    principalName ?? null, principalMsg ?? null, resultPublished ?? null, address ?? null, phone ?? null,
+    gradingRules ? JSON.stringify(gradingRules) : null, optionalSubjectRule ?? null, tid
+  ).run();
   return c.json({ success: true });
 });
 
@@ -328,6 +282,10 @@ app.post('/api/school/notices', requireAuth, async (c) => {
 app.post('/api/school/routines', requireAuth, async (c) => {
   const tid = c.get('user').tenantId;
   const { className, dayName, timeSlot, subject, teacherName } = await c.req.json();
+  const clash = await c.env.DB.prepare('SELECT id FROM routines WHERE tenant_id = ? AND day_name = ? AND time_slot = ? AND teacher_name = ?')
+    .bind(tid, dayName, timeSlot, teacherName).first();
+  if (clash) return c.json({ error: `Routine Clash: ${teacherName} already has a class at ${timeSlot} on ${dayName}.` }, 409);
+
   await c.env.DB.prepare('INSERT INTO routines (id, tenant_id, class_name, day_name, time_slot, subject, teacher_name) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(crypto.randomUUID(), tid, className, dayName, timeSlot, subject, teacherName).run();
   return c.json({ success: true });
@@ -356,11 +314,26 @@ app.post('/api/school/staff/:id/pay', requireAuth, async (c) => {
 
 app.post('/api/school/users', requireAuth, async (c) => {
   const user = c.get('user');
-  if (user.role !== 'school_admin') return c.json({ error: 'Forbidden' }, 403);
-  const { name, email, password, role } = await c.req.json();
+  if (!['institution_admin', 'school_admin', 'principal'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const { name, email, password, role, branchId } = await c.req.json();
   const hash = await hashPassword(password, c.env.JWT_SECRET);
-  await c.env.DB.prepare('INSERT INTO users (id, tenant_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(crypto.randomUUID(), user.tenantId, name, email.toLowerCase(), hash, role).run();
+  await c.env.DB.prepare('INSERT INTO users (id, tenant_id, branch_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), user.tenantId, branchId || 'main', name, email.trim().toLowerCase(), hash, role).run();
+  return c.json({ success: true });
+});
+
+app.post('/api/school/custom-records', requireAuth, async (c) => {
+  const tid = c.get('user').tenantId;
+  const { moduleId, data } = await c.req.json();
+  const mod = await c.env.DB.prepare('SELECT id FROM custom_modules WHERE id = ? AND tenant_id = ?').bind(moduleId, tid).first();
+  if (!mod) return c.json({ error: 'Module not available' }, 403);
+  await c.env.DB.prepare('INSERT INTO custom_records (id, tenant_id, module_id, data_json) VALUES (?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), tid, moduleId, JSON.stringify(data)).run();
+  return c.json({ success: true });
+});
+
+app.delete('/api/school/custom-records/:id', requireAuth, async (c) => {
+  await c.env.DB.prepare('DELETE FROM custom_records WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), c.get('user').tenantId).run();
   return c.json({ success: true });
 });
 
@@ -374,9 +347,14 @@ app.post('/api/school/tickets', requireAuth, async (c) => {
 });
 
 app.get('/api/school/export-backup', requireAuth, async (c) => {
-  const tid = c.get('user').tenantId!;
-  const snap = await buildTenantSnapshot(c.env.DB, tid);
+  const snap = await buildTenantSnapshot(c.env.DB, c.get('user').tenantId!);
   return new Response(JSON.stringify(snap, null, 2), { headers: { 'Content-Type': 'application/json' } });
+});
+
+// Public School Website Routes
+app.get('/api/public/:sub/info', async (c) => {
+  const t = await c.env.DB.prepare('SELECT id, name, subdomain, logo_svg FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first();
+  return t ? c.json(t) : c.json({ error: 'Not found' }, 404);
 });
 
 app.post('/api/public/:sub/apply', async (c) => {
@@ -401,10 +379,11 @@ app.get('/api/public/:sub/result', async (c) => {
 async function renderSchoolWebsite(c: any, sub: string) {
   const t = await c.env.DB.prepare('SELECT * FROM tenants WHERE subdomain = ?').bind(sub).first<any>();
   if (!t) return c.html('<h2>Institution website not found.</h2>', 404);
-  const [notices, routines, staff] = await Promise.all([
+  const [notices, routines, staff, webBlocks] = await Promise.all([
     c.env.DB.prepare('SELECT * FROM notices WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 8').bind(t.id).all<any>(),
     c.env.DB.prepare('SELECT * FROM routines WHERE tenant_id = ? LIMIT 12').bind(t.id).all<any>(),
-    c.env.DB.prepare('SELECT name, designation FROM staff WHERE tenant_id = ? LIMIT 12').bind(t.id).all<any>()
+    c.env.DB.prepare('SELECT name, designation FROM staff WHERE tenant_id = ? LIMIT 12').bind(t.id).all<any>(),
+    c.env.DB.prepare('SELECT * FROM custom_web_blocks WHERE tenant_id = ? ORDER BY created_at DESC').bind(t.id).all<any>()
   ]);
 
   return c.html(`<!DOCTYPE html>
@@ -412,25 +391,26 @@ async function renderSchoolWebsite(c: any, sub: string) {
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(t.name)} | Official Website</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-  *{box-sizing:border-box} body{margin:0;font-family:'Hind Siliguri',sans-serif;background:#F8FAFC;color:#0F172A;line-height:1.6}
-  .topbar{background:#0F172A;color:#CBD5E1;font-size:13px;padding:6px 20px;display:flex;justify-content:space-between;flex-wrap:wrap}
-  header{background:#173B7A;color:#fff;padding:36px 20px;text-align:center}
-  header h1{margin:0;font-size:30px}
+  *{box-sizing:border-box} body{margin:0;font-family:'Hind Siliguri',sans-serif;background:#F6F8FA;color:#0F172A;line-height:1.6}
+  .topbar{background:#0F2942;color:#CBD5E1;font-size:13px;padding:6px 20px;display:flex;justify-content:space-between;flex-wrap:wrap}
+  header{background:${esc(t.brand_color || '#0F2942')};color:#fff;padding:34px 20px;text-align:center}
+  header h1{margin:0;font-size:28px}
   nav{background:#fff;border-bottom:1px solid #E2E8F0;padding:12px 20px;display:flex;justify-content:center;gap:20px;flex-wrap:wrap;font-weight:600}
-  nav a{color:#173B7A;text-decoration:none}
-  .wrap{max-width:1100px;margin:28px auto;padding:0 16px;display:grid;grid-template-columns:1.4fr 1fr;gap:22px}
-  .card{background:#fff;border:1px solid #E2E8F0;border-radius:8px;padding:20px;margin-bottom:20px}
-  h2{margin:0 0 14px;font-size:19px;color:#173B7A;border-bottom:2px solid #E2E8F0;padding-bottom:6px}
-  input,select,button{width:100%;padding:9px 11px;margin:6px 0 12px;border:1px solid #CBD5E1;border-radius:6px;font-family:inherit}
-  button{background:#173B7A;color:#fff;font-weight:600;border:none;cursor:pointer}
+  nav a{color:#0F2942;text-decoration:none}
+  .wrap{max-width:1120px;margin:24px auto;padding:0 16px;display:grid;grid-template-columns:1.4fr 1fr;gap:20px}
+  .card{background:#fff;border:1px solid #E2E8F0;border-radius:6px;padding:20px;margin-bottom:18px}
+  h2{margin:0 0 12px;font-size:18px;color:#0F2942;border-bottom:2px solid #E2E8F0;padding-bottom:6px}
+  input,select,button{width:100%;padding:9px 11px;margin:6px 0 12px;border:1px solid #CBD5E1;border-radius:5px;font-family:inherit}
+  button{background:#0F2942;color:#fff;font-weight:600;border:none;cursor:pointer}
   table{width:100%;border-collapse:collapse;font-size:14px} th,td{padding:8px;border-bottom:1px solid #E2E8F0;text-align:left}
   @media(max-width:820px){.wrap{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-  <div class="topbar"><span>EIIN: ${esc(t.eiin || 'N/A')} | Phone: ${esc(t.phone || 'N/A')}</span><a href="/app.html" style="color:#93C5FD;text-decoration:none">Admin / Staff Login →</a></div>
+  <div class="topbar"><span>EIIN: ${esc(t.eiin || 'N/A')} | Phone: ${esc(t.phone || 'N/A')}</span><a href="/app.html?school=${esc(sub)}" style="color:#93C5FD;text-decoration:none">Admin / Staff Portal Login →</a></div>
   <header><h1>${esc(t.name)}</h1><p style="margin:6px 0 0;opacity:.9">${esc(t.motto)}</p><small>${esc(t.address || '')}</small></header>
   <nav><a href="#notices">নোটিশ বোর্ড</a><a href="#result">রেজাল্ট যাচাই</a><a href="#routine">ক্লাস রুটিন</a><a href="#admission">অনলাইন ভর্তি</a></nav>
   <div class="wrap">
@@ -438,6 +418,7 @@ async function renderSchoolWebsite(c: any, sub: string) {
       <div class="card" id="notices"><h2>সর্বশেষ নোটিশ বোর্ড</h2>
         ${notices.results.map(n => `<div style="padding:8px 0;border-bottom:1px solid #F1F5F9"><small style="color:#64748B">[${esc(n.published_date)}]</small> <b>${esc(n.title)}</b></div>`).join('') || '<p>কোনো নোটিশ নেই।</p>'}
       </div>
+      ${webBlocks.results.map(wb => `<div class="card"><h2>${esc(wb.title)}</h2><p style="white-space:pre-line">${esc(wb.content)}</p></div>`).join('')}
       <div class="card" id="result"><h2>অনলাইন রেজাল্ট যাচাই</h2>
         <form onsubmit="checkRes(event)" style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px">
           <select id="rcls"><option>Class 6</option><option>Class 7</option><option>Class 8</option><option>Class 9</option><option>Class 10</option></select>
@@ -486,33 +467,6 @@ app.get('/', async (c) => {
   }
   return c.redirect('/app.html');
 });
-
-async function buildTenantSnapshot(db: D1Database, tid: string) {
-  const [students, fees, ledger, marks, staff, routines, notices] = await Promise.all([
-    db.prepare('SELECT * FROM students WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM fee_invoices WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM ledger_entries WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM exam_marks WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM staff WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM routines WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM notices WHERE tenant_id = ?').bind(tid).all(),
-  ]);
-  return {
-    snapshotAt: new Date().toISOString(),
-    students: students.results, fees: fees.results, ledger: ledger.results,
-    marks: marks.results, staff: staff.results, routines: routines.results, notices: notices.results
-  };
-}
-
-async function runNightlyMasterBackup(env: Bindings) {
-  const { results: tenants } = await env.DB.prepare('SELECT id FROM tenants').all<any>();
-  for (const t of tenants) {
-    const snap = await buildTenantSnapshot(env.DB, t.id);
-    const count = snap.students.length + snap.fees.length + snap.marks.length;
-    await env.DB.prepare('INSERT INTO master_backups (id, tenant_id, snapshot_json, record_count) VALUES (?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), t.id, JSON.stringify(snap), count).run();
-  }
-}
 
 export default {
   fetch: app.fetch,
