@@ -237,15 +237,15 @@ app.patch('/api/super/tickets/:id', requireAuth, async (c) => {
 app.get('/api/bd-exam/config', requireAuth, async (c) => {
   const tid = c.get('user').tenantId!;
   const [ruleProfiles, gradeProfiles, structures, papers, components, comboRules, fourthRules, exams, modHistory] = await Promise.all([
-    c.env.DB.prepare('SELECT * FROM examination_rule_profiles WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM subject_grade_profiles WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM examination_rule_profiles WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM subject_grade_profiles WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM exam_mark_structures WHERE tenant_id = ? ORDER BY class_name, subject_name').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM exam_papers WHERE tenant_id = ? ORDER BY paper_no ASC').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM mark_components WHERE tenant_id = ? ORDER BY sort_order ASC').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM paper_combination_rules WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM fourth_subject_rules WHERE tenant_id = ?').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM exams WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM mark_modification_history WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 40').bind(tid).all()
+    c.env.DB.prepare('SELECT * FROM exams WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM mark_modification_history WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 40').bind(tid).all()
   ]);
   if (!ruleProfiles.results.length) {
     const rpId = crypto.randomUUID(), gpId = crypto.randomUUID(), frId = crypto.randomUUID();
@@ -443,18 +443,18 @@ app.get('/api/bd-exam/run-tests', requireAuth, async (c) => {
   return c.json({ allPassed: tests.every(x => x.ok), tests });
 });
 
-// ---------- QUESTION BANK, ONLINE EXAM, LMS & CERTIFICATES (AUTO-HEALING) ----------
+// ---------- QUESTION BANK, ONLINE EXAM, LMS & CERTIFICATES ----------
 async function fetchHubData(db: D1Database, tid: string) {
   const [questions, papers, onlineExams, attempts, courses, materials, assignments, submissions, certificates] = await Promise.all([
-    db.prepare('SELECT * FROM question_bank WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200').bind(tid).all(),
-    db.prepare('SELECT * FROM question_papers WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    db.prepare('SELECT * FROM online_exams WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    db.prepare('SELECT * FROM online_exam_attempts WHERE tenant_id = ? ORDER BY submitted_at DESC LIMIT 100').bind(tid).all(),
-    db.prepare('SELECT * FROM lms_courses WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    db.prepare('SELECT * FROM lms_materials WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    db.prepare('SELECT * FROM lms_assignments WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    db.prepare('SELECT * FROM lms_submissions WHERE tenant_id = ? ORDER BY submitted_at DESC LIMIT 100').bind(tid).all(),
-    db.prepare('SELECT * FROM certificates WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100').bind(tid).all()
+    db.prepare('SELECT * FROM question_bank WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 200').bind(tid).all(),
+    db.prepare('SELECT * FROM question_papers WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
+    db.prepare('SELECT * FROM online_exams WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
+    db.prepare('SELECT * FROM online_exam_attempts WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 100').bind(tid).all(),
+    db.prepare('SELECT * FROM lms_courses WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
+    db.prepare('SELECT * FROM lms_materials WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
+    db.prepare('SELECT * FROM lms_assignments WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
+    db.prepare('SELECT * FROM lms_submissions WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 100').bind(tid).all(),
+    db.prepare('SELECT * FROM certificates WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 100').bind(tid).all()
   ]);
   return { questions: questions.results, papers: papers.results, onlineExams: onlineExams.results, attempts: attempts.results, courses: courses.results, materials: materials.results, assignments: assignments.results, submissions: submissions.results, certificates: certificates.results };
 }
@@ -550,7 +550,7 @@ app.get('/verify/:code', async (c) => {
     const cert = await c.env.DB.prepare('SELECT c.*, t.name as school_name, t.eiin FROM certificates c JOIN tenants t ON c.tenant_id = t.id WHERE c.cert_code = ?').bind(c.req.param('code')).first<any>();
     if (!cert) return c.html('<h2>Invalid or unverified certificate code.</h2>', 404);
     return c.html(`<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verified Certificate</title></head><body style="font-family:system-ui;background:#F6F8FA;padding:30px"><div style="max-width:520px;margin:auto;background:#fff;border:2px solid #047857;border-radius:8px;padding:24px"><h2 style="color:#047857;margin-top:0">✓ Official Verified Certificate</h2><p><b>Institution:</b> ${esc(cert.school_name)} (EIIN: ${esc(cert.eiin)})</p><p><b>Certificate Type:</b> ${esc(cert.cert_type)}</p><p><b>Certificate No:</b> ${esc(cert.cert_code)}</p><p><b>Student:</b> ${esc(cert.student_name)} (${esc(cert.student_uid)})</p><p><b>Class & Roll:</b> ${esc(cert.class_name)} • Roll ${cert.roll}</p><p><b>Issue Date:</b> ${esc(cert.issue_date)}</p></div></body></html>`);
-  } catch { return c.html('<h2>Certificate table initializing. Please check once inside Admin.</h2>', 404); }
+  } catch { return c.html('<h2>Certificate table initializing.</h2>', 404); }
 });
 
 // ---------- EXISTING SCHOOL CORE ROUTES ----------
@@ -574,21 +574,21 @@ app.get('/api/school/dashboard', requireAuth, async (c) => {
     c.env.DB.prepare('SELECT * FROM branches WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM academic_sessions WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM students WHERE tenant_id = ? AND is_deleted = 0 ORDER BY class_name, roll ASC').bind(tid).all<any>(),
-    c.env.DB.prepare('SELECT * FROM admissions WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM admissions WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 100').bind(tid).all(),
     c.env.DB.prepare('SELECT status, COUNT(*) as cnt FROM attendance WHERE tenant_id = ? AND att_date = ? GROUP BY status').bind(tid, today).all<any>(),
-    c.env.DB.prepare('SELECT * FROM fee_invoices WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM ledger_entries WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM exams WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM fee_invoices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 100').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM ledger_entries WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 100').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM exams WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM subjects WHERE tenant_id = ? ORDER BY class_name, subject_name').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM routines WHERE tenant_id = ?').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM staff WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM notices WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM diaries WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 30').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM tickets WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM staff WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM notices WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM diaries WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 30').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM tickets WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
     c.env.DB.prepare('SELECT id, name, email, role FROM users WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM custom_modules WHERE tenant_id = ?').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM custom_records WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 150').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM audit_logs WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 20').bind(tid).all()
+    c.env.DB.prepare('SELECT * FROM custom_records WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 150').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM audit_logs WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 20').bind(tid).all()
   ]);
   let stds = students.results;
   if (bf && bf !== 'all') stds = stds.filter((s: any) => (s.branch_id || 'main') === bf);
@@ -633,10 +633,10 @@ async function renderSchoolWebsite(c: any, sub: string) {
   const t = await c.env.DB.prepare('SELECT * FROM tenants WHERE subdomain = ?').bind(sub).first<any>();
   if (!t) return c.html('<h2>Website not found.</h2>', 404);
   const [notices, routines, staff, webBlocks] = await Promise.all([
-    c.env.DB.prepare('SELECT * FROM notices WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 8').bind(t.id).all<any>(),
+    c.env.DB.prepare('SELECT * FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 8').bind(t.id).all<any>(),
     c.env.DB.prepare('SELECT * FROM routines WHERE tenant_id = ? LIMIT 12').bind(t.id).all<any>(),
     c.env.DB.prepare('SELECT name, designation FROM staff WHERE tenant_id = ? LIMIT 12').bind(t.id).all<any>(),
-    c.env.DB.prepare('SELECT * FROM custom_web_blocks WHERE tenant_id = ? ORDER BY created_at DESC').bind(t.id).all<any>()
+    c.env.DB.prepare('SELECT * FROM custom_web_blocks WHERE tenant_id = ? ORDER BY rowid DESC').bind(t.id).all<any>()
   ]);
   return c.html(`<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(t.name)}</title><link rel="icon" href="/logo.svg" type="image/svg+xml"><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet"><style>*{box-sizing:border-box}body{margin:0;font-family:'Hind Siliguri',sans-serif;background:#F6F8FA;color:#0F172A;line-height:1.6}.top{background:#0F2942;color:#CBD5E1;font-size:13px;padding:6px 20px;display:flex;justify-content:space-between}header{background:${esc(t.brand_color||'#0F2942')};color:#fff;padding:34px 20px;text-align:center}.wrap{max-width:1100px;margin:24px auto;padding:0 16px;display:grid;grid-template-columns:1.4fr 1fr;gap:20px}.card{background:#fff;border:1px solid #E2E8F0;border-radius:6px;padding:20px;margin-bottom:18px}h2{margin:0 0 12px;font-size:18px;color:#0F2942;border-bottom:2px solid #E2E8F0;padding-bottom:6px}input,select,button{width:100%;padding:9px;margin:6px 0 12px;border:1px solid #CBD5E1;border-radius:5px;font-family:inherit}button{background:#0F2942;color:#fff;font-weight:600;border:none;cursor:pointer}table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px;border-bottom:1px solid #E2E8F0;text-align:left}@media(max-width:820px){.wrap{grid-template-columns:1fr}}</style></head><body><div class="top"><span>EIIN: ${esc(t.eiin||'N/A')} | ${esc(t.phone||'')}</span><a href="/app.html?school=${esc(sub)}" style="color:#93C5FD;text-decoration:none">Admin / Student / Teacher Portal →</a></div><header><h1 style="margin:0">${esc(t.name)}</h1><p style="margin:6px 0 0;opacity:.9">${esc(t.motto)}</p></header><div class="wrap"><div><div class="card"><h2>নোটিশ বোর্ড</h2>${notices.results.map(n=>`<div style="padding:7px 0;border-bottom:1px solid #F1F5F9"><small>[${esc(n.published_date)}]</small> <b>${esc(n.title)}</b></div>`).join('')||'<p>কোনো নোটিশ নেই।</p>'}</div>${webBlocks.results.map(wb=>`<div class="card"><h2>${esc(wb.title)}</h2><p style="white-space:pre-line">${esc(wb.content)}</p></div>`).join('')}<div class="card"><h2>অনলাইন রেজাল্ট</h2><form onsubmit="checkRes(event)" style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px"><select id="rcls"><option>Class 6</option><option>Class 7</option><option>Class 8</option><option>Class 9</option><option>Class 10</option></select><input id="rroll" type="number" placeholder="রোল" required><button style="width:auto;padding:0 16px">দেখুন</button></form><div id="rbox"></div></div><div class="card"><h2>ক্লাস রুটিন</h2><table><thead><tr><th>শ্রেণি</th><th>বার</th><th>সময়</th><th>বিষয়</th></tr></thead><tbody>${routines.results.map(r=>`<tr><td>${esc(r.class_name)}</td><td>${esc(r.day_name)}</td><td>${esc(r.time_slot)}</td><td>${esc(r.subject)}</td></tr>`).join('')||'<tr><td colspan="4">রুটিন নেই।</td></tr>'}</tbody></table></div></div><div><div class="card"><h2>অধ্যক্ষের বাণী</h2><p>${esc(t.principal_msg)}</p><b>— ${esc(t.principal_name||'Principal')}</b></div><div class="card"><h2>অনলাইন ভর্তি আবেদন</h2><form onsubmit="applyOnline(event)"><input id="aname" placeholder="শিক্ষার্থীর নাম" required><select id="acls"><option>Class 6</option><option>Class 7</option><option>Class 8</option><option>Class 9</option><option>Class 11</option></select><input id="aphone" placeholder="মোবাইল" required><input id="aprev" placeholder="পূর্ববর্তী প্রতিষ্ঠান"><button>আবেদন জমা দিন</button></form><div id="amsg"></div></div><div class="card"><h2>শিক্ষকমণ্ডলী</h2>${staff.results.map(s=>`<div style="padding:5px 0;border-bottom:1px solid #F1F5F9"><b>${esc(s.name)}</b> — <small>${esc(s.designation)}</small></div>`).join('')||'<p>তালিকা হালনাগাদ হচ্ছে।</p>'}</div></div></div><script>async function applyOnline(e){e.preventDefault();const r=await fetch('/api/public/${esc(sub)}/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({applicantName:aname.value,targetClass:acls.value,guardianPhone:aphone.value,previousSchool:aprev.value})});amsg.innerHTML=r.ok?'<b style="color:green">জমা হয়েছে!</b>':'ত্রুটি।';if(r.ok)e.target.reset();}async function checkRes(e){e.preventDefault();const r=await fetch('/api/public/${esc(sub)}/result?class='+encodeURIComponent(rcls.value)+'&roll='+rroll.value);const d=await r.json();if(!r.ok){rbox.innerHTML='<p style="color:red">'+d.error+'</p>';return;}rbox.innerHTML=d.results.length?'<div style="background:#F0FDF4;padding:10px"><b>'+d.results[0].student_name+'</b><br>'+d.results.map(x=>x.subject+': <b>'+x.obtained_marks+'</b> ('+x.grade+')').join('<br>')+'</div>':'<p>পাওয়া যায়নি।</p>';}</script></body></html>`);
 }
