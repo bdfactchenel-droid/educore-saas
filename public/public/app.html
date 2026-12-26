@@ -2,79 +2,60 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>EduCore Cloud ERP</title>
+  <title>EduCore — Intelligent Education Management Ecosystem</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/educore.css">
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    :root{--bg:#F1F4F9;--side:#FAF6EE;--card:#FFF;--pri:#173B7A;--txt:#0F172A;--mut:#475569;--bd:#E2E8F0}
-    *{box-sizing:border-box;margin:0;padding:0}
-    body{font-family:'Plus Jakarta Sans','Hind Siliguri',sans-serif;background:var(--bg);color:var(--txt);font-size:14px}
-    .shell{display:flex;min-height:100vh}
-    .side{width:255px;background:var(--side);border-right:1px solid #E6DFD1;padding:16px 12px;flex-shrink:0;overflow-y:auto}
-    .grp{font-size:11px;font-weight:700;color:#78716C;text-transform:uppercase;padding:12px 10px 4px;letter-spacing:.04em}
-    .nav{display:flex;justify-content:space-between;align-items:center;width:100%;padding:8px 10px;border:none;background:transparent;border-radius:6px;cursor:pointer;font:inherit;font-size:13.5px;color:#334155;text-align:left}
-    .nav:hover{background:#EFE9DC} .nav.act{background:#fff;color:var(--pri);font-weight:600;border:1px solid #E5DEC9}
-    .main{flex:1;min-width:0;display:flex;flex-direction:column}
-    .top{background:#fff;border-bottom:1px solid var(--bd);padding:12px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-    .wrap{padding:24px;max-width:1260px;width:100%;margin:0 auto}
-    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:20px}
-    .card{background:#fff;border:1px solid var(--bd);border-radius:8px;padding:18px;margin-bottom:18px}
-    .kv{font-size:24px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
-    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:12px}
-    label{display:block;font-size:12px;font-weight:600;color:var(--mut);margin-bottom:4px}
-    input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--bd);border-radius:6px;font:inherit;background:#fff}
-    .btn{padding:8px 14px;border-radius:6px;border:1px solid transparent;font:inherit;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
-    .bp{background:var(--pri);color:#fff} .bo{background:#fff;border-color:var(--bd);color:var(--txt)}
-    .bdg{background:#FEF2F2;color:#B91C1C;border-color:#FECACA} .bs{background:#ECFDF5;color:#047857;border-color:#A7F3D0}
-    .sm{padding:4px 9px;font-size:12px}
-    .tbl{overflow-x:auto;border:1px solid var(--bd);border-radius:8px;background:#fff}
-    table{width:100%;border-collapse:collapse;text-align:left}
-    th{background:#F8FAFC;padding:10px 12px;font-size:12px;color:var(--mut);border-bottom:1px solid var(--bd);text-transform:uppercase}
-    td{padding:10px 12px;border-bottom:1px solid #F1F5F9;font-size:13px}
-    .tag{padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;display:inline-block}
-    .tok{background:#DCFCE7;color:#166534} .tno{background:#FEE2E2;color:#991B1B}
-    .login-box{max-width:420px;margin:70px auto;background:#fff;padding:28px;border-radius:10px;border:1px solid var(--bd)}
-    .print-sheet{border:2px solid #0F172A;padding:24px;background:#fff;border-radius:6px;margin-top:14px}
-    @media(max-width:860px){.side{position:fixed;left:-265px;top:0;bottom:0;z-index:90;transition:.2s}.side.open{left:0}}
-    @media print{body *{visibility:hidden} #printZone, #printZone *{visibility:visible} #printZone{position:absolute;left:0;top:0;width:100%}}
-  </style>
 </head>
 <body>
 <div id="root"></div>
-
+<script src="/js/exams.js"></script>
 <script>
 const S = {
   token: localStorage.getItem('ec_token') || '',
   user: JSON.parse(localStorage.getItem('ec_user') || 'null'),
+  superToken: localStorage.getItem('ec_super_token') || '',
+  lang: localStorage.getItem('ec_lang') || 'en',
+  branchFilter: 'all',
+  sessionFilter: 'all',
+  searchQuery: '',
   tab: 'dashboard',
   data: null,
   superData: null,
-  printHtml: ''
+  printHtml: '',
+  schoolInfo: null,
+  editFeaturesFor: null
 };
+
+const L = {
+  en: { dash:'Dashboard', std:'Students 360', adm:'Admissions', att:'Attendance', dry:'Digital Diary', acc:'Accounts & Inventory', exm:'Exams & Tabulation', hr:'Routine & HR Payroll', cms:'Website CMS & Users', bkp:'Settings, Backup & Tickets', ten:'Unlimited Institutions', cus:'Institution Customizer', vlt:'Master Recovery Vault', tkt:'Support Tickets' },
+  bn: { dash:'ড্যাশবোর্ড', std:'শিক্ষার্থী ৩৬০°', adm:'ভর্তি ব্যবস্থাপনা', att:'হাজিরা', dry:'ডিজিটাল ডায়েরি', acc:'হিসাব ও ইনভেন্টরি', exm:'পরীক্ষা ও ট্যাবুলেশন', hr:'রুটিন ও পে-রোল', cms:'ওয়েবসাইট ও ইউজার', bkp:'সেটিংস, ব্যাকআপ ও টিকেট', ten:'সকল প্রতিষ্ঠান', cus:'প্রতিষ্ঠান কাস্টমাইজার', vlt:'মাস্টার ব্যাকআপ ভল্ট', tkt:'সাপোর্ট টিকেট' }
+};
+const t = k => L[S.lang][k] || k;
 
 async function api(url, opts = {}) {
   const res = await fetch(url, {
     ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}),
-      ...(opts.headers || {})
-    }
+    headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}), ...(opts.headers || {}) }
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Request failed');
   return data;
 }
-
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
+window.EC = { S, api, esc, refreshData, renderApp };
 
 async function boot() {
+  const params = new URLSearchParams(location.search);
+  const schoolSub = params.get('school');
+  if (schoolSub) {
+    S.schoolInfo = await fetch('/api/public/' + encodeURIComponent(schoolSub) + '/info').then(r => r.ok ? r.json() : null).catch(() => null);
+    if (S.user && S.user.role === 'super_admin') { renderAuth(true); return; }
+  }
   if (!S.token || !S.user) {
-    try {
-      const { initialized } = await api('/api/auth/has-super-admin');
-      renderAuth(initialized);
-    } catch (e) {
-      document.getElementById('root').innerHTML = `<div class="login-box"><h3>Database Setup Pending</h3><p style="margin-top:8px;color:#475569">${esc(e.message)}</p></div>`;
-    }
+    const { initialized } = await api('/api/auth/has-super-admin');
+    renderAuth(initialized);
     return;
   }
   await refreshData();
@@ -86,7 +67,7 @@ async function refreshData() {
       S.superData = await api('/api/super/overview');
       if (S.tab === 'dashboard') S.tab = 'tenants';
     } else {
-      S.data = await api('/api/school/dashboard');
+      S.data = await api(`/api/school/dashboard?branch=${encodeURIComponent(S.branchFilter)}&session=${encodeURIComponent(S.sessionFilter)}`);
     }
     renderApp();
   } catch (e) {
@@ -95,138 +76,102 @@ async function refreshData() {
   }
 }
 
-function logout() { localStorage.clear(); S.token = ''; S.user = null; boot(); }
+function logout() { localStorage.clear(); S.token = ''; S.user = null; S.superToken = ''; location.href = '/app.html'; }
+function toggleLang() { S.lang = S.lang === 'en' ? 'bn' : 'en'; localStorage.setItem('ec_lang', S.lang); renderApp(); }
 
 function renderAuth(initialized) {
+  const title = S.schoolInfo ? `${esc(S.schoolInfo.name)}` : 'EduCore';
+  const sub = S.schoolInfo ? 'Institution Admin & Staff Portal' : (initialized ? 'Intelligent Education Management Ecosystem' : 'First-Time Master Super Admin Setup');
   document.getElementById('root').innerHTML = `
-    <div class="login-box">
-      <h2 style="color:var(--pri);margin-bottom:6px">${initialized ? 'EduCore SaaS Login' : 'First-Time Super Admin Setup'}</h2>
-      <p style="color:var(--mut);font-size:13px;margin-bottom:18px">${initialized ? 'Sign in as Super Admin or Institution Admin' : 'Create your master Super Admin account to manage unlimited schools'}</p>
+    <div style="max-width:410px;margin:60px auto;background:#fff;padding:28px;border-radius:8px;border:1px solid var(--ec-border)">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:18px">
+        <img src="/logo.svg" style="width:42px;height:42px">
+        <div><h2 style="color:var(--ec-navy);font-size:18px;margin:0">${title}</h2><small style="color:var(--ec-muted)">${sub}</small></div>
+      </div>
       <form onsubmit="${initialized ? 'doLogin(event)' : 'doSetup(event)'}">
-        ${!initialized ? '<div style="margin-bottom:12px"><label>Your Name</label><input name="name" required></div>' : ''}
+        ${!initialized ? '<div style="margin-bottom:12px"><label>Full Name</label><input name="name" required></div>' : ''}
         <div style="margin-bottom:12px"><label>Email</label><input name="email" type="email" required></div>
         <div style="margin-bottom:16px"><label>Password</label><input name="password" type="password" required minlength="6"></div>
-        <button class="btn bp" style="width:100%;justify-content:center" type="submit">${initialized ? 'Login to Dashboard' : 'Create Master Account'}</button>
+        <button class="btn btn-primary" style="width:100%" type="submit">${initialized ? 'Sign In' : 'Create Master Account'}</button>
       </form>
+      ${S.user && S.user.role === 'super_admin' ? `<button class="btn btn-outline" style="width:100%;margin-top:10px" onclick="refreshData()">Return to Super Admin Console</button>` : ''}
     </div>`;
 }
 
-async function doSetup(e) {
-  e.preventDefault();
-  const f = e.target;
-  try {
-    await api('/api/auth/setup', { method: 'POST', body: JSON.stringify({ name: f.name.value, email: f.email.value, password: f.password.value }) });
-    alert('Super Admin created! Now please login.');
-    boot();
-  } catch (err) { alert(err.message); }
-}
-
+async function doSetup(e) { e.preventDefault(); const f = e.target; await api('/api/auth/setup', { method: 'POST', body: JSON.stringify({ name: f.name.value, email: f.email.value, password: f.password.value }) }); alert('Created! Please Sign In.'); boot(); }
 async function doLogin(e) {
-  e.preventDefault();
-  const f = e.target;
+  e.preventDefault(); const f = e.target;
   try {
     const res = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: f.email.value, password: f.password.value }) });
-    S.token = res.token; S.user = res.user;
-    localStorage.setItem('ec_token', res.token);
-    localStorage.setItem('ec_user', JSON.stringify(res.user));
+    S.token = res.token; S.user = res.user; S.superToken = ''; S.tab = 'dashboard';
+    localStorage.setItem('ec_token', res.token); localStorage.setItem('ec_user', JSON.stringify(res.user)); localStorage.removeItem('ec_super_token');
     await refreshData();
   } catch (err) { alert(err.message); }
 }
 
-function printIdCard(id) {
-  const s = S.data.students.find(x => x.id === id);
-  if (!s) return;
-  const t = S.data.tenant;
-  const qr = `https://api.qrserver.com/v1/create-qr-code/?size=85x85&data=${encodeURIComponent(t.subdomain + '|' + s.student_uid)}`;
-  S.printHtml = `
-    <div id="printZone" class="print-sheet" style="max-width:340px;text-align:center">
-      <div style="background:#173B7A;color:#fff;padding:10px;border-radius:4px">
-        <div style="font-weight:700;font-size:15px">${esc(t.name)}</div>
-        <div style="font-size:11px">STUDENT IDENTITY CARD</div>
-      </div>
-      <div style="padding:14px 8px">
-        <h3 style="margin-bottom:4px">${esc(s.name)}</h3>
-        <div style="font-size:13px">ID: <b>${esc(s.student_uid)}</b></div>
-        <div style="font-size:13px">${esc(s.class_name)} (${esc(s.section)}) • Roll: ${s.roll}</div>
-        <div style="font-size:13px">Blood: <b>${esc(s.blood_group)}</b> • Phone: ${esc(s.guardian_phone)}</div>
-        <img src="${qr}" style="margin-top:10px;border:1px solid #E2E8F0;padding:4px">
-      </div>
-    </div>`;
-  renderApp();
+async function openSchoolPanel(tid) {
+  const res = await api('/api/super/impersonate/' + tid, { method: 'POST' });
+  localStorage.setItem('ec_super_token', S.token); localStorage.setItem('ec_super_user', JSON.stringify(S.user));
+  S.superToken = S.token; S.token = res.token; S.user = res.user; S.tab = 'dashboard';
+  localStorage.setItem('ec_token', res.token); localStorage.setItem('ec_user', JSON.stringify(res.user));
+  await refreshData();
 }
 
-function printAdmitCard(id) {
-  const s = S.data.students.find(x => x.id === id);
-  if (!s) return;
-  const t = S.data.tenant;
-  S.printHtml = `
-    <div id="printZone" class="print-sheet" style="max-width:650px">
-      <div style="text-align:center;border-bottom:2px solid #0F172A;padding-bottom:10px;margin-bottom:14px">
-        <h2>${esc(t.name)}</h2><div>EIIN: ${esc(t.eiin)} • <b>EXAMINATION ADMIT CARD</b></div>
-      </div>
-      <p><b>Student Name:</b> ${esc(s.name)} &nbsp;|&nbsp; <b>Student ID:</b> ${esc(s.student_uid)}</p>
-      <p style="margin-top:6px"><b>Class:</b> ${esc(s.class_name)} &nbsp;|&nbsp; <b>Section:</b> ${esc(s.section)} &nbsp;|&nbsp; <b>Roll No:</b> ${s.roll}</p>
-      <div style="margin-top:34px;display:flex;justify-content:space-between"><span>Class Teacher</span><span>Principal / Headmaster</span></div>
-    </div>`;
-  renderApp();
-}
-
-function printReceipt(id) {
-  const f = S.data.fees.find(x => x.id === id);
-  if (!f) return;
-  const t = S.data.tenant;
-  S.printHtml = `
-    <div id="printZone" class="print-sheet" style="max-width:520px">
-      <h3 style="text-align:center">${esc(t.name)} — FEE RECEIPT</h3>
-      <hr style="margin:10px 0">
-      <p><b>Receipt No:</b> ${esc(f.receipt_no)} &nbsp;|&nbsp; <b>Date:</b> ${esc(f.created_at.slice(0,10))}</p>
-      <p><b>Student:</b> ${esc(f.student_name)} (${esc(f.student_uid)})</p>
-      <p><b>Description:</b> ${esc(f.fee_month)} &nbsp;|&nbsp; <b>Method:</b> ${esc(f.payment_method)}</p>
-      <h2 style="margin-top:12px">Paid Amount: ৳ ${f.amount}</h2>
-    </div>`;
-  renderApp();
+async function backToSuper() {
+  const st = localStorage.getItem('ec_super_token'); const su = JSON.parse(localStorage.getItem('ec_super_user') || 'null');
+  if (!st || !su) return logout();
+  S.token = st; S.user = su; S.superToken = ''; S.tab = 'tenants';
+  localStorage.setItem('ec_token', st); localStorage.setItem('ec_user', JSON.stringify(su)); localStorage.removeItem('ec_super_token');
+  await refreshData();
 }
 
 function renderApp() {
   const isSuper = S.user.role === 'super_admin';
+  const f = S.data?.features || {};
   const navs = isSuper ? [
-    ['tenants', 'Unlimited Institutions'],
-    ['vault', 'Master Recovery Vault'],
-    ['tickets', 'Support Tickets']
+    ['tenants', t('ten')], ['customizer', t('cus')], ['vault', t('vlt')], ['tickets', t('tkt')]
   ] : [
-    ['dashboard', 'Dashboard'],
-    ['students', 'Students & ID Card'],
-    ['admissions', 'Online Admissions'],
-    ['attendance', 'Attendance'],
-    ['diary', 'Digital Diary'],
-    ['accounts', 'Fees, Ledger & Inventory'],
-    ['exams', 'Exams, Admit & Result'],
-    ['hr', 'Routine & HR Payroll'],
-    ['cms', 'Website CMS & Users'],
-    ['backup', 'Backup & Support Ticket']
+    ['dashboard', t('dash')],
+    ['students', t('std')],
+    ...(f.admissions ? [['admissions', t('adm')]] : []),
+    ...(f.attendance ? [['attendance', t('att')]] : []),
+    ...(f.diary ? [['diary', t('dry')]] : []),
+    ...(f.accounts ? [['accounts', t('acc')]] : []),
+    ...(f.exams ? [['exams', t('exm')]] : []),
+    ...(f.hr ? [['hr', t('hr')]] : []),
+    ...(f.cms ? [['cms', t('cms')]] : []),
+    ...((S.data?.customModules || []).map(m => ['cm_' + m.id, m.module_name])),
+    ['backup', t('bkp')]
   ];
 
   document.getElementById('root').innerHTML = `
-    <div class="shell">
-      <aside class="side" id="side">
-        <div style="padding:8px 10px 14px;font-weight:700;font-size:16px;color:var(--pri)">EduCore Cloud</div>
-        <div class="grp">${isSuper ? 'SaaS Control' : 'Institution ERP'}</div>
-        ${navs.map(([k, lbl]) => `<button class="nav ${S.tab===k?'act':''}" onclick="S.tab='${k}';S.printHtml='';document.getElementById('side').classList.remove('open');renderApp()">${lbl}</button>`).join('')}
-      </aside>
-      <div class="main">
-        <div class="top">
-          <div style="display:flex;align-items:center;gap:10px">
-            <button class="btn bo sm" onclick="document.getElementById('side').classList.toggle('open')">☰</button>
-            <b>${isSuper ? 'Super Admin Console' : esc(S.data.tenant.name)}</b>
-            ${!isSuper ? `<a class="btn bo sm" target="_blank" href="/s/${esc(S.data.tenant.subdomain)}">Live Website ↗</a>` : ''}
-          </div>
-          <div style="display:flex;align-items:center;gap:10px">
-            <span style="font-size:12px;color:var(--mut)">${esc(S.user.name)} (${esc(S.user.role)})</span>
-            <button class="btn bdg sm" onclick="logout()">Logout</button>
-          </div>
+    <div class="ec-shell">
+      <aside class="ec-sidebar" id="side">
+        <div class="ec-brand">
+          <img src="/logo.svg" style="width:32px;height:32px">
+          <div><span class="ec-brand-title">EduCore</span><span class="ec-brand-sub">Management Ecosystem</span></div>
         </div>
-        <div class="wrap">
-          ${S.printHtml ? `<div class="card"><div style="display:flex;justify-content:space-between"><b>Print Preview</b><div><button class="btn bp sm" onclick="window.print()">Print Now</button> <button class="btn bo sm" onclick="S.printHtml='';renderApp()">Close</button></div></div>${S.printHtml}</div>` : ''}
+        <div class="ec-nav-scroll">
+          <div class="ec-nav-grp">${isSuper ? 'SaaS Master Control' : 'Modules'}</div>
+          ${navs.map(([k, lbl]) => `<button class="ec-nav-item ${S.tab===k?'active':''}" onclick="S.tab='${k}';S.printHtml='';document.getElementById('side').classList.remove('open');renderApp()">${esc(lbl)}</button>`).join('')}
+        </div>
+      </aside>
+      <div class="ec-main">
+        <header class="ec-topbar">
+          <div style="display:flex;align-items:center;gap:10px">
+            <button class="btn btn-outline btn-sm ec-mobile-btn" onclick="document.getElementById('side').classList.toggle('open')">☰</button>
+            <b>${isSuper ? 'Super Admin Console' : esc(S.data.tenant.name)}</b>
+            ${!isSuper ? `<a class="btn btn-outline btn-sm" target="_blank" href="/s/${esc(S.data.tenant.subdomain)}">Website ↗</a>` : ''}
+            ${S.superToken ? `<button class="btn btn-primary btn-sm" onclick="backToSuper()">← Super Admin</button>` : ''}
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <button class="btn btn-outline btn-sm" onclick="toggleLang()">${S.lang === 'en' ? 'বাংলা' : 'EN'}</button>
+            <span style="font-size:12px;color:var(--ec-muted)">${esc(S.user.name)}</span>
+            <button class="btn btn-danger btn-sm" onclick="logout()">Logout</button>
+          </div>
+        </header>
+        <div class="ec-content">
+          ${S.printHtml ? `<div class="ec-card"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>Print Preview</b><div><button class="btn btn-primary btn-sm" onclick="window.print()">Print / Save PDF</button> <button class="btn btn-outline btn-sm" onclick="S.printHtml='';renderApp()">Close</button></div></div>${S.printHtml}</div>` : ''}
           ${isSuper ? viewSuper() : viewSchool()}
         </div>
       </div>
@@ -236,294 +181,298 @@ function renderApp() {
 function viewSuper() {
   const d = S.superData;
   if (S.tab === 'tenants') {
+    const featTarget = S.editFeaturesFor ? d.tenants.find(x => x.id === S.editFeaturesFor) : null;
+    const fObj = featTarget ? JSON.parse(featTarget.features_json || '{}') : {};
     return `
-      <div class="kpis">
-        <div class="card"><div>Total Institutions</div><div class="kv">${d.tenants.length}</div></div>
-        <div class="card"><div>Recoverable Deleted Records</div><div class="kv" style="color:#B91C1C">${d.deletedStudents.length}</div></div>
-        <div class="card"><div>Nightly Cloud Snapshots</div><div class="kv">${d.backups.length}</div></div>
+      <div class="ec-kpi-grid">
+        <div class="ec-card"><div class="ec-kpi-label">Institutions</div><div class="ec-kpi-val">${d.tenants.length}</div></div>
+        <div class="ec-card"><div class="ec-kpi-label">Custom Modules</div><div class="ec-kpi-val">${d.customModules.length}</div></div>
+        <div class="ec-card"><div class="ec-kpi-label">Deleted Vault</div><div class="ec-kpi-val">${d.deletedStudents.length}</div></div>
+        <div class="ec-card"><div class="ec-kpi-label">Nightly Backups</div><div class="ec-kpi-val">${d.backups.length}</div></div>
       </div>
-      <div class="card">
-        <h3 style="margin-bottom:12px">Add Unlimited School / College (Auto-Creates ERP + Live Website)</h3>
-        <form onsubmit="addTenant(event)">
-          <div class="grid">
-            <div><label>Institution Name</label><input name="name" required></div>
-            <div><label>Website Code (no spaces)</label><input name="subdomain" required placeholder="e.g. dhakacollege"></div>
-            <div><label>EIIN</label><input name="eiin"></div>
-            <div><label>Monthly Fee (BDT)</label><input name="monthlyFee" type="number" value="2500"></div>
-            <div><label>School Admin Name</label><input name="adminName" required></div>
-            <div><label>School Admin Email</label><input name="adminEmail" type="email" required></div>
-            <div><label>School Admin Password</label><input name="adminPassword" type="password" required></div>
-          </div>
-          <button class="btn bp" type="submit">Create Institution & Launch Website</button>
-        </form>
+      ${featTarget ? `
+        <div class="ec-card" style="border-color:var(--ec-navy)">
+          <h3>Module Permissions: ${esc(featTarget.name)}</h3>
+          <form onsubmit="saveFeatures(event,'${featTarget.id}')" style="margin-top:10px">
+            ${['admissions','attendance','diary','accounts','exams','hr','cms'].map(k => `<label class="chk"><input type="checkbox" name="${k}" ${fObj[k]!==0?'checked':''}> ${k.toUpperCase()}</label>`).join('')}
+            <div style="margin-top:10px"><button class="btn btn-primary btn-sm">Save Permissions</button> <button type="button" class="btn btn-outline btn-sm" onclick="S.editFeaturesFor=null;renderApp()">Cancel</button></div>
+          </form>
+        </div>` : ''}
+      <div class="ec-card">
+        <h3 style="margin-bottom:10px">Add Unlimited School / College</h3>
+        <form onsubmit="addTenant(event)"><div class="ec-grid">
+          <div><label>Name</label><input name="name" required></div>
+          <div><label>Subdomain Code</label><input name="subdomain" required placeholder="e.g. dhakacollege"></div>
+          <div><label>EIIN</label><input name="eiin"></div>
+          <div><label>Monthly Fee</label><input name="monthlyFee" type="number" value="2500"></div>
+          <div><label>Admin Name</label><input name="adminName" required></div>
+          <div><label>Admin Email</label><input name="adminEmail" type="email" required></div>
+          <div><label>Admin Password</label><input name="adminPassword" type="password" required></div>
+        </div><button class="btn btn-primary" type="submit">Create Institution</button></form>
       </div>
-      <div class="tbl">
-        <table><thead><tr><th>Institution</th><th>Live Website</th><th>Fee/Mo</th><th>SMS</th><th>Expires</th><th>Status</th><th>Controls</th></tr></thead><tbody>
-          ${d.tenants.map(t => `<tr>
-            <td><b>${esc(t.name)}</b></td>
-            <td><a target="_blank" href="/s/${esc(t.subdomain)}">/s/${esc(t.subdomain)}</a></td>
-            <td>৳${t.monthly_fee}</td><td>${t.sms_balance}</td><td>${esc(t.expires_at)}</td>
-            <td><span class="tag ${t.subscription_status==='active'?'tok':'tno'}">${esc(t.subscription_status)}</span></td>
-            <td>
-              <button class="btn sm ${t.subscription_status==='active'?'bdg':'bs'}" onclick="patchTenant('${t.id}',{status:'${t.subscription_status==='active'?'suspended':'active'}'})">${t.subscription_status==='active'?'Suspend':'Activate'}</button>
-              <button class="btn bo sm" onclick="patchTenant('${t.id}',{extendDays:30})">+30 Days</button>
-              <button class="btn bo sm" onclick="patchTenant('${t.id}',{smsAdd:500})">+500 SMS</button>
-            </td>
-          </tr>`).join('')}
-        </tbody></table>
+      <div class="ec-table-wrap"><table><thead><tr><th>Institution</th><th>Website</th><th>Expires</th><th>Status</th><th>Controls</th></tr></thead><tbody>
+        ${d.tenants.map(t => `<tr>
+          <td><b>${esc(t.name)}</b></td><td><a target="_blank" href="/s/${esc(t.subdomain)}">/s/${esc(t.subdomain)}</a></td><td>${esc(t.expires_at)}</td>
+          <td><span class="badge ${t.subscription_status==='active'?'badge-ok':'badge-err'}">${esc(t.subscription_status)}</span></td>
+          <td style="display:flex;gap:4px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" onclick="openSchoolPanel('${t.id}')">Open Panel</button>
+            <button class="btn btn-outline btn-sm" onclick="S.editFeaturesFor='${t.id}';renderApp()">Modules</button>
+            <button class="btn btn-sm ${t.subscription_status==='active'?'btn-danger':'btn-success'}" onclick="patchTenant('${t.id}',{status:'${t.subscription_status==='active'?'suspended':'active'}'})">${t.subscription_status==='active'?'Suspend':'Activate'}</button>
+            <button class="btn btn-outline btn-sm" onclick="patchTenant('${t.id}',{extendDays:30})">+30d</button>
+          </td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  if (S.tab === 'customizer') {
+    return `
+      <div class="ec-card"><h3>Add Custom ERP Module for ONE Specific Institution</h3>
+        <form onsubmit="addCustomMod(event)"><div class="ec-grid">
+          <div><label>Target Institution</label><select name="tenantId">${d.tenants.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>
+          <div><label>Module Name</label><input name="moduleName" required placeholder="e.g. Library / Transport"></div>
+          <div><label>Fields (Comma separated)</label><input name="fieldsCsv" required placeholder="Book Name,Author,Shelf No"></div>
+        </div><button class="btn btn-primary">Add to Selected Institution</button></form>
+        <div class="ec-table-wrap" style="margin-top:12px"><table><thead><tr><th>Institution</th><th>Module</th><th>Fields</th><th>Del</th></tr></thead><tbody>
+          ${d.customModules.map(m => `<tr><td>${esc(m.tenant_name)}</td><td><b>${esc(m.module_name)}</b></td><td>${esc(m.fields_csv)}</td><td><button class="btn btn-danger btn-sm" onclick="delCustomMod('${m.id}')">Del</button></td></tr>`).join('')}
+        </tbody></table></div>
+      </div>
+      <div class="ec-card"><h3>Add Custom Website Section for ONE Specific Institution</h3>
+        <form onsubmit="addWebBlock(event)"><div class="ec-grid">
+          <div><label>Target Institution</label><select name="tenantId">${d.tenants.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>
+          <div><label>Section Title</label><input name="title" required></div>
+        </div><label>Content</label><textarea name="content" required></textarea><button class="btn btn-primary" style="margin-top:8px">Publish</button></form>
       </div>`;
   }
   if (S.tab === 'vault') {
     return `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-          <h3>Master Recovery Vault (Zero-Data-Loss)</h3>
-          <button class="btn bp sm" onclick="runSnapshot()">Take Full Cloud Snapshot Now</button>
-        </div>
-        <p style="color:var(--mut);margin-bottom:14px">স্কুল অ্যাডমিন কোনো শিক্ষার্থী ডিলিট করলে এখান থেকে ১ ক্লিকে রিস্টোর করতে পারবেন।</p>
-        <div class="tbl"><table><thead><tr><th>ID</th><th>Name</th><th>School</th><th>Deleted By</th><th>Restore</th></tr></thead><tbody>
-          ${d.deletedStudents.map(s => `<tr><td>${esc(s.student_uid)}</td><td>${esc(s.name)}</td><td>${esc(s.tenant_name)}</td><td>${esc(s.deleted_by)}</td>
-          <td><button class="btn bs sm" onclick="restoreStd('${s.id}')">Restore</button></td></tr>`).join('') || '<tr><td colspan="5">No deleted records.</td></tr>'}
+      <div class="ec-card"><div style="display:flex;justify-content:space-between;margin-bottom:10px"><h3>Master Recovery Vault</h3><button class="btn btn-primary btn-sm" onclick="runSnapshot()">Snapshot Now</button></div>
+        <div class="ec-table-wrap"><table><thead><tr><th>ID</th><th>Name</th><th>School</th><th>Deleted By</th><th>Action</th></tr></thead><tbody>
+          ${d.deletedStudents.map(s => `<tr><td>${esc(s.student_uid)}</td><td>${esc(s.name)}</td><td>${esc(s.tenant_name)}</td><td>${esc(s.deleted_by)}</td><td><button class="btn btn-success btn-sm" onclick="restoreStd('${s.id}')">Restore</button></td></tr>`).join('') || '<tr><td colspan="5">Empty</td></tr>'}
         </tbody></table></div>
       </div>
-      <div class="card"><h3>Automated Nightly Snapshots</h3>
-        <div class="tbl"><table><thead><tr><th>School</th><th>Records</th><th>Captured At</th><th>Download</th></tr></thead><tbody>
-          ${d.backups.map(b => `<tr><td>${esc(b.tenant_name)}</td><td>${b.record_count}</td><td>${esc(b.created_at)}</td>
-          <td><button class="btn bo sm" onclick="dlSnap('${b.id}')">JSON</button></td></tr>`).join('')}
+      <div class="ec-card"><h3>Nightly Cloud Snapshots</h3>
+        <div class="ec-table-wrap"><table><thead><tr><th>School</th><th>Records</th><th>Time</th><th>Download</th></tr></thead><tbody>
+          ${d.backups.map(b => `<tr><td>${esc(b.tenant_name)}</td><td>${b.record_count}</td><td>${esc(b.created_at)}</td><td><button class="btn btn-outline btn-sm" onclick="dlSnap('${b.id}')">JSON</button></td></tr>`).join('')}
         </tbody></table></div>
       </div>`;
   }
-  return `<div class="card"><h3>Institution Support Tickets</h3><div class="tbl"><table><thead><tr><th>School</th><th>Subject</th><th>Message</th><th>Status</th><th>Reply</th></tr></thead><tbody>
-    ${d.tickets.map(tk => `<tr><td>${esc(tk.tenant_name)}</td><td><b>${esc(tk.subject)}</b></td><td>${esc(tk.message)}</td><td>${esc(tk.status)}</td>
-    <td>${tk.reply ? esc(tk.reply) : `<button class="btn bp sm" onclick="replyTicket('${tk.id}')">Reply</button>`}</td></tr>`).join('')}
+  return `<div class="ec-card"><h3>Support Tickets</h3><div class="ec-table-wrap"><table><thead><tr><th>School</th><th>Subject</th><th>Message</th><th>Reply</th></tr></thead><tbody>
+    ${d.tickets.map(tk => `<tr><td>${esc(tk.tenant_name)}</td><td><b>${esc(tk.subject)}</b></td><td>${esc(tk.message)}</td><td>${tk.reply ? esc(tk.reply) : `<button class="btn btn-primary btn-sm" onclick="replyTicket('${tk.id}')">Reply</button>`}</td></tr>`).join('')}
   </tbody></table></div></div>`;
 }
 
 function viewSchool() {
   const d = S.data;
+  if (S.tab === 'exams') return EduCoreExams.renderExamsModule();
+
   if (S.tab === 'dashboard') {
-    const totFee = d.fees.reduce((a, b) => a + b.amount, 0);
+    const inc = d.ledger.filter(x => x.entry_type === 'Income').reduce((a, b) => a + b.amount, 0);
+    const exp = d.ledger.filter(x => x.entry_type === 'Expense').reduce((a, b) => a + b.amount, 0);
+    const boys = d.students.filter(s => s.gender === 'Male').length;
+    const girls = d.students.filter(s => s.gender === 'Female').length;
+    const clsMap = {};
+    d.students.forEach(s => { clsMap[s.class_name] = (clsMap[s.class_name] || 0) + 1; });
+
     return `
-      <div class="kpis">
-        <div class="card"><div>Active Students</div><div class="kv">${d.students.length}</div></div>
-        <div class="card"><div>Pending Admissions</div><div class="kv">${d.admissions.length}</div></div>
-        <div class="card"><div>Total Fees Collected</div><div class="kv">৳ ${totFee.toLocaleString()}</div></div>
-        <div class="card"><div>SMS Balance</div><div class="kv">${d.tenant.sms_balance}</div></div>
+      <div class="ec-card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <b>Filters:</b>
+        <select style="width:auto" onchange="S.branchFilter=this.value;refreshData()"><option value="all">All Branches</option>${d.branches.map(b => `<option value="${b.id}" ${S.branchFilter===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select>
+        <select style="width:auto" onchange="S.sessionFilter=this.value;refreshData()"><option value="all">All Sessions</option>${d.sessions.map(ss => `<option value="${ss.session_name}" ${S.sessionFilter===ss.session_name?'selected':''}>${esc(ss.session_name)}</option>`).join('')}</select>
       </div>
-      <div class="card"><h3>Quick Links & Subscription Status</h3>
-        <p style="margin-top:8px">Plan: <b>${esc(d.tenant.plan_name)}</b> • Expires: <b>${esc(d.tenant.expires_at)}</b> • Website: <a target="_blank" href="/s/${esc(d.tenant.subdomain)}">/s/${esc(d.tenant.subdomain)}</a></p>
+      <div class="ec-kpi-grid">
+        <div class="ec-card"><div class="ec-kpi-label">Active Students</div><div class="ec-kpi-val">${d.students.length}</div><div class="ec-kpi-sub">Boys: ${boys} | Girls: ${girls}</div></div>
+        <div class="ec-card"><div class="ec-kpi-label">Present / Absent Today</div><div class="ec-kpi-val">${d.stats.presentToday} / ${d.stats.absentToday}</div></div>
+        <div class="ec-card"><div class="ec-kpi-label">Pending Admissions</div><div class="ec-kpi-val">${d.admissions.filter(a=>a.status==='pending').length}</div></div>
+        <div class="ec-card"><div class="ec-kpi-label">Total Income / Expense</div><div class="ec-kpi-val">৳${inc.toLocaleString()}</div><div class="ec-kpi-sub">Expense: ৳${exp.toLocaleString()}</div></div>
+        <div class="ec-card"><div class="ec-kpi-label">Teachers & Staff</div><div class="ec-kpi-val">${d.staff.length}</div></div>
+        <div class="ec-card"><div class="ec-kpi-label">SMS Balance</div><div class="ec-kpi-val">${d.tenant.sms_balance}</div></div>
+      </div>
+      <div class="ec-grid">
+        <div class="ec-card"><h4>Class-wise Student Distribution</h4><div style="margin-top:10px">
+          ${Object.entries(clsMap).map(([c, n]) => `<div style="margin-bottom:6px"><div style="display:flex;justify-content:space-between;font-size:12px"><span>${esc(c)}</span><b>${n}</b></div><div style="height:6px;background:#E2E8F0;border-radius:3px"><div style="height:6px;background:var(--ec-navy);border-radius:3px;width:${Math.min(100, (n / Math.max(1, d.students.length)) * 100)}%"></div></div></div>`).join('') || 'No students yet.'}
+        </div></div>
+        <div class="ec-card"><h4>Recent Audit Activities</h4><div style="margin-top:8px;font-size:12px">
+          ${d.auditLogs.slice(0, 7).map(l => `<div style="padding:5px 0;border-bottom:1px solid #F1F5F9"><b>${esc(l.action)}</b> — ${esc(l.details)}</div>`).join('') || 'No logs yet.'}
+        </div></div>
       </div>`;
   }
 
   if (S.tab === 'students') {
+    const q = S.searchQuery.toLowerCase();
+    const list = d.students.filter(s => !q || s.name.toLowerCase().includes(q) || String(s.roll).includes(q) || s.student_uid.toLowerCase().includes(q) || s.guardian_phone.includes(q));
     return `
-      <div class="card"><h3>Add New Student</h3>
-        <form onsubmit="addStudent(event)">
-          <div class="grid">
-            <div><label>Name</label><input name="name" required></div>
-            <div><label>Class</label><select name="className"><option>Class 6</option><option>Class 7</option><option>Class 8</option><option>Class 9</option><option>Class 10</option><option>Class 11</option></select></div>
-            <div><label>Section</label><input name="section" value="A"></div>
-            <div><label>Group</label><select name="groupName"><option>General</option><option>Science</option><option>Business</option><option>Humanities</option></select></div>
-            <div><label>Roll</label><input name="roll" type="number" required></div>
-            <div><label>Guardian Mobile</label><input name="guardianPhone" required></div>
-            <div><label>Blood</label><select name="bloodGroup"><option>A+</option><option>B+</option><option>O+</option><option>AB+</option></select></div>
-          </div>
-          <button class="btn bp" type="submit">Save Student</button>
-        </form>
+      <div class="ec-card"><h3>Student 360° Registration</h3>
+        <form onsubmit="addStudent(event)"><div class="ec-grid">
+          <div><label>Full Name</label><input name="name" required></div>
+          <div><label>Class</label><select name="className"><option>Class 6</option><option>Class 7</option><option>Class 8</option><option>Class 9</option><option>Class 10</option><option>Class 11</option></select></div>
+          <div><label>Section</label><input name="section" value="A"></div>
+          <div><label>Roll</label><input name="roll" type="number" required></div>
+          <div><label>Gender</label><select name="gender"><option>Male</option><option>Female</option></select></div>
+          <div><label>Father Name</label><input name="fatherName"></div>
+          <div><label>Mother Name</label><input name="motherName"></div>
+          <div><label>Guardian Mobile</label><input name="guardianPhone" required></div>
+          <div><label>Blood</label><select name="bloodGroup"><option>A+</option><option>B+</option><option>O+</option><option>AB+</option></select></div>
+          <div><label>Present Address</label><input name="presentAddress"></div>
+        </div><button class="btn btn-primary" type="submit">Register Student</button></form>
       </div>
-      <div class="card">
-        <div class="grid">
-          <div>
-            <h4>Bulk CSV Import (Name,Class,Roll,Phone)</h4>
-            <textarea id="csvBox" rows="2" placeholder="Karim,Class 6,12,01711000000"></textarea>
-            <button class="btn bo sm" style="margin-top:6px" onclick="bulkCsv()">Import CSV Rows</button>
-          </div>
-          <div>
-            <h4>Promote / Migrate Class</h4>
-            <form onsubmit="migrateCls(event)" style="display:flex;gap:6px;margin-top:6px">
-              <input name="fromClass" placeholder="From (Class 6)" required>
-              <input name="toClass" placeholder="To (Class 7)" required>
-              <button class="btn bp sm" type="submit">Migrate</button>
-            </form>
-          </div>
+      <div class="ec-card" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px">
+        <input style="max-width:280px" placeholder="Search name, roll, ID or phone..." value="${esc(S.searchQuery)}" oninput="S.searchQuery=this.value;renderApp()">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-outline btn-sm" onclick="exportStudentsCsv()">Export Excel (CSV)</button>
+          <form onsubmit="migrateCls(event)" style="display:flex;gap:4px"><input name="fromClass" style="width:100px" placeholder="Class 6" required><input name="toClass" style="width:100px" placeholder="Class 7" required><button class="btn btn-primary btn-sm">Promote</button></form>
         </div>
       </div>
-      <div class="tbl"><table><thead><tr><th>ID</th><th>Name</th><th>Class/Sec</th><th>Roll</th><th>Phone</th><th>Actions</th></tr></thead><tbody>
-        ${d.students.map(s => `<tr>
-          <td><b>${esc(s.student_uid)}</b></td><td>${esc(s.name)}</td><td>${esc(s.class_name)} (${esc(s.section)})</td><td>${s.roll}</td><td>${esc(s.guardian_phone)}</td>
-          <td>
-            <button class="btn bo sm" onclick="printIdCard('${s.id}')">ID Card</button>
-            <button class="btn bdg sm" onclick="delStudent('${s.id}')">Delete</button>
-          </td>
-        </tr>`).join('')}
+      <div class="ec-table-wrap"><table><thead><tr><th>ID</th><th>Name</th><th>Class/Roll</th><th>Gender</th><th>Phone</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        ${list.map(s => `<tr>
+          <td><b>${esc(s.student_uid)}</b></td><td>${esc(s.name)}</td><td>${esc(s.class_name)} (${esc(s.section)}) • #${s.roll}</td><td>${esc(s.gender)}</td><td>${esc(s.guardian_phone)}</td>
+          <td><span class="badge ${s.status==='Active'?'badge-ok':'badge-warn'}">${esc(s.status)}</span></td>
+          <td style="display:flex;gap:4px;flex-wrap:wrap">
+            <button class="btn btn-outline btn-sm" onclick="printIdCard('${s.id}')">ID Card</button>
+            <button class="btn btn-outline btn-sm" onclick="printProfile('${s.id}')">Profile</button>
+            <button class="btn btn-danger btn-sm" onclick="delStudent('${s.id}')">Del</button>
+          </td></tr>`).join('')}
       </tbody></table></div>`;
   }
 
   if (S.tab === 'admissions') {
-    return `<div class="tbl"><table><thead><tr><th>Name</th><th>Class</th><th>Phone</th><th>Previous School</th><th>Action</th></tr></thead><tbody>
-      ${d.admissions.map(a => `<tr><td><b>${esc(a.applicant_name)}</b></td><td>${esc(a.target_class)}</td><td>${esc(a.guardian_phone)}</td><td>${esc(a.previous_school)}</td>
-      <td><button class="btn bs sm" onclick="approveApp('${a.id}')">Approve & Enroll</button></td></tr>`).join('') || '<tr><td colspan="5">No pending applications.</td></tr>'}
+    return `<div class="ec-table-wrap"><table><thead><tr><th>Applicant</th><th>Class</th><th>Phone</th><th>Previous School</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+      ${d.admissions.map(a => `<tr><td><b>${esc(a.applicant_name)}</b></td><td>${esc(a.target_class)}</td><td>${esc(a.guardian_phone)}</td><td>${esc(a.previous_school)}</td><td>${esc(a.status)}</td>
+      <td>${a.status==='pending'?`<button class="btn btn-success btn-sm" onclick="approveApp('${a.id}')">Approve</button> <button class="btn btn-danger btn-sm" onclick="rejectApp('${a.id}')">Reject</button>`:'-'}</td></tr>`).join('')}
     </tbody></table></div>`;
   }
 
   if (S.tab === 'attendance') {
-    return `<div class="card"><h3>Quick Attendance Marking</h3>
-      <div class="tbl"><table><thead><tr><th>Student</th><th>Class</th><th>Roll</th><th>Mark Today</th></tr></thead><tbody>
-        ${d.students.map(s => `<tr><td>${esc(s.name)}</td><td>${esc(s.class_name)}</td><td>${s.roll}</td>
-        <td>
-          <button class="btn bs sm" onclick="markAtt('${s.student_uid}','${esc(s.name)}','${esc(s.class_name)}','Present')">Present</button>
-          <button class="btn bdg sm" onclick="markAtt('${s.student_uid}','${esc(s.name)}','${esc(s.class_name)}','Absent')">Absent</button>
-        </td></tr>`).join('')}
-      </tbody></table></div></div>`;
+    return `<div class="ec-card"><h3>Daily Attendance Marking</h3><div class="ec-table-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Roll</th><th>Action</th></tr></thead><tbody>
+      ${d.students.map(s => `<tr><td>${esc(s.name)}</td><td>${esc(s.class_name)}</td><td>${s.roll}</td><td>
+        <button class="btn btn-success btn-sm" onclick="markAtt('${s.student_uid}','${esc(s.name)}','${esc(s.class_name)}','Present')">Present</button>
+        <button class="btn btn-danger btn-sm" onclick="markAtt('${s.student_uid}','${esc(s.name)}','${esc(s.class_name)}','Absent')">Absent</button>
+      </td></tr>`).join('')}
+    </tbody></table></div></div>`;
   }
 
   if (S.tab === 'diary') {
-    return `<div class="card"><h3>Digital Diary & Homework</h3>
-      <form onsubmit="addDiary(event)"><div class="grid">
-        <div><label>Class</label><input name="className" value="Class 9" required></div>
-        <div><label>Subject</label><input name="subject" required></div>
-        <div><label>Date</label><input name="diaryDate" type="date" value="${new Date().toISOString().slice(0,10)}" required></div>
-      </div><label>Homework</label><textarea name="homework" required></textarea><button class="btn bp" style="margin-top:8px">Publish Diary</button></form></div>
-      <div class="card">${d.diaries.map(x => `<p style="padding:6px 0;border-bottom:1px solid var(--bd)"><b>[${esc(x.diary_date)}] ${esc(x.class_name)} — ${esc(x.subject)}:</b> ${esc(x.homework)}</p>`).join('')}</div>`;
+    return `<div class="ec-card"><h3>Digital Diary</h3><form onsubmit="addDiary(event)"><div class="ec-grid">
+      <div><label>Class</label><input name="className" value="Class 9" required></div><div><label>Subject</label><input name="subject" required></div><div><label>Date</label><input name="diaryDate" type="date" value="${new Date().toISOString().slice(0,10)}" required></div>
+    </div><label>Homework</label><textarea name="homework" required></textarea><button class="btn btn-primary" style="margin-top:8px">Publish</button></form></div>
+    <div class="ec-card">${d.diaries.map(x => `<div style="padding:6px 0;border-bottom:1px solid var(--ec-border)"><b>[${esc(x.diary_date)}] ${esc(x.class_name)} — ${esc(x.subject)}:</b> ${esc(x.homework)}</div>`).join('')}</div>`;
   }
 
   if (S.tab === 'accounts') {
-    const inc = d.ledger.filter(x => x.entry_type === 'Income').reduce((a, b) => a + b.amount, 0);
-    const exp = d.ledger.filter(x => x.entry_type === 'Expense').reduce((a, b) => a + b.amount, 0);
-    return `
-      <div class="kpis"><div class="card"><div>Total Income</div><div class="kv" style="color:#047857">৳ ${inc}</div></div><div class="card"><div>Total Expense</div><div class="kv" style="color:#B91C1C">৳ ${exp}</div></div><div class="card"><div>Net Balance</div><div class="kv">৳ ${inc - exp}</div></div></div>
-      <div class="card"><h3>Collect Student Fee</h3>
-        <form onsubmit="collectFee(event)"><div class="grid">
-          <div><label>Student Name</label><input name="studentName" required></div>
-          <div><label>Student ID</label><input name="studentUid" placeholder="STD-..."></div>
-          <div><label>Month / Purpose</label><input name="feeMonth" value="January Tuition" required></div>
-          <div><label>Amount (BDT)</label><input name="amount" type="number" required></div>
-          <div><label>Method</label><select name="paymentMethod"><option>Cash</option><option>bKash</option><option>Nagad</option><option>Bank</option></select></div>
-        </div><button class="btn bp">Collect & Generate Receipt</button></form>
-      </div>
-      <div class="card"><h3>General Accounts (Income / Expense)</h3>
-        <form onsubmit="addLedger(event)"><div class="grid">
-          <div><label>Type</label><select name="entryType"><option>Expense</option><option>Income</option></select></div>
-          <div><label>Category</label><input name="category" required placeholder="Electricity / Donation"></div>
-          <div><label>Description</label><input name="description" required></div>
-          <div><label>Amount</label><input name="amount" type="number" required></div>
-          <div><label>Date</label><input name="entryDate" type="date" value="${new Date().toISOString().slice(0,10)}" required></div>
-        </div><button class="btn bo">Add Ledger Entry</button></form>
-      </div>
-      <div class="tbl"><table><thead><tr><th>Receipt</th><th>Student</th><th>Purpose</th><th>Amount</th><th>Method</th><th>Print</th></tr></thead><tbody>
-        ${d.fees.map(f => `<tr><td><b>${esc(f.receipt_no)}</b></td><td>${esc(f.student_name)}</td><td>${esc(f.fee_month)}</td><td>৳${f.amount}</td><td>${esc(f.payment_method)}</td>
-        <td><button class="btn bo sm" onclick="printReceipt('${f.id}')">Print</button></td></tr>`).join('')}
-      </tbody></table></div>`;
-  }
-
-  if (S.tab === 'exams') {
-    return `
-      <div class="card" style="display:flex;justify-content:space-between;align-items:center">
-        <div><b>Public Website Result Visibility:</b> ${d.tenant.result_published ? 'PUBLISHED' : 'LOCKED'}</div>
-        <button class="btn bo sm" onclick="toggleResPub(${d.tenant.result_published ? 0 : 1})">${d.tenant.result_published ? 'Lock Results' : 'Publish Results'}</button>
-      </div>
-      <div class="card"><h3>Marks Input (Auto BD Board GPA)</h3>
-        <form onsubmit="addMark(event)"><div class="grid">
-          <div><label>Exam</label><input name="examName" value="Annual Exam 2026" required></div>
-          <div><label>Class</label><input name="className" value="Class 9" required></div>
-          <div><label>Roll</label><input name="roll" type="number" required></div>
-          <div><label>Student Name</label><input name="studentName" required></div>
-          <div><label>Subject</label><input name="subject" required></div>
-          <div><label>Obtained Marks</label><input name="obtainedMarks" type="number" max="100" required></div>
-        </div><button class="btn bp">Save Marks</button></form>
-      </div>
-      <div class="card"><h3>Print Exam Admit Cards</h3>
-        <div class="tbl"><table><thead><tr><th>ID</th><th>Name</th><th>Class</th><th>Roll</th><th>Admit Card</th></tr></thead><tbody>
-          ${d.students.map(s => `<tr><td>${esc(s.student_uid)}</td><td>${esc(s.name)}</td><td>${esc(s.class_name)}</td><td>${s.roll}</td><td><button class="btn bo sm" onclick="printAdmitCard('${s.id}')">Print Admit Card</button></td></tr>`).join('')}
-        </tbody></table></div>
-      </div>`;
+    return `<div class="ec-card"><h3>Collect Fee</h3><form onsubmit="collectFee(event)"><div class="ec-grid">
+      <div><label>Student Name</label><input name="studentName" required></div><div><label>Student ID</label><input name="studentUid"></div>
+      <div><label>Fee Purpose</label><input name="feeMonth" value="Monthly Tuition" required></div><div><label>Amount</label><input name="amount" type="number" required></div>
+      <div><label>Method</label><select name="paymentMethod"><option>Cash</option><option>bKash</option><option>Nagad</option><option>Rocket</option><option>Bank</option></select></div>
+    </div><button class="btn btn-primary">Collect & Receipt</button></form></div>
+    <div class="ec-card"><h3>General Income / Expense Ledger</h3><form onsubmit="addLedger(event)"><div class="ec-grid">
+      <div><label>Type</label><select name="entryType"><option>Expense</option><option>Income</option></select></div><div><label>Category</label><input name="category" required></div>
+      <div><label>Description</label><input name="description" required></div><div><label>Amount</label><input name="amount" type="number" required></div><div><label>Date</label><input name="entryDate" type="date" value="${new Date().toISOString().slice(0,10)}" required></div>
+    </div><button class="btn btn-outline">Save Entry</button></form></div>
+    <div class="ec-table-wrap"><table><thead><tr><th>Receipt</th><th>Student</th><th>Purpose</th><th>Amount</th><th>Method</th><th>Print</th></tr></thead><tbody>
+      ${d.fees.map(f => `<tr><td><b>${esc(f.receipt_no)}</b></td><td>${esc(f.student_name)}</td><td>${esc(f.fee_month)}</td><td>৳${f.amount}</td><td>${esc(f.payment_method)}</td><td><button class="btn btn-outline btn-sm" onclick="printReceipt('${f.id}')">Print</button></td></tr>`).join('')}
+    </tbody></table></div>`;
   }
 
   if (S.tab === 'hr') {
-    return `
-      <div class="card"><h3>Class Routine Builder</h3>
-        <form onsubmit="addRoutine(event)"><div class="grid">
-          <div><label>Class</label><input name="className" value="Class 9" required></div>
-          <div><label>Day</label><input name="dayName" value="Sunday" required></div>
-          <div><label>Time</label><input name="timeSlot" value="10:00 AM" required></div>
-          <div><label>Subject</label><input name="subject" required></div>
-          <div><label>Teacher</label><input name="teacherName" required></div>
-        </div><button class="btn bo">Add to Routine</button></form>
-      </div>
-      <div class="card"><h3>Add Teacher / Staff & Payroll</h3>
-        <form onsubmit="addStaff(event)"><div class="grid">
-          <div><label>Name</label><input name="name" required></div>
-          <div><label>Designation</label><input name="designation" value="Assistant Teacher" required></div>
-          <div><label>Phone</label><input name="phone"></div>
-          <div><label>Basic Salary</label><input name="basicSalary" type="number" required></div>
-        </div><button class="btn bp">Add Staff</button></form>
-      </div>
-      <div class="tbl"><table><thead><tr><th>Name</th><th>Designation</th><th>Salary</th><th>Last Paid</th><th>Action</th></tr></thead><tbody>
-        ${d.staff.map(st => `<tr><td><b>${esc(st.name)}</b></td><td>${esc(st.designation)}</td><td>৳${st.basic_salary}</td><td>${esc(st.last_paid_month || 'Never')}</td>
-        <td><button class="btn bs sm" onclick="payStaff('${st.id}')">Pay This Month</button></td></tr>`).join('')}
-      </tbody></table></div>`;
+    return `<div class="ec-card"><h3>Class Routine (Clash-Protected)</h3><form onsubmit="addRoutine(event)"><div class="ec-grid">
+      <div><label>Class</label><input name="className" value="Class 9" required></div><div><label>Day</label><input name="dayName" value="Sunday" required></div>
+      <div><label>Time</label><input name="timeSlot" value="10:00 AM" required></div><div><label>Subject</label><input name="subject" required></div><div><label>Teacher</label><input name="teacherName" required></div>
+    </div><button class="btn btn-outline">Add Routine</button></form></div>
+    <div class="ec-card"><h3>Teacher & Staff Payroll</h3><form onsubmit="addStaff(event)"><div class="ec-grid">
+      <div><label>Name</label><input name="name" required></div><div><label>Designation</label><input name="designation" value="Teacher" required></div><div><label>Phone</label><input name="phone"></div><div><label>Basic Salary</label><input name="basicSalary" type="number" required></div>
+    </div><button class="btn btn-primary">Add Staff</button></form></div>
+    <div class="ec-table-wrap"><table><thead><tr><th>Name</th><th>Designation</th><th>Salary</th><th>Last Paid</th><th>Pay</th></tr></thead><tbody>
+      ${d.staff.map(st => `<tr><td><b>${esc(st.name)}</b></td><td>${esc(st.designation)}</td><td>৳${st.basic_salary}</td><td>${esc(st.last_paid_month||'Never')}</td><td><button class="btn btn-success btn-sm" onclick="payStaff('${st.id}')">Pay Month</button></td></tr>`).join('')}
+    </tbody></table></div>`;
   }
 
   if (S.tab === 'cms') {
-    return `
-      <div class="card"><h3>Publish Website Notice</h3>
-        <form onsubmit="addNotice(event)" style="display:flex;gap:8px"><input name="title" required placeholder="Notice title..."><button class="btn bp">Publish</button></form>
-      </div>
-      <div class="card"><h3>Website Information & Principal Message</h3>
-        <form onsubmit="saveCms(event)"><div class="grid">
-          <div><label>Motto</label><input name="motto" value="${esc(d.tenant.motto)}"></div>
-          <div><label>Principal Name</label><input name="principalName" value="${esc(d.tenant.principal_name || '')}"></div>
-          <div><label>Phone</label><input name="phone" value="${esc(d.tenant.phone || '')}"></div>
-          <div><label>Address</label><input name="address" value="${esc(d.tenant.address || '')}"></div>
-        </div><label>Principal Message</label><textarea name="principalMsg">${esc(d.tenant.principal_msg || '')}</textarea><button class="btn bp" style="margin-top:8px">Update Website Info</button></form>
-      </div>
-      <div class="card"><h3>Add Sub-User (Teacher / Accountant)</h3>
-        <form onsubmit="addUser(event)"><div class="grid">
-          <div><label>Name</label><input name="name" required></div>
-          <div><label>Email</label><input name="email" type="email" required></div>
-          <div><label>Password</label><input name="password" type="password" required></div>
-          <div><label>Role</label><select name="role"><option value="teacher">Teacher</option><option value="accountant">Accountant</option><option value="school_admin">Admin</option></select></div>
-        </div><button class="btn bp">Create User</button></form>
-      </div>`;
+    return `<div class="ec-card"><h3>Website Notice & Profile</h3>
+      <form onsubmit="addNotice(event)" style="display:flex;gap:8px;margin-bottom:14px"><input name="title" required placeholder="Publish website notice..."><button class="btn btn-primary">Publish</button></form>
+      <form onsubmit="saveCms(event)"><div class="ec-grid">
+        <div><label>Motto</label><input name="motto" value="${esc(d.tenant.motto)}"></div>
+        <div><label>Principal Name</label><input name="principalName" value="${esc(d.tenant.principal_name||'')}"></div>
+        <div><label>Phone</label><input name="phone" value="${esc(d.tenant.phone||'')}"></div>
+        <div><label>Brand Color</label><input name="brandColor" type="color" value="${esc(d.tenant.brand_color||'#0F2942')}"></div>
+      </div><label>Principal Message</label><textarea name="principalMsg">${esc(d.tenant.principal_msg||'')}</textarea><button class="btn btn-outline" style="margin-top:8px">Update Website</button></form>
+    </div>
+    <div class="ec-card"><h3>Role-Based Staff & Portal Users (14 Roles)</h3><form onsubmit="addUser(event)"><div class="ec-grid">
+      <div><label>Name</label><input name="name" required></div><div><label>Email</label><input name="email" type="email" required></div><div><label>Password</label><input name="password" type="password" required></div>
+      <div><label>Role</label><select name="role"><option value="teacher">Teacher</option><option value="class_teacher">Class Teacher</option><option value="exam_controller">Exam Controller</option><option value="accountant">Accountant</option><option value="admission_officer">Admission Officer</option><option value="hr_manager">HR Manager</option><option value="librarian">Librarian</option><option value="principal">Principal</option><option value="student">Student</option><option value="parent">Parent</option></select></div>
+    </div><button class="btn btn-primary">Create User</button></form></div>`;
   }
 
-  return `
-    <div class="card"><h3>Download Self-Backup</h3><p style="margin:8px 0">প্রতিষ্ঠানের সকল ডাটা JSON ফাইল হিসেবে সংরক্ষণ করুন।</p>
-      <button class="btn bp" onclick="dlSchoolBackup(event)">Download Complete JSON Backup</button>
+  if (S.tab.startsWith('cm_')) {
+    const modId = S.tab.slice(3);
+    const mod = d.customModules.find(m => m.id === modId); if (!mod) return '';
+    const fields = mod.fields_csv.split(',').map(x => x.trim()).filter(Boolean);
+    const recs = d.customRecords.filter(r => r.module_id === modId);
+    return `<div class="ec-card"><h3>${esc(mod.module_name)}</h3>
+      <form onsubmit="saveCustomRec(event,'${mod.id}')"><div class="ec-grid">${fields.map(f => `<div><label>${esc(f)}</label><input name="${esc(f)}" required></div>`).join('')}</div><button class="btn btn-primary">Save</button></form></div>
+      <div class="ec-table-wrap"><table><thead><tr>${fields.map(f => `<th>${esc(f)}</th>`).join('')}<th>Del</th></tr></thead><tbody>
+        ${recs.map(r => { const obj = JSON.parse(r.data_json || '{}'); return `<tr>${fields.map(f => `<td>${esc(obj[f])}</td>`).join('')}<td><button class="btn btn-danger btn-sm" onclick="delCustomRec('${r.id}')">Del</button></td></tr>`; }).join('')}
+      </tbody></table></div>`;
+  }
+
+  return `<div class="ec-card"><h3>Backup, Branches & Support</h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+      <button class="btn btn-primary" onclick="dlSchoolBackup(event)">Download Complete JSON Backup</button>
     </div>
-    <div class="card"><h3>Open Support Ticket to Provider</h3>
-      <form onsubmit="sendTicket(event)"><div class="grid"><div><label>Subject</label><input name="subject" required></div></div>
-      <label>Message</label><textarea name="message" required></textarea><button class="btn bp" style="margin-top:8px">Send Ticket</button></form>
-      <div style="margin-top:14px">${d.tickets.map(tk => `<div style="padding:8px 0;border-bottom:1px solid var(--bd)"><b>${esc(tk.subject)}</b> [${esc(tk.status)}] — Reply: ${esc(tk.reply || 'Pending')}</div>`).join('')}</div>
-    </div>`;
+    <form onsubmit="addBranch(event)" style="display:flex;gap:8px;margin-bottom:14px"><input name="name" placeholder="New Branch Name" required><input name="code" placeholder="Code (B2)" required><button class="btn btn-outline">Add Branch</button></form>
+    <form onsubmit="sendTicket(event)"><div class="ec-grid"><div><label>Support Subject</label><input name="subject" required></div></div><textarea name="message" required placeholder="Describe issue or custom feature request..."></textarea><button class="btn btn-primary" style="margin-top:8px">Send Ticket</button></form>
+  </div>`;
+}
+
+function printIdCard(id) {
+  const s = S.data.students.find(x => x.id === id); if (!s) return;
+  const t = S.data.tenant;
+  const qr = `https://api.qrserver.com/v1/create-qr-code/?size=85x85&data=${encodeURIComponent(t.subdomain + '|' + s.student_uid)}`;
+  S.printHtml = `<div id="printZone" class="print-sheet" style="max-width:340px;text-align:center"><div style="background:${esc(t.brand_color||'#0F2942')};color:#fff;padding:10px;border-radius:4px"><b>${esc(t.name)}</b><div style="font-size:11px">STUDENT IDENTITY CARD</div></div><div style="padding:14px 8px"><h3>${esc(s.name)}</h3><div>ID: <b>${esc(s.student_uid)}</b></div><div>${esc(s.class_name)} (${esc(s.section)}) • Roll: ${s.roll}</div><div>Blood: <b>${esc(s.blood_group)}</b> • ${esc(s.guardian_phone)}</div><img src="${qr}" style="margin-top:10px;border:1px solid #E2E8F0;padding:4px"></div></div>`;
+  renderApp();
+}
+function printProfile(id) {
+  const s = S.data.students.find(x => x.id === id); if (!s) return;
+  S.printHtml = `<div id="printZone" class="print-sheet"><h2>${esc(S.data.tenant.name)} — Student Profile</h2><hr style="margin:8px 0"><p><b>ID:</b> ${esc(s.student_uid)} | <b>Name:</b> ${esc(s.name)} | <b>Class:</b> ${esc(s.class_name)} (${esc(s.section)}) Roll ${s.roll}</p><p><b>Father:</b> ${esc(s.father_name)} | <b>Mother:</b> ${esc(s.mother_name)}</p><p><b>Mobile:</b> ${esc(s.guardian_phone)} | <b>Address:</b> ${esc(s.present_address)}</p></div>`;
+  renderApp();
+}
+function printReceipt(id) {
+  const f = S.data.fees.find(x => x.id === id); if (!f) return;
+  S.printHtml = `<div id="printZone" class="print-sheet" style="max-width:500px"><h3 style="text-align:center">${esc(S.data.tenant.name)} — FEE RECEIPT</h3><hr style="margin:8px 0"><p><b>Receipt:</b> ${esc(f.receipt_no)} | <b>Student:</b> ${esc(f.student_name)}</p><p><b>Purpose:</b> ${esc(f.fee_month)} | <b>Method:</b> ${esc(f.payment_method)}</p><h2>Paid: ৳ ${f.amount}</h2></div>`;
+  renderApp();
+}
+function exportStudentsCsv() {
+  const lines = ['ID,Name,Class,Section,Roll,Gender,Phone,Status', ...S.data.students.map(s => `${s.student_uid},"${s.name}",${s.class_name},${s.section},${s.roll},${s.gender},${s.guardian_phone},${s.status}`)];
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = 'students.csv'; a.click();
 }
 
 async function addTenant(e){e.preventDefault();await api('/api/super/tenants',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('Created!');refreshData();}
 async function patchTenant(id,body){await api('/api/super/tenants/'+id,{method:'PATCH',body:JSON.stringify(body)});refreshData();}
+async function saveFeatures(e,id){e.preventDefault();const fd=new FormData(e.target);const features={};['admissions','attendance','diary','accounts','exams','hr','cms'].forEach(k=>{features[k]=fd.has(k)?1:0;});await api('/api/super/tenants/'+id,{method:'PATCH',body:JSON.stringify({features})});S.editFeaturesFor=null;refreshData();}
+async function addCustomMod(e){e.preventDefault();await api('/api/super/custom-modules',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});refreshData();}
+async function delCustomMod(id){await api('/api/super/custom-modules/'+id,{method:'DELETE'});refreshData();}
+async function addWebBlock(e){e.preventDefault();await api('/api/super/custom-web-blocks',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('Added!');refreshData();}
 async function restoreStd(id){await api('/api/super/vault/restore-student/'+id,{method:'POST'});refreshData();}
 async function runSnapshot(){await api('/api/super/vault/snapshot-now',{method:'POST'});alert('Snapshot captured!');refreshData();}
-async function dlSnap(id){const data=await api('/api/super/vault/download-snapshot/'+id);const b=new Blob([JSON.stringify(data,null,2)]);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='snapshot-'+id+'.json';a.click();}
-async function replyTicket(id){const reply=prompt('Enter reply:');if(!reply)return;await api('/api/super/tickets/'+id,{method:'PATCH',body:JSON.stringify({reply})});refreshData();}
+async function dlSnap(id){const data=await api('/api/super/vault/download-snapshot/'+id);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)]));a.download='snapshot-'+id+'.json';a.click();}
+async function replyTicket(id){const reply=prompt('Reply:');if(!reply)return;await api('/api/super/tickets/'+id,{method:'PATCH',body:JSON.stringify({reply})});refreshData();}
 
 async function addStudent(e){e.preventDefault();await api('/api/school/students',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});refreshData();}
-async function bulkCsv(){const lines=document.getElementById('csvBox').value.trim().split('\n').filter(Boolean);const rows=lines.map(l=>{const[name,className,roll,guardianPhone]=l.split(',');return{name,className,roll,guardianPhone};});await api('/api/school/students/bulk',{method:'POST',body:JSON.stringify({rows})});alert('Imported!');refreshData();}
-async function migrateCls(e){e.preventDefault();await api('/api/school/students/migrate',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('Migrated!');refreshData();}
+async function migrateCls(e){e.preventDefault();await api('/api/school/students/migrate',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('Promoted!');refreshData();}
 async function delStudent(id){if(!confirm('Remove student? (Preserved in Master Vault)'))return;await api('/api/school/students/'+id,{method:'DELETE'});refreshData();}
 async function approveApp(id){await api('/api/school/admissions/'+id+'/approve',{method:'POST'});refreshData();}
-async function markAtt(studentUid,studentName,className,status){await api('/api/school/attendance',{method:'POST',body:JSON.stringify({records:[{studentUid,studentName,className,date:new Date().toISOString().slice(0,10),status}]})});alert('Marked '+status);}
+async function rejectApp(id){await api('/api/school/admissions/'+id+'/reject',{method:'POST'});refreshData();}
+async function markAtt(studentUid,studentName,className,status){await api('/api/school/attendance',{method:'POST',body:JSON.stringify({records:[{studentUid,studentName,className,date:new Date().toISOString().slice(0,10),status}]})});refreshData();}
 async function addDiary(e){e.preventDefault();await api('/api/school/diaries',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});refreshData();}
 async function collectFee(e){e.preventDefault();await api('/api/school/fees',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});refreshData();}
 async function addLedger(e){e.preventDefault();await api('/api/school/ledger',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});refreshData();}
-async function addMark(e){e.preventDefault();await api('/api/school/marks',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('Marks & GPA saved!');refreshData();}
-async function toggleResPub(val){await api('/api/school/settings',{method:'PATCH',body:JSON.stringify({resultPublished:val})});refreshData();}
-async function addRoutine(e){e.preventDefault();await api('/api/school/routines',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('Added to routine!');refreshData();}
+async function addRoutine(e){e.preventDefault();try{await api('/api/school/routines',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('Added!');refreshData();}catch(err){alert(err.message);}}
 async function addStaff(e){e.preventDefault();await api('/api/school/staff',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});refreshData();}
 async function payStaff(id){await api('/api/school/staff/'+id+'/pay',{method:'POST',body:JSON.stringify({month:new Date().toISOString().slice(0,7)})});refreshData();}
 async function addNotice(e){e.preventDefault();await api('/api/school/notices',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});refreshData();}
-async function saveCms(e){e.preventDefault();await api('/api/school/settings',{method:'PATCH',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('Website updated!');refreshData();}
-async function addUser(e){e.preventDefault();await api('/api/school/users',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('User added!');refreshData();}
-async function sendTicket(e){e.preventDefault();await api('/api/school/tickets',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});refreshData();}
-async function dlSchoolBackup(e){e.preventDefault();const data=await api('/api/school/export-backup');const b=new Blob([JSON.stringify(data,null,2)]);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='institution-backup.json';a.click();}
+async function saveCms(e){e.preventDefault();await api('/api/school/settings',{method:'PATCH',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('Saved!');refreshData();}
+async function addUser(e){e.preventDefault();await api('/api/school/users',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('User created!');refreshData();}
+async function saveCustomRec(e,moduleId){e.preventDefault();await api('/api/school/custom-records',{method:'POST',body:JSON.stringify({moduleId,data:Object.fromEntries(new FormData(e.target))})});refreshData();}
+async function delCustomRec(id){await api('/api/school/custom-records/'+id,{method:'DELETE'});refreshData();}
+async function addBranch(e){e.preventDefault();await api('/api/school/branches',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});refreshData();}
+async function sendTicket(e){e.preventDefault();await api('/api/school/tickets',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});alert('Ticket sent!');refreshData();}
+async function dlSchoolBackup(e){e.preventDefault();const data=await api('/api/school/export-backup');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)]));a.download='backup.json';a.click();}
 
 boot();
 </script>
