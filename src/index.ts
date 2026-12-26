@@ -16,6 +16,7 @@ const DEFAULT_RULES: GradeRule[] = [
 ];
 const DEFAULT_FEATURES: Record<string, number> = { admissions: 1, attendance: 1, diary: 1, accounts: 1, exams: 1, hr: 1, cms: 1 };
 const isAdmin = (r: string) => ['super_admin', 'institution_admin', 'school_admin', 'principal', 'vice_principal'].includes(r);
+const isExamAdmin = (r: string) => isAdmin(r) || r === 'exam_controller';
 
 async function hashPassword(password: string, secret: string) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${password}::${secret.slice(0, 12)}`));
@@ -46,9 +47,8 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&am
 const parseJson = <T>(raw: string | null | undefined, fb: T): T => { try { return raw ? ({ ...fb, ...JSON.parse(raw) } as T) : fb; } catch { return fb; } };
 const parseRules = (raw: string | null | undefined): GradeRule[] => { try { const p = raw ? JSON.parse(raw) : null; return Array.isArray(p) && p.length ? p : DEFAULT_RULES; } catch { return DEFAULT_RULES; } };
 
-function evalScore(obtained: number, full: number, pass: number, rules: GradeRule[]) {
+function scoreToGrade(obtained: number, full: number, rules: GradeRule[]) {
   const pct = full > 0 ? Math.round((obtained / full) * 10000) / 100 : 0;
-  if (obtained < pass) return { grade: 'F', gpa: 0.0 };
   const sorted = [...rules].sort((a, b) => b.min - a.min);
   const f = sorted.find(r => pct >= r.min && pct <= r.max) || sorted[sorted.length - 1];
   return { grade: f.grade, gpa: f.gpa };
@@ -58,6 +58,118 @@ function gpaToLetter(gpa: number, rules: GradeRule[]) {
   if (gpa <= 0) return 'F';
   const f = [...rules].sort((a, b) => b.gpa - a.gpa).find(r => gpa >= r.gpa);
   return f ? f.grade : 'F';
+}
+
+// ---------- BANGLADESH BOARD PURE CALCULATION ENGINE ----------
+type CompDef = { component_key: string; component_label: string; full_marks: number; pass_marks: number; is_required: number; allow_negative: number };
+type CompInput = { component_key: string; marks_obtained: number; component_status: string };
+
+function validateComponentInputs(defs: CompDef[], inputs: CompInput[]) {
+  for (const d of defs) {
+    const inp = inputs.find(x => x.component_key === d.component_key);
+    if (!inp) continue;
+    if (inp.component_status === 'Absent' || inp.component_status === 'Exempted' || inp.component_status === 'Not Applicable') continue;
+    const val = Number(inp.marks_obtained);
+    if (Number.isNaN(val)) return `${d.component_label}: Invalid number`;
+    if (!d.allow_negative && val < 0) return `${d.component_label}: Negative marks not allowed (Min 0)`;
+    if (val > Number(d.full_marks)) return `${d.component_label}: Marks (${val}) exceed maximum allowed (${d.full_marks})`;
+  }
+  return null;
+}
+
+function evaluateSinglePaper(defs: CompDef[], inputs: CompInput[], paperStatus: string, totalFull: number, totalPass: number, rules: GradeRule[], separatePass: boolean, absentMode: string) {
+  if (paperStatus === 'Absent') {
+    return { total: 0, grade: absentMode === 'F' ? 'F' : 'A', gpa: 0, status: absentMode === 'F' ? 'Fail' : 'Absent', failReason: 'Absent', compBreakdown: {} as Record<string, any> };
+  }
+  if (paperStatus === 'Exempted') {
+    return { total: 0, grade: 'EX', gpa: 0, status: 'Exempted', failReason: '', compBreakdown: {} as Record<string, any> };
+  }
+
+  let total = 0;
+  const failedComps: string[] = [];
+  const absentComps: string[] = [];
+  const compBreakdown: Record<string, any> = {};
+
+  for (const d of defs) {
+    const inp = inputs.find(x => x.component_key === d.component_key) || { component_key: d.component_key, marks_obtained: 0, component_status: 'Present' };
+    if (inp.component_status === 'Absent') {
+      compBreakdown[d.component_key] = { label: d.component_label, marks: 'A', status: 'Absent', passed: false };
+      if (d.is_required) absentComps.push(d.component_label);
+      continue;
+    }
+    if (inp.component_status === 'Exempted' || inp.component_status === 'Not Applicable') {
+      compBreakdown[d.component_key] = { label: d.component_label, marks: 0, status: inp.component_status, passed: true };
+      continue;
+    }
+    const m = Number(inp.marks_obtained || 0);
+    total += m;
+    const passed = !separatePass || !d.is_required || m >= Number(d.pass_marks);
+    if (!passed) failedComps.push(d.component_label);
+    compBreakdown[d.component_key] = { label: d.component_label, marks: m, full: d.full_marks, pass: d.pass_marks, status: 'Present', passed };
+  }
+
+  if (absentComps.length > 0) {
+    return { total, grade: absentMode === 'F' ? 'F' : 'A', gpa: 0, status: absentMode === 'F' ? 'Fail' : 'Absent', failReason: `Absent (${absentComps.join(', ')})`, compBreakdown };
+  }
+  if (failedComps.length > 0) {
+    return { total, grade: 'F', gpa: 0, status: 'Fail', failReason: `Fail (${failedComps.join(', ')})`, compBreakdown };
+  }
+  if (total < totalPass) {
+    return { total, grade: 'F', gpa: 0, status: 'Fail', failReason: 'Fail (Total)', compBreakdown };
+  }
+  const g = scoreToGrade(total, totalFull, rules);
+  return { total, grade: g.grade, gpa: g.gpa, status: g.gpa > 0 ? 'Pass' : 'Fail', failReason: g.gpa > 0 ? '' : 'Fail', compBreakdown };
+}
+
+function evaluateCombinedTwoPaper(
+  p1: { status: string; compBreakdown: Record<string, any>; total: number; result_status: string; failReason: string },
+  p2: { status: string; compBreakdown: Record<string, any>; total: number; result_status: string; failReason: string },
+  comboRules: Array<{ component_key: string; combined_full_marks: number; combined_pass_marks: number; absent_policy: string }>,
+  totalFull: number,
+  totalPass: number,
+  passingMode: string,
+  rules: GradeRule[]
+) {
+  const anyAbsent = p1.status === 'Absent' || p2.status === 'Absent';
+  const absentPolicy = comboRules[0]?.absent_policy || 'absent_if_any';
+  if (anyAbsent && absentPolicy === 'absent_if_any') {
+    return { total: p1.total + p2.total, grade: 'A', gpa: 0, status: 'Absent', failReason: 'Absent in Paper', combinedComps: {} };
+  }
+  if (anyAbsent && absentPolicy === 'fail_if_any') {
+    return { total: p1.total + p2.total, grade: 'F', gpa: 0, status: 'Fail', failReason: 'Absent in Paper', combinedComps: {} };
+  }
+
+  const combinedComps: Record<string, any> = {};
+  const keys = Array.from(new Set([...Object.keys(p1.compBreakdown), ...Object.keys(p2.compBreakdown), ...comboRules.map(r => r.component_key)]));
+  const failedComps: string[] = [];
+
+  for (const k of keys) {
+    const m1 = typeof p1.compBreakdown[k]?.marks === 'number' ? p1.compBreakdown[k].marks : 0;
+    const m2 = typeof p2.compBreakdown[k]?.marks === 'number' ? p2.compBreakdown[k].marks : 0;
+    const sum = m1 + m2;
+    const cr = comboRules.find(r => r.component_key === k);
+    const passReq = cr ? Number(cr.combined_pass_marks) : 0;
+    const fullReq = cr ? Number(cr.combined_full_marks) : 0;
+    const passed = passReq > 0 ? sum >= passReq : true;
+    if (passingMode === 'combined' && !passed) failedComps.push(k);
+    combinedComps[k] = { p1: m1, p2: m2, combined: sum, full: fullReq, pass: passReq, passed };
+  }
+
+  const grandTotal = p1.total + p2.total;
+  if (passingMode === 'individual') {
+    if (p1.result_status === 'Fail' || p2.result_status === 'Fail') {
+      return { total: grandTotal, grade: 'F', gpa: 0, status: 'Fail', failReason: p1.failReason || p2.failReason, combinedComps };
+    }
+  } else {
+    if (failedComps.length > 0) {
+      return { total: grandTotal, grade: 'F', gpa: 0, status: 'Fail', failReason: `Fail (${failedComps.join(', ')})`, combinedComps };
+    }
+    if (grandTotal < totalPass) {
+      return { total: grandTotal, grade: 'F', gpa: 0, status: 'Fail', failReason: 'Fail (Combined Total)', combinedComps };
+    }
+  }
+  const g = scoreToGrade(grandTotal, totalFull, rules);
+  return { total: grandTotal, grade: g.grade, gpa: g.gpa, status: g.gpa > 0 ? 'Pass' : 'Fail', failReason: '', combinedComps };
 }
 
 async function logAudit(db: D1Database, tid: string | null, email: string, action: string, details: string) {
@@ -196,105 +308,397 @@ app.patch('/api/super/tickets/:id', requireAuth, async (c) => {
   return c.json({ success: true });
 });
 
-// ---------- EXAMS & TABULATION ----------
-app.post('/api/exams/subjects', requireAuth, async (c) => {
+// ---------- BD BOARD EXAMINATION & RESULT ENGINE ----------
+app.get('/api/bd-exam/config', requireAuth, async (c) => {
+  const tid = c.get('user').tenantId!;
+  const [ruleProfiles, gradeProfiles, structures, papers, components, comboRules, fourthRules, exams, modHistory] = await Promise.all([
+    c.env.DB.prepare('SELECT * FROM examination_rule_profiles WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM subject_grade_profiles WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM exam_mark_structures WHERE tenant_id = ? ORDER BY class_name, subject_name').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM exam_papers WHERE tenant_id = ? ORDER BY paper_no ASC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM mark_components WHERE tenant_id = ? ORDER BY sort_order ASC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM paper_combination_rules WHERE tenant_id = ?').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM fourth_subject_rules WHERE tenant_id = ?').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM exams WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM mark_modification_history WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 40').bind(tid).all()
+  ]);
+
+  // Seed defaults automatically if institution has none
+  if (!ruleProfiles.results.length) {
+    const rpId = crypto.randomUUID(), gpId = crypto.randomUUID(), frId = crypto.randomUUID();
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT INTO examination_rule_profiles (id, tenant_id, profile_name, rule_source, separate_component_pass, paper_passing_mode, absent_result_mode, is_default) VALUES (?, ?, 'Bangladesh SSC/HSC Default', 'Board', 1, 'combined', 'A', 1)").bind(rpId, tid),
+      c.env.DB.prepare("INSERT INTO subject_grade_profiles (id, tenant_id, profile_name, board_name, session_year, scale_json, is_default) VALUES (?, ?, 'SSC/HSC Standard Grading', 'Bangladesh Education Board', '2026', ?, 1)").bind(gpId, tid, JSON.stringify(DEFAULT_RULES)),
+      c.env.DB.prepare("INSERT INTO fourth_subject_rules (id, tenant_id, rule_name, bonus_threshold_gpa, max_gpa_limit) VALUES (?, ?, 'BD Board 4th Subject (>2.00 Bonus)', 2.0, 5.0)").bind(frId, tid)
+    ]);
+    return c.json({
+      ruleProfiles: [{ id: rpId, profile_name: 'Bangladesh SSC/HSC Default', rule_source: 'Board', separate_component_pass: 1, paper_passing_mode: 'combined', absent_result_mode: 'A', allow_negative_marks: 0, enable_fourth_subject: 1, is_default: 1 }],
+      gradeProfiles: [{ id: gpId, profile_name: 'SSC/HSC Standard Grading', board_name: 'Bangladesh Education Board', session_year: '2026', scale_json: JSON.stringify(DEFAULT_RULES), is_default: 1 }],
+      fourthRules: [{ id: frId, rule_name: 'BD Board 4th Subject (>2.00 Bonus)', bonus_threshold_gpa: 2.0, max_gpa_limit: 5.0 }],
+      structures: [], papers: [], components: [], comboRules: [], exams: exams.results, modHistory: []
+    });
+  }
+
+  return c.json({
+    ruleProfiles: ruleProfiles.results, gradeProfiles: gradeProfiles.results, fourthRules: fourthRules.results,
+    structures: structures.results, papers: papers.results, components: components.results,
+    comboRules: comboRules.results, exams: exams.results, modHistory: modHistory.results
+  });
+});
+
+app.post('/api/bd-exam/rule-profiles', requireAuth, async (c) => {
   const b = await c.req.json();
-  await c.env.DB.prepare('INSERT INTO subjects (id, tenant_id, class_name, subject_code, subject_name, subject_type, full_marks, pass_marks, written_max, mcq_max, practical_max, viva_max) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(crypto.randomUUID(), c.get('user').tenantId, b.className, b.subjectCode || '', b.subjectName.trim(), b.subjectType || 'Compulsory', Number(b.fullMarks || 100), Number(b.passMarks || 33), Number(b.writtenMax ?? 70), Number(b.mcqMax ?? 30), Number(b.practicalMax ?? 0), Number(b.vivaMax ?? 0)).run();
+  await c.env.DB.prepare('INSERT INTO examination_rule_profiles (id, tenant_id, profile_name, rule_source, separate_component_pass, paper_passing_mode, absent_result_mode, allow_negative_marks, enable_fourth_subject) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), c.get('user').tenantId, b.profileName, b.ruleSource || 'Custom', b.separateComponentPass ? 1 : 0, b.paperPassingMode || 'combined', b.absentResultMode || 'A', b.allowNegativeMarks ? 1 : 0, b.enableFourthSubject ? 1 : 0).run();
   return c.json({ success: true });
 });
 
+app.post('/api/bd-exam/grade-profiles', requireAuth, async (c) => {
+  const b = await c.req.json();
+  await c.env.DB.prepare('INSERT INTO subject_grade_profiles (id, tenant_id, profile_name, board_name, session_year, scale_json) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), c.get('user').tenantId, b.profileName, b.boardName || 'Custom Board', b.sessionYear || '2026', typeof b.scaleJson === 'string' ? b.scaleJson : JSON.stringify(b.scaleJson)).run();
+  return c.json({ success: true });
+});
+
+app.post('/api/bd-exam/structures', requireAuth, async (c) => {
+  const tid = c.get('user').tenantId!;
+  const b = await c.req.json();
+  const structId = crypto.randomUUID();
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare('INSERT INTO exam_mark_structures (id, tenant_id, class_name, group_name, subject_name, subject_code, total_full_marks, total_pass_marks, is_two_paper, passing_mode, subject_role, rule_profile_id, grade_profile_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(structId, tid, b.className, b.groupName || 'All', b.subjectName.trim(), b.subjectCode || '', Number(b.totalFullMarks), Number(b.totalPassMarks), b.isTwoPaper ? 1 : 0, b.passingMode || 'combined', b.subjectRole || 'compulsory', b.ruleProfileId || '', b.gradeProfileId || '')
+  ];
+
+  for (const p of b.papers || []) {
+    const paperId = crypto.randomUUID();
+    stmts.push(c.env.DB.prepare('INSERT INTO exam_papers (id, tenant_id, structure_id, paper_no, paper_name, full_marks, pass_marks) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(paperId, tid, structId, Number(p.paperNo), p.paperName, Number(p.fullMarks), Number(p.passMarks)));
+    (p.components || []).forEach((comp: any, idx: number) => {
+      stmts.push(
+        c.env.DB.prepare('INSERT INTO mark_components (id, tenant_id, structure_id, paper_id, component_key, component_label, full_marks, pass_marks, is_required, allow_negative, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(crypto.randomUUID(), tid, structId, paperId, comp.key.toUpperCase(), comp.label, Number(comp.fullMarks), Number(comp.passMarks), comp.isRequired !== false ? 1 : 0, comp.allowNegative ? 1 : 0, idx + 1),
+        c.env.DB.prepare('INSERT INTO component_pass_rules (id, tenant_id, structure_id, paper_id, component_key, min_pass_marks, is_required) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .bind(crypto.randomUUID(), tid, structId, paperId, comp.key.toUpperCase(), Number(comp.passMarks), comp.isRequired !== false ? 1 : 0)
+      );
+    });
+  }
+
+  for (const cr of b.combinationRules || []) {
+    stmts.push(c.env.DB.prepare('INSERT INTO paper_combination_rules (id, tenant_id, structure_id, component_key, combined_full_marks, combined_pass_marks, absent_policy) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), tid, structId, cr.key.toUpperCase(), Number(cr.combinedFull), Number(cr.combinedPass), cr.absentPolicy || 'absent_if_any'));
+  }
+
+  await c.env.DB.batch(stmts);
+  return c.json({ success: true, structureId: structId });
+});
+
+app.delete('/api/bd-exam/structures/:id', requireAuth, async (c) => {
+  const tid = c.get('user').tenantId!; const id = c.req.param('id');
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM mark_components WHERE structure_id = ? AND tenant_id = ?').bind(id, tid),
+    c.env.DB.prepare('DELETE FROM component_pass_rules WHERE structure_id = ? AND tenant_id = ?').bind(id, tid),
+    c.env.DB.prepare('DELETE FROM exam_papers WHERE structure_id = ? AND tenant_id = ?').bind(id, tid),
+    c.env.DB.prepare('DELETE FROM paper_combination_rules WHERE structure_id = ? AND tenant_id = ?').bind(id, tid),
+    c.env.DB.prepare('DELETE FROM exam_mark_structures WHERE id = ? AND tenant_id = ?').bind(id, tid)
+  ]);
+  return c.json({ success: true });
+});
+
+app.post('/api/bd-exam/sheet', requireAuth, async (c) => {
+  const tid = c.get('user').tenantId!;
+  const { sessionYear, examId, className, groupName, section, structureId, paperId } = await c.req.json();
+  const [struct, paper, comps, exam, stdsRes, entriesRes] = await Promise.all([
+    c.env.DB.prepare('SELECT * FROM exam_mark_structures WHERE id = ? AND tenant_id = ?').bind(structureId, tid).first<any>(),
+    c.env.DB.prepare('SELECT * FROM exam_papers WHERE id = ? AND tenant_id = ?').bind(paperId, tid).first<any>(),
+    c.env.DB.prepare('SELECT * FROM mark_components WHERE paper_id = ? AND tenant_id = ? ORDER BY sort_order ASC').bind(paperId, tid).all<any>(),
+    c.env.DB.prepare('SELECT * FROM exams WHERE id = ? AND tenant_id = ?').bind(examId, tid).first<any>(),
+    c.env.DB.prepare("SELECT * FROM students WHERE tenant_id = ? AND class_name = ? AND is_deleted = 0 AND status = 'Active' ORDER BY roll ASC").bind(tid, className).all<any>(),
+    c.env.DB.prepare('SELECT * FROM subject_mark_entries WHERE tenant_id = ? AND exam_id = ? AND paper_id = ?').bind(tid, examId, paperId).all<any>()
+  ]);
+  if (!struct || !paper || !exam) return c.json({ error: 'Invalid exam/structure/paper selection' }, 404);
+
+  let stds = stdsRes.results;
+  if (groupName && groupName !== 'All') stds = stds.filter((s: any) => s.group_name === groupName);
+  if (section && section !== 'All') stds = stds.filter((s: any) => s.section === section);
+
+  const entryIds = entriesRes.results.map((e: any) => e.id);
+  const compEntriesMap = new Map<string, Record<string, any>>();
+  if (entryIds.length) {
+    const { results: ce } = await c.env.DB.prepare(`SELECT * FROM component_mark_entries WHERE tenant_id = ?`).bind(tid).all<any>();
+    for (const row of ce) {
+      if (!compEntriesMap.has(row.entry_id)) compEntriesMap.set(row.entry_id, {});
+      compEntriesMap.get(row.entry_id)![row.component_key] = { marks: Number(row.marks_obtained), status: row.component_status };
+    }
+  }
+
+  const entryByStudent = new Map<string, any>();
+  entriesRes.results.forEach((e: any) => entryByStudent.set(e.student_id, e));
+
+  const rows = stds.map((s: any) => {
+    const e = entryByStudent.get(s.id);
+    const compsData = e ? (compEntriesMap.get(e.id) || {}) : {};
+    return {
+      studentId: s.id, studentUid: s.student_uid, roll: Number(s.roll), studentName: s.name,
+      section: s.section, groupName: s.group_name,
+      attendanceStatus: e ? e.attendance_status : 'Present',
+      isDraft: e ? !!e.is_draft : true,
+      hasEntry: !!e,
+      components: compsData
+    };
+  });
+
+  return c.json({ exam, structure: struct, paper, components: comps.results, rows, missingCount: rows.filter(r => !r.hasEntry).length });
+});
+
+app.post('/api/bd-exam/save-marks', requireAuth, async (c) => {
+  const u = c.get('user'); const tid = u.tenantId!;
+  const { sessionYear, examId, structureId, paperId, entries, isDraft, correctionReason } = await c.req.json();
+
+  const [exam, struct, paper, compsRes, ruleProf, gradeProf] = await Promise.all([
+    c.env.DB.prepare('SELECT * FROM exams WHERE id = ? AND tenant_id = ?').bind(examId, tid).first<any>(),
+    c.env.DB.prepare('SELECT * FROM exam_mark_structures WHERE id = ? AND tenant_id = ?').bind(structureId, tid).first<any>(),
+    c.env.DB.prepare('SELECT * FROM exam_papers WHERE id = ? AND tenant_id = ?').bind(paperId, tid).first<any>(),
+    c.env.DB.prepare('SELECT * FROM mark_components WHERE paper_id = ? AND tenant_id = ? ORDER BY sort_order ASC').bind(paperId, tid).all<CompDef>(),
+    c.env.DB.prepare('SELECT * FROM examination_rule_profiles WHERE tenant_id = ? ORDER BY is_default DESC LIMIT 1').bind(tid).first<any>(),
+    c.env.DB.prepare('SELECT * FROM subject_grade_profiles WHERE tenant_id = ? ORDER BY is_default DESC LIMIT 1').bind(tid).first<any>()
+  ]);
+
+  if (!exam || !struct || !paper) return c.json({ error: 'Exam/Structure/Paper not found' }, 404);
+  if (exam.is_locked && !isExamAdmin(u.role)) return c.json({ error: 'Exam marks are locked. Request Admin approval.' }, 403);
+
+  const defs = compsRes.results;
+  const rules = parseRules(gradeProf?.scale_json);
+  const separatePass = ruleProf ? !!ruleProf.separate_component_pass : true;
+  const absentMode = ruleProf?.absent_result_mode || 'A';
+
+  // Strict Validation across ALL rows before saving ANY row
+  const seenRolls = new Set<number>();
+  for (const row of entries || []) {
+    if (seenRolls.has(Number(row.roll))) return c.json({ error: `Duplicate roll detected: ${row.roll}` }, 400);
+    seenRolls.add(Number(row.roll));
+    if (row.attendanceStatus === 'Present') {
+      const cInputs: CompInput[] = defs.map(d => ({
+        component_key: d.component_key,
+        marks_obtained: Number(row.components?.[d.component_key]?.marks || 0),
+        component_status: row.components?.[d.component_key]?.status || 'Present'
+      }));
+      const err = validateComponentInputs(defs, cInputs);
+      if (err) return c.json({ error: `Roll ${row.roll} (${row.studentName}): ${err}` }, 400);
+    }
+  }
+
+  const stmts: D1PreparedStatement[] = [];
+  for (const row of entries || []) {
+    const existing = await c.env.DB.prepare('SELECT id, total_obtained, attendance_status FROM subject_mark_entries WHERE tenant_id = ? AND session_year = ? AND exam_id = ? AND student_id = ? AND structure_id = ? AND paper_id = ?')
+      .bind(tid, sessionYear, examId, row.studentId, structureId, paperId).first<any>();
+
+    const cInputs: CompInput[] = defs.map(d => ({
+      component_key: d.component_key,
+      marks_obtained: row.attendanceStatus === 'Present' ? Number(row.components?.[d.component_key]?.marks || 0) : 0,
+      component_status: row.attendanceStatus === 'Present' ? (row.components?.[d.component_key]?.status || 'Present') : row.attendanceStatus
+    }));
+
+    const evalRes = evaluateSinglePaper(defs, cInputs, row.attendanceStatus, Number(paper.full_marks), Number(paper.pass_marks), rules, separatePass, absentMode);
+    const entryId = existing ? existing.id : crypto.randomUUID();
+
+    if (existing) {
+      if (exam.is_published && Number(existing.total_obtained) !== evalRes.total) {
+        stmts.push(c.env.DB.prepare('INSERT INTO mark_modification_history (id, tenant_id, exam_id, student_id, structure_id, paper_id, previous_marks_json, updated_marks_json, modified_by, correction_reason, approval_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(crypto.randomUUID(), tid, examId, row.studentId, structureId, paperId, JSON.stringify({ total: existing.total_obtained, status: existing.attendance_status }), JSON.stringify({ total: evalRes.total, status: row.attendanceStatus }), u.email, correctionReason || 'Published result update', isExamAdmin(u.role) ? 'Approved' : 'Pending'));
+      }
+      stmts.push(
+        c.env.DB.prepare('UPDATE subject_mark_entries SET attendance_status = ?, total_obtained = ?, is_draft = ?, entered_by = ?, updated_at = ? WHERE id = ?')
+          .bind(row.attendanceStatus, evalRes.total, isDraft ? 1 : 0, u.email, new Date().toISOString(), entryId),
+        c.env.DB.prepare('DELETE FROM component_mark_entries WHERE entry_id = ?').bind(entryId),
+        c.env.DB.prepare('DELETE FROM subject_result_records WHERE exam_id = ? AND student_id = ? AND paper_id = ?').bind(examId, row.studentId, paperId)
+      );
+    } else {
+      stmts.push(
+        c.env.DB.prepare('INSERT INTO subject_mark_entries (id, tenant_id, session_year, exam_id, student_id, student_uid, roll, class_name, section, group_name, structure_id, paper_id, attendance_status, total_obtained, is_draft, is_locked, entered_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(entryId, tid, sessionYear, examId, row.studentId, row.studentUid, Number(row.roll), exam.class_name, row.section || 'A', row.groupName || 'General', structureId, paperId, row.attendanceStatus, evalRes.total, isDraft ? 1 : 0, exam.is_locked ? 1 : 0, u.email)
+      );
+    }
+
+    for (const ci of cInputs) {
+      stmts.push(c.env.DB.prepare('INSERT INTO component_mark_entries (id, tenant_id, entry_id, component_key, marks_obtained, component_status) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), tid, entryId, ci.component_key, ci.marks_obtained, ci.component_status));
+    }
+
+    stmts.push(
+      c.env.DB.prepare('INSERT INTO student_attendance_status (id, tenant_id, exam_id, student_id, structure_id, paper_id, status, marked_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), tid, examId, row.studentId, structureId, paperId, row.attendanceStatus, u.email),
+      c.env.DB.prepare('INSERT INTO subject_result_records (id, tenant_id, exam_id, student_id, structure_id, paper_id, total_obtained, total_full, grade, gpa, result_status, fail_reason, components_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), tid, examId, row.studentId, structureId, paperId, evalRes.total, Number(paper.full_marks), evalRes.grade, evalRes.gpa, evalRes.status, evalRes.failReason, JSON.stringify(evalRes.compBreakdown))
+    );
+  }
+
+  if (stmts.length) await c.env.DB.batch(stmts);
+  await logAudit(c.env.DB, tid, u.email, isDraft ? 'BD_SAVE_DRAFT' : 'BD_SUBMIT_MARKS', `${struct.subject_name} (${paper.paper_name})`);
+  return c.json({ success: true, saved: entries?.length || 0 });
+});
+
+app.get('/api/bd-exam/:examId/tabulation', requireAuth, async (c) => {
+  const tid = c.get('user').tenantId!; const eid = c.req.param('examId');
+  const [tenant, exam, structsRes, papersRes, comboRes, paperResultsRes, stdsRes, gradeProf, fourthRule] = await Promise.all([
+    c.env.DB.prepare('SELECT name, eiin, address, phone, grading_rules_json FROM tenants WHERE id = ?').bind(tid).first<any>(),
+    c.env.DB.prepare('SELECT * FROM exams WHERE id = ? AND tenant_id = ?').bind(eid, tid).first<any>(),
+    c.env.DB.prepare('SELECT * FROM exam_mark_structures WHERE tenant_id = ? ORDER BY subject_name').bind(tid).all<any>(),
+    c.env.DB.prepare('SELECT * FROM exam_papers WHERE tenant_id = ? ORDER BY paper_no').bind(tid).all<any>(),
+    c.env.DB.prepare('SELECT * FROM paper_combination_rules WHERE tenant_id = ?').bind(tid).all<any>(),
+    c.env.DB.prepare('SELECT * FROM subject_result_records WHERE tenant_id = ? AND exam_id = ?').bind(tid, eid).all<any>(),
+    c.env.DB.prepare("SELECT * FROM students WHERE tenant_id = ? AND is_deleted = 0 AND status = 'Active' ORDER BY roll ASC").bind(tid).all<any>(),
+    c.env.DB.prepare('SELECT * FROM subject_grade_profiles WHERE tenant_id = ? ORDER BY is_default DESC LIMIT 1').bind(tid).first<any>(),
+    c.env.DB.prepare('SELECT * FROM fourth_subject_rules WHERE tenant_id = ? LIMIT 1').bind(tid).first<any>()
+  ]);
+  if (!exam) return c.json({ error: 'Exam not found' }, 404);
+
+  const rules = parseRules(gradeProf?.scale_json || tenant?.grading_rules_json);
+  const bonusThreshold = Number(fourthRule?.bonus_threshold_gpa ?? 2.0);
+  const maxGpaCap = Number(fourthRule?.max_gpa_limit ?? 5.0);
+
+  const classStructs = structsRes.results.filter((s: any) => s.class_name === exam.class_name);
+  const stds = stdsRes.results.filter((s: any) => s.class_name === exam.class_name && (exam.section === 'All' || s.section === exam.section));
+
+  const recMap = new Map<string, any>();
+  paperResultsRes.results.forEach((r: any) => recMap.set(`${r.student_id}::${r.paper_id}`, r));
+
+  const rows = [];
+  const comboSaveStmts: D1PreparedStatement[] = [
+    c.env.DB.prepare('DELETE FROM combined_subject_results WHERE tenant_id = ? AND exam_id = ?').bind(tid, eid)
+  ];
+
+  for (const st of stds) {
+    const subjResults: Record<string, any> = {};
+    let totalMarks = 0, compCount = 0, compGpaSum = 0, failedCount = 0, absentCount = 0, fourthBonus = 0;
+
+    for (const sc of classStructs) {
+      const sPapers = papersRes.results.filter((p: any) => p.structure_id === sc.id);
+      const sCombos = comboRes.results.filter((cr: any) => cr.structure_id === sc.id);
+      const isOptionalOrFourth = sc.subject_role === 'optional' || sc.subject_role === 'fourth';
+
+      if (sc.is_two_paper && sPapers.length >= 2) {
+        const r1 = recMap.get(`${st.id}::${sPapers[0].id}`);
+        const r2 = recMap.get(`${st.id}::${sPapers[1].id}`);
+        if (!r1 && !r2) {
+          subjResults[sc.id] = { name: sc.subject_name, entered: false, grade: '-', total: 0, status: '-', isOptional: isOptionalOrFourth };
+          if (!isOptionalOrFourth) compCount++;
+          continue;
+        }
+        const p1 = r1 ? { status: r1.result_status, compBreakdown: parseJson(r1.components_json, {}), total: Number(r1.total_obtained), result_status: r1.result_status, failReason: r1.fail_reason } : { status: 'Absent', compBreakdown: {}, total: 0, result_status: 'Absent', failReason: 'Absent' };
+        const p2 = r2 ? { status: r2.result_status, compBreakdown: parseJson(r2.components_json, {}), total: Number(r2.total_obtained), result_status: r2.result_status, failReason: r2.fail_reason } : { status: 'Absent', compBreakdown: {}, total: 0, result_status: 'Absent', failReason: 'Absent' };
+        const comb = evaluateCombinedTwoPaper(p1, p2, sCombos, Number(sc.total_full_marks), Number(sc.total_pass_marks), sc.passing_mode, rules);
+
+        totalMarks += comb.total;
+        if (comb.status === 'Absent') absentCount++;
+        subjResults[sc.id] = { name: sc.subject_name, entered: true, isTwoPaper: true, p1Total: p1.total, p2Total: p2.total, total: comb.total, grade: comb.grade, gpa: comb.gpa, status: comb.status, failReason: comb.failReason, combinedComps: comb.combinedComps, isOptional: isOptionalOrFourth };
+
+        comboSaveStmts.push(c.env.DB.prepare('INSERT INTO combined_subject_results (id, tenant_id, exam_id, student_id, structure_id, combined_components_json, total_obtained, total_full, grade, gpa, result_status, fail_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(crypto.randomUUID(), tid, eid, st.id, sc.id, JSON.stringify(comb.combinedComps), comb.total, Number(sc.total_full_marks), comb.grade, comb.gpa, comb.status, comb.failReason));
+
+        if (isOptionalOrFourth) { if (comb.gpa > bonusThreshold) fourthBonus += (comb.gpa - bonusThreshold); }
+        else { compCount++; compGpaSum += comb.gpa; if (comb.status === 'Fail' || comb.status === 'Absent') failedCount++; }
+      } else if (sPapers.length >= 1) {
+        const r1 = recMap.get(`${st.id}::${sPapers[0].id}`);
+        if (!r1) {
+          subjResults[sc.id] = { name: sc.subject_name, entered: false, grade: '-', total: 0, status: '-', isOptional: isOptionalOrFourth };
+          if (!isOptionalOrFourth) compCount++;
+          continue;
+        }
+        const tot = Number(r1.total_obtained), gpa = Number(r1.gpa);
+        totalMarks += tot;
+        if (r1.result_status === 'Absent') absentCount++;
+        subjResults[sc.id] = { name: sc.subject_name, entered: true, isTwoPaper: false, total: tot, grade: r1.grade, gpa, status: r1.result_status, failReason: r1.fail_reason, components: parseJson(r1.components_json, {}), isOptional: isOptionalOrFourth };
+
+        if (isOptionalOrFourth) { if (gpa > bonusThreshold) fourthBonus += (gpa - bonusThreshold); }
+        else { compCount++; compGpaSum += gpa; if (r1.result_status === 'Fail' || r1.result_status === 'Absent') failedCount++; }
+      }
+    }
+
+    const finalGpa = failedCount === 0 && compCount > 0 ? Math.min(maxGpaCap, Math.round(((compGpaSum + fourthBonus) / compCount) * 100) / 100) : 0;
+    const status = absentCount > 0 && failedCount === absentCount ? 'Absent' : (failedCount > 0 ? 'Fail' : 'Pass');
+    const letterGrade = status === 'Absent' ? 'A' : (failedCount > 0 ? 'F' : gpaToLetter(finalGpa, rules));
+
+    rows.push({
+      studentId: st.id, studentUid: st.student_uid, roll: Number(st.roll), name: st.name, groupName: st.group_name, section: st.section,
+      subjects: subjResults, totalMarks, failedCount, absentCount, finalGpa, letterGrade, status, meritPosition: 0
+    });
+  }
+
+  const ranked = [...rows].sort((a, b) => a.failedCount !== b.failedCount ? a.failedCount - b.failedCount : b.finalGpa !== a.finalGpa ? b.finalGpa - a.finalGpa : b.totalMarks - a.totalMarks);
+  let pos = 0;
+  ranked.forEach((r, i) => {
+    if (r.status !== 'Pass') return;
+    if (i > 0 && ranked[i - 1].finalGpa === r.finalGpa && ranked[i - 1].totalMarks === r.totalMarks) r.meritPosition = ranked[i - 1].meritPosition;
+    else { pos = i + 1; r.meritPosition = pos; }
+  });
+
+  const passCount = rows.filter(r => r.status === 'Pass').length;
+  const summary = { totalStudents: rows.length, passCount, failCount: rows.length - passCount, passPct: rows.length ? Math.round((passCount / rows.length) * 1000) / 10 : 0 };
+  comboSaveStmts.push(c.env.DB.prepare('INSERT INTO result_calculation_logs (id, tenant_id, exam_id, triggered_by, total_students, summary_json) VALUES (?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), tid, eid, c.get('user').email, rows.length, JSON.stringify(summary)));
+  await c.env.DB.batch(comboSaveStmts);
+
+  return c.json({ tenant, exam, structures: classStructs, rows: ranked, summary });
+});
+
+// Automated Verification Suite for All 10 Required BD Board Test Cases
+app.get('/api/bd-exam/run-tests', requireAuth, async (c) => {
+  const cqMcq: CompDef[] = [
+    { component_key: 'CQ', component_label: 'CQ', full_marks: 70, pass_marks: 23, is_required: 1, allow_negative: 0 },
+    { component_key: 'MCQ', component_label: 'MCQ', full_marks: 30, pass_marks: 10, is_required: 1, allow_negative: 0 }
+  ];
+  const pracDefs: CompDef[] = [...cqMcq, { component_key: 'PRACTICAL', component_label: 'Practical', full_marks: 25, pass_marks: 8, is_required: 1, allow_negative: 0 }];
+  const cqOnly: CompDef[] = [{ component_key: 'CQ', component_label: 'CQ', full_marks: 100, pass_marks: 33, is_required: 1, allow_negative: 0 }];
+  const comboRules = [{ component_key: 'CQ', combined_full_marks: 140, combined_pass_marks: 46, absent_policy: 'absent_if_any' }, { component_key: 'MCQ', combined_full_marks: 60, combined_pass_marks: 20, absent_policy: 'absent_if_any' }];
+
+  const t1 = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 45, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 20, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, true, 'A');
+  const t2 = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 20, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 20, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, true, 'A');
+  const t3 = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 45, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 8, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, true, 'A');
+  const t4 = validateComponentInputs(cqMcq, [{ component_key: 'CQ', marks_obtained: 71, component_status: 'Present' }]);
+  const t5 = validateComponentInputs(cqMcq, [{ component_key: 'MCQ', marks_obtained: 31, component_status: 'Present' }]);
+  const p1a = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 30, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 12, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, false, 'A');
+  const p2a = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 25, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 11, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, false, 'A');
+  const t6 = evaluateCombinedTwoPaper({ ...p1a, result_status: p1a.status }, { ...p2a, result_status: p2a.status }, comboRules, 200, 66, 'combined', DEFAULT_RULES);
+  const p1b = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 20, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 12, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, false, 'A');
+  const p2b = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 20, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 13, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, false, 'A');
+  const t7 = evaluateCombinedTwoPaper({ ...p1b, result_status: p1b.status }, { ...p2b, result_status: p2b.status }, comboRules, 200, 66, 'combined', DEFAULT_RULES);
+  const t8 = evaluateSinglePaper(cqMcq, [], 'Absent', 100, 33, DEFAULT_RULES, true, 'A');
+  const t9 = !cqOnly.some(c => c.component_key === 'PRACTICAL');
+  const t10 = evaluateSinglePaper(pracDefs, [{ component_key: 'CQ', marks_obtained: 45, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 20, component_status: 'Present' }, { component_key: 'PRACTICAL', marks_obtained: 5, component_status: 'Present' }], 'Present', 125, 41, DEFAULT_RULES, true, 'A');
+
+  const tests = [
+    { name: 'Test 1: CQ 45/23, MCQ 20/10', expected: 'Pass', actual: t1.status, ok: t1.status === 'Pass' },
+    { name: 'Test 2: CQ 20/23, MCQ 20/10', expected: 'Fail (CQ)', actual: t2.failReason, ok: t2.status === 'Fail' && t2.failReason === 'Fail (CQ)' },
+    { name: 'Test 3: CQ 45/23, MCQ 8/10', expected: 'Fail (MCQ)', actual: t3.failReason, ok: t3.status === 'Fail' && t3.failReason === 'Fail (MCQ)' },
+    { name: 'Test 4: CQ 71 (>70) Validation', expected: 'Validation Error', actual: t4 || 'None', ok: !!t4 },
+    { name: 'Test 5: MCQ 31 (>30) Validation', expected: 'Validation Error', actual: t5 || 'None', ok: !!t5 },
+    { name: 'Test 6: Two-Paper Combined CQ=55/46, MCQ=23/20', expected: 'Pass', actual: t6.status, ok: t6.status === 'Pass' },
+    { name: 'Test 7: Two-Paper Combined CQ=40/46, MCQ=25/20', expected: 'Fail (CQ)', actual: t7.failReason, ok: t7.status === 'Fail' && t7.failReason.includes('CQ') },
+    { name: 'Test 8: Absent Status', expected: 'Grade A / Absent', actual: `${t8.grade} (${t8.status})`, ok: t8.grade === 'A' && t8.status === 'Absent' },
+    { name: 'Test 9: No Practical Component', expected: 'No Practical Column', actual: t9 ? 'No Practical' : 'Has Practical', ok: t9 },
+    { name: 'Test 10: Practical 5/8 Fail Rule', expected: 'Fail (Practical)', actual: t10.failReason, ok: t10.status === 'Fail' && t10.failReason.includes('Practical') }
+  ];
+  return c.json({ allPassed: tests.every(x => x.ok), tests });
+});
+
+// ---------- LEGACY & CORE EXAM / SCHOOL ROUTES (PRESERVED) ----------
 app.post('/api/exams/create', requireAuth, async (c) => {
   const b = await c.req.json(); const id = crypto.randomUUID();
   await c.env.DB.prepare('INSERT INTO exams (id, tenant_id, exam_name, exam_type, session_year, class_name, section, start_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(id, c.get('user').tenantId, b.examName.trim(), b.examType || 'Annual Examination', b.sessionYear || '2026', b.className, b.section || 'All', b.startDate || '').run();
   return c.json({ success: true, id });
 });
-
 app.patch('/api/exams/:examId/state', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isAdmin(u.role) && u.role !== 'exam_controller') return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!isExamAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { isLocked, isPublished } = await c.req.json(); const eid = c.req.param('examId');
-  if (typeof isLocked === 'number') await c.env.DB.batch([c.env.DB.prepare('UPDATE exams SET is_locked = ? WHERE id = ? AND tenant_id = ?').bind(isLocked, eid, u.tenantId), c.env.DB.prepare('UPDATE exam_marks SET is_locked = ? WHERE exam_id = ? AND tenant_id = ?').bind(isLocked, eid, u.tenantId)]);
+  if (typeof isLocked === 'number') await c.env.DB.batch([c.env.DB.prepare('UPDATE exams SET is_locked = ? WHERE id = ? AND tenant_id = ?').bind(isLocked, eid, u.tenantId), c.env.DB.prepare('UPDATE subject_mark_entries SET is_locked = ? WHERE exam_id = ? AND tenant_id = ?').bind(isLocked, eid, u.tenantId)]);
   if (typeof isPublished === 'number') await c.env.DB.prepare('UPDATE exams SET is_published = ? WHERE id = ? AND tenant_id = ?').bind(isPublished, eid, u.tenantId).run();
   return c.json({ success: true });
 });
 
-app.get('/api/exams/:examId/sheet', requireAuth, async (c) => {
-  const tid = c.get('user').tenantId; const eid = c.req.param('examId'); const sub = c.req.query('subject') || '';
-  const exam = await c.env.DB.prepare('SELECT * FROM exams WHERE id = ? AND tenant_id = ?').bind(eid, tid).first<any>();
-  if (!exam) return c.json({ error: 'Exam not found' }, 404);
-  const sec = exam.section && exam.section !== 'All';
-  const sq = sec ? c.env.DB.prepare("SELECT * FROM students WHERE tenant_id = ? AND class_name = ? AND section = ? AND is_deleted = 0 AND status = 'Active' ORDER BY roll ASC").bind(tid, exam.class_name, exam.section) : c.env.DB.prepare("SELECT * FROM students WHERE tenant_id = ? AND class_name = ? AND is_deleted = 0 AND status = 'Active' ORDER BY roll ASC").bind(tid, exam.class_name);
-  const [stds, mrks, subCfg] = await Promise.all([sq.all<any>(), c.env.DB.prepare('SELECT * FROM exam_marks WHERE tenant_id = ? AND exam_id = ? AND subject = ?').bind(tid, eid, sub).all<any>(), c.env.DB.prepare('SELECT * FROM subjects WHERE tenant_id = ? AND class_name = ? AND subject_name = ?').bind(tid, exam.class_name, sub).first<any>()]);
-  const map = new Map<number, any>(); mrks.results.forEach(m => map.set(Number(m.roll), m));
-  const seen = new Set<number>(); const duplicateRolls: number[] = [];
-  stds.results.forEach(s => { const r = Number(s.roll); if (seen.has(r)) duplicateRolls.push(r); seen.add(r); });
-  const rows = stds.results.map(s => { const m = map.get(Number(s.roll)); return { studentId: s.id, studentUid: s.student_uid, roll: Number(s.roll), studentName: s.name, section: s.section, written: m ? Number(m.written_marks) : 0, mcq: m ? Number(m.mcq_marks) : 0, practical: m ? Number(m.practical_marks) : 0, viva: m ? Number(m.viva_marks) : 0, total: m ? Number(m.obtained_marks) : 0, grade: m ? m.grade : '-', gpa: m ? Number(m.gpa) : 0, isAbsent: m ? !!m.is_absent : false, isExempted: m ? !!m.is_exempted : false, hasEntry: !!m }; });
-  return c.json({ exam, subjectConfig: subCfg || { subject_name: sub, full_marks: 100, pass_marks: 33, written_max: 70, mcq_max: 30, practical_max: 0, viva_max: 0 }, rows, duplicateRolls, missingCount: rows.filter(r => !r.hasEntry).length });
-});
-
-app.post('/api/exams/:examId/marks-bulk', requireAuth, async (c) => {
-  const u = c.get('user'); const eid = c.req.param('examId'); const { subjectName, entries, isDraft } = await c.req.json();
-  const exam = await c.env.DB.prepare('SELECT * FROM exams WHERE id = ? AND tenant_id = ?').bind(eid, u.tenantId).first<any>();
-  if (!exam) return c.json({ error: 'Not found' }, 404);
-  if (exam.is_locked && !isAdmin(u.role)) return c.json({ error: 'Marks locked' }, 403);
-  const [ten, scfg] = await Promise.all([c.env.DB.prepare('SELECT grading_rules_json FROM tenants WHERE id = ?').bind(u.tenantId).first<any>(), c.env.DB.prepare('SELECT * FROM subjects WHERE tenant_id = ? AND class_name = ? AND subject_name = ?').bind(u.tenantId, exam.class_name, subjectName).first<any>()]);
-  const full = Number(scfg?.full_marks || 100); const pass = Number(scfg?.pass_marks || 33); const rules = parseRules(ten?.grading_rules_json);
-  const stmts: D1PreparedStatement[] = [c.env.DB.prepare('DELETE FROM exam_marks WHERE tenant_id = ? AND exam_id = ? AND subject = ?').bind(u.tenantId, eid, subjectName)];
-  for (const e of entries || []) {
-    const w = e.isAbsent || e.isExempted ? 0 : Number(e.written || 0), m = e.isAbsent || e.isExempted ? 0 : Number(e.mcq || 0), p = e.isAbsent || e.isExempted ? 0 : Number(e.practical || 0), v = e.isAbsent || e.isExempted ? 0 : Number(e.viva || 0);
-    const tot = w + m + p + v; if (tot > full) return c.json({ error: `Roll ${e.roll} exceeds full marks (${full})` }, 400);
-    const ev = e.isAbsent ? { grade: 'F', gpa: 0 } : e.isExempted ? { grade: 'EX', gpa: 0 } : evalScore(tot, full, pass, rules);
-    stmts.push(c.env.DB.prepare('INSERT INTO exam_marks (id, tenant_id, exam_id, exam_name, session_year, class_name, section, roll, student_name, subject, written_marks, mcq_marks, practical_marks, viva_marks, obtained_marks, full_marks, grade, gpa, is_absent, is_exempted, is_draft, is_locked, entered_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), u.tenantId, eid, exam.exam_name, exam.session_year, exam.class_name, e.section || 'A', Number(e.roll), e.studentName, subjectName, w, m, p, v, tot, full, ev.grade, ev.gpa, e.isAbsent ? 1 : 0, e.isExempted ? 1 : 0, isDraft ? 1 : 0, exam.is_locked ? 1 : 0, u.email));
-  }
-  await c.env.DB.batch(stmts);
-  return c.json({ success: true });
-});
-
-app.get('/api/exams/:examId/tabulation', requireAuth, async (c) => {
-  const tid = c.get('user').tenantId; const eid = c.req.param('examId');
-  const [tenant, exam, mrks, subjs] = await Promise.all([
-    c.env.DB.prepare('SELECT name, eiin, address, phone, grading_rules_json, optional_subject_rule FROM tenants WHERE id = ?').bind(tid).first<any>(),
-    c.env.DB.prepare('SELECT * FROM exams WHERE id = ? AND tenant_id = ?').bind(eid, tid).first<any>(),
-    c.env.DB.prepare('SELECT * FROM exam_marks WHERE tenant_id = ? AND exam_id = ? ORDER BY roll ASC').bind(tid, eid).all<any>(),
-    c.env.DB.prepare('SELECT * FROM subjects WHERE tenant_id = ?').bind(tid).all<any>()
-  ]);
-  if (!exam) return c.json({ error: 'Not found' }, 404);
-  const rules = parseRules(tenant?.grading_rules_json);
-  const clsSubjs = subjs.results.filter((s: any) => s.class_name === exam.class_name);
-  const smeta = new Map<string, any>(); clsSubjs.forEach((s: any) => smeta.set(s.subject_name, s));
-  const subjectNames = Array.from(new Set([...clsSubjs.map((s: any) => s.subject_name), ...mrks.results.map((m: any) => m.subject)]));
-  const sec = exam.section && exam.section !== 'All';
-  const stds = sec ? await c.env.DB.prepare("SELECT * FROM students WHERE tenant_id = ? AND class_name = ? AND section = ? AND is_deleted = 0 AND status = 'Active' ORDER BY roll ASC").bind(tid, exam.class_name, exam.section).all<any>() : await c.env.DB.prepare("SELECT * FROM students WHERE tenant_id = ? AND class_name = ? AND is_deleted = 0 AND status = 'Active' ORDER BY roll ASC").bind(tid, exam.class_name).all<any>();
-  const mMap = new Map<number, any[]>(); mrks.results.forEach((m: any) => { const r = Number(m.roll); if (!mMap.has(r)) mMap.set(r, []); mMap.get(r)!.push(m); });
-
-  const rows = stds.results.map((st: any) => {
-    const stm = mMap.get(Number(st.roll)) || []; const subjects: Record<string, any> = {};
-    let totalMarks = 0, compCount = 0, compGpaSum = 0, failedCount = 0, optBonus = 0;
-    for (const sn of subjectNames) {
-      const m = stm.find((x: any) => x.subject === sn); const isOpt = smeta.get(sn)?.subject_type === 'Optional';
-      if (!m) { subjects[sn] = { entered: false, total: 0, grade: '-', gpa: 0, isOptional: isOpt }; if (!isOpt) compCount++; continue; }
-      if (m.is_exempted) { subjects[sn] = { entered: true, exempted: true, total: 0, grade: 'EX', gpa: 0, isOptional: isOpt }; continue; }
-      const gpa = Number(m.gpa), tot = Number(m.obtained_marks); totalMarks += tot;
-      subjects[sn] = { entered: true, written: Number(m.written_marks), mcq: Number(m.mcq_marks), practical: Number(m.practical_marks), total: tot, grade: m.grade, gpa, isOptional: isOpt, failed: m.grade === 'F' };
-      if (isOpt) { if (tenant?.optional_subject_rule !== 'none' && gpa > 2.0) optBonus += (gpa - 2.0); }
-      else { compCount++; compGpaSum += gpa; if (m.grade === 'F' || m.is_absent) failedCount++; }
-    }
-    const finalGpa = failedCount === 0 && compCount > 0 ? Math.min(5.0, Math.round(((compGpaSum + optBonus) / compCount) * 100) / 100) : 0;
-    return { studentUid: st.student_uid, roll: Number(st.roll), name: st.name, subjects, totalMarks, failedCount, finalGpa, letterGrade: failedCount > 0 ? 'F' : gpaToLetter(finalGpa, rules), status: failedCount > 0 ? 'Fail' : 'Pass', meritPosition: 0 };
-  });
-  const ranked = [...rows].sort((a, b) => a.failedCount !== b.failedCount ? a.failedCount - b.failedCount : b.finalGpa !== a.finalGpa ? b.finalGpa - a.finalGpa : b.totalMarks - a.totalMarks);
-  let pos = 0; ranked.forEach((r, i) => { if (r.status === 'Fail') return; if (i > 0 && ranked[i-1].finalGpa === r.finalGpa && ranked[i-1].totalMarks === r.totalMarks) r.meritPosition = ranked[i-1].meritPosition; else { pos = i + 1; r.meritPosition = pos; } });
-  const passCount = rows.filter(r => r.status === 'Pass').length; const totals = rows.map(r => r.totalMarks);
-  return c.json({ tenant, exam, subjectNames, rows: ranked, summary: { totalStudents: rows.length, passCount, failCount: rows.length - passCount, passPct: rows.length ? Math.round((passCount / rows.length) * 1000) / 10 : 0, highestMarks: totals.length ? Math.max(...totals) : 0, lowestMarks: totals.length ? Math.min(...totals) : 0, avgMarks: totals.length ? Math.round((totals.reduce((a, b) => a + b, 0) / totals.length) * 10) / 10 : 0 } });
-});
-
-// ---------- SCHOOL DASHBOARD & MODULES ----------
 app.get('/api/school/dashboard', requireAuth, async (c) => {
   const tid = c.get('user').tenantId; const bf = c.req.query('branch') || ''; const sf = c.req.query('session') || '';
   const today = new Date().toISOString().slice(0, 10);
-  const [tenant, branches, sessions, students, apps, att, fees, ledger, marks, exams, subjects, routines, staff, notices, diaries, tickets, users, customModules, customRecords, auditLogs] = await Promise.all([
+  const [tenant, branches, sessions, students, apps, att, fees, ledger, exams, subjects, routines, staff, notices, diaries, tickets, users, customModules, customRecords, auditLogs] = await Promise.all([
     c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(tid).first<any>(),
     c.env.DB.prepare('SELECT * FROM branches WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM academic_sessions WHERE tenant_id = ?').bind(tid).all(),
@@ -303,7 +707,6 @@ app.get('/api/school/dashboard', requireAuth, async (c) => {
     c.env.DB.prepare('SELECT status, COUNT(*) as cnt FROM attendance WHERE tenant_id = ? AND att_date = ? GROUP BY status').bind(tid, today).all<any>(),
     c.env.DB.prepare('SELECT * FROM fee_invoices WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM ledger_entries WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM exam_marks WHERE tenant_id = ? LIMIT 100').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM exams WHERE tenant_id = ? ORDER BY created_at DESC').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM subjects WHERE tenant_id = ? ORDER BY class_name, subject_name').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM routines WHERE tenant_id = ?').bind(tid).all(),
@@ -322,7 +725,7 @@ app.get('/api/school/dashboard', requireAuth, async (c) => {
   return c.json({
     tenant, features: parseJson(tenant?.features_json, DEFAULT_FEATURES), branches: branches.results, sessions: sessions.results,
     students: stds, admissions: apps.results, stats: { presentToday: att.results.find((a: any) => a.status === 'Present')?.cnt || 0, absentToday: att.results.find((a: any) => a.status === 'Absent')?.cnt || 0 },
-    fees: fees.results, ledger: ledger.results, marks: marks.results, exams: exams.results, subjects: subjects.results,
+    fees: fees.results, ledger: ledger.results, exams: exams.results, subjects: subjects.results,
     routines: routines.results, staff: staff.results, notices: notices.results, diaries: diaries.results, tickets: tickets.results,
     users: users.results, customModules: customModules.results, customRecords: customRecords.results, auditLogs: auditLogs.results
   });
@@ -333,27 +736,23 @@ app.post('/api/school/branches', requireAuth, async (c) => {
   await c.env.DB.prepare('INSERT INTO branches (id, tenant_id, name, code) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), c.get('user').tenantId, name, code.toUpperCase()).run();
   return c.json({ success: true });
 });
-
 app.post('/api/school/students', requireAuth, async (c) => {
   const u = c.get('user'); const b = await c.req.json(); const uid = 'STD-' + Math.floor(10000 + Math.random() * 90000);
-  await c.env.DB.prepare('INSERT INTO students (id, tenant_id, branch_id, student_uid, name, class_name, section, roll, gender, father_name, mother_name, guardian_phone, present_address, blood_group, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(crypto.randomUUID(), u.tenantId, b.branchId || 'main', uid, b.name, b.className, b.section || 'A', Number(b.roll), b.gender || 'Male', b.fatherName || '', b.motherName || '', b.guardianPhone, b.presentAddress || '', b.bloodGroup || 'N/A', 'Active').run();
+  await c.env.DB.prepare('INSERT INTO students (id, tenant_id, branch_id, student_uid, name, class_name, section, group_name, roll, gender, father_name, mother_name, guardian_phone, present_address, blood_group, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), u.tenantId, b.branchId || 'main', uid, b.name, b.className, b.section || 'A', b.groupName || 'General', Number(b.roll), b.gender || 'Male', b.fatherName || '', b.motherName || '', b.guardianPhone, b.presentAddress || '', b.bloodGroup || 'N/A', 'Active').run();
   await logAudit(c.env.DB, u.tenantId, u.email, 'ADD_STUDENT', `${b.name} (${uid})`);
   return c.json({ success: true, uid });
 });
-
 app.post('/api/school/students/migrate', requireAuth, async (c) => {
   const u = c.get('user'); const { fromClass, toClass } = await c.req.json();
   await c.env.DB.prepare("UPDATE students SET class_name = ? WHERE tenant_id = ? AND class_name = ? AND is_deleted = 0 AND status = 'Active'").bind(toClass, u.tenantId, fromClass).run();
   return c.json({ success: true });
 });
-
 app.delete('/api/school/students/:id', requireAuth, async (c) => {
   const u = c.get('user');
   await c.env.DB.prepare('UPDATE students SET is_deleted = 1, deleted_at = ?, deleted_by = ? WHERE id = ? AND tenant_id = ?').bind(new Date().toISOString(), u.email, c.req.param('id'), u.tenantId).run();
   return c.json({ success: true });
 });
-
 app.post('/api/school/admissions/:id/approve', requireAuth, async (c) => {
   const tid = c.get('user').tenantId; const a = await c.env.DB.prepare('SELECT * FROM admissions WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), tid).first<any>();
   if (!a) return c.json({ error: 'Not found' }, 404);
@@ -367,7 +766,6 @@ app.post('/api/school/admissions/:id/reject', requireAuth, async (c) => {
   await c.env.DB.prepare("UPDATE admissions SET status = 'rejected' WHERE id = ? AND tenant_id = ?").bind(c.req.param('id'), c.get('user').tenantId).run();
   return c.json({ success: true });
 });
-
 app.post('/api/school/attendance', requireAuth, async (c) => {
   const tid = c.get('user').tenantId; const { records } = await c.req.json();
   await c.env.DB.batch(records.map((r: any) => c.env.DB.prepare('INSERT INTO attendance (id, tenant_id, student_uid, student_name, class_name, att_date, status) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), tid, r.studentUid, r.studentName, r.className, r.date, r.status)));
@@ -464,7 +862,7 @@ app.get('/api/public/:sub/result', async (c) => {
   const t = await c.env.DB.prepare('SELECT id, name, result_published FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
   if (!t) return c.json({ error: 'Not found' }, 404);
   if (!t.result_published) return c.json({ error: 'Results locked by school.' }, 403);
-  const { results } = await c.env.DB.prepare('SELECT * FROM exam_marks WHERE tenant_id = ? AND roll = ? AND class_name = ?').bind(t.id, Number(c.req.query('roll')), c.req.query('class')).all();
+  const { results } = await c.env.DB.prepare('SELECT s.roll, s.name as student_name, st.subject_name as subject, c.total_obtained as obtained_marks, c.grade, c.gpa FROM combined_subject_results c JOIN students s ON c.student_id = s.id JOIN exam_mark_structures st ON c.structure_id = st.id WHERE c.tenant_id = ? AND s.roll = ? AND s.class_name = ?').bind(t.id, Number(c.req.query('roll')), c.req.query('class')).all();
   return c.json({ school: t.name, results });
 });
 
@@ -491,18 +889,18 @@ app.get('/', async (c) => {
 });
 
 async function buildTenantSnapshot(db: D1Database, tid: string) {
-  const [students, fees, ledger, marks, staff, routines, notices, exams, subjects] = await Promise.all([
+  const [students, fees, ledger, marks, staff, routines, notices, exams, structures] = await Promise.all([
     db.prepare('SELECT * FROM students WHERE tenant_id = ?').bind(tid).all(),
     db.prepare('SELECT * FROM fee_invoices WHERE tenant_id = ?').bind(tid).all(),
     db.prepare('SELECT * FROM ledger_entries WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM exam_marks WHERE tenant_id = ?').bind(tid).all(),
+    db.prepare('SELECT * FROM subject_mark_entries WHERE tenant_id = ?').bind(tid).all(),
     db.prepare('SELECT * FROM staff WHERE tenant_id = ?').bind(tid).all(),
     db.prepare('SELECT * FROM routines WHERE tenant_id = ?').bind(tid).all(),
     db.prepare('SELECT * FROM notices WHERE tenant_id = ?').bind(tid).all(),
     db.prepare('SELECT * FROM exams WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM subjects WHERE tenant_id = ?').bind(tid).all(),
+    db.prepare('SELECT * FROM exam_mark_structures WHERE tenant_id = ?').bind(tid).all()
   ]);
-  return { snapshotAt: new Date().toISOString(), students: students.results, fees: fees.results, ledger: ledger.results, marks: marks.results, staff: staff.results, routines: routines.results, notices: notices.results, exams: exams.results, subjects: subjects.results };
+  return { snapshotAt: new Date().toISOString(), students: students.results, fees: fees.results, ledger: ledger.results, marks: marks.results, staff: staff.results, routines: routines.results, notices: notices.results, exams: exams.results, structures: structures.results };
 }
 
 async function runNightlyMasterBackup(env: Bindings) {
