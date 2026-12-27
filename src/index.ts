@@ -6,6 +6,7 @@ import { aiApp } from './routes/ai';
 import { publicSiteApp } from './routes/public_site';
 import { academicProApp } from './routes/academic_pro';
 import { examSuiteApp } from './routes/exam_suite';
+import { studentSuiteApp } from './routes/student_suite';
 
 type Bindings = { DB: D1Database; ASSETS: Fetcher; JWT_SECRET: string; AI?: any; GOOGLE_VERIFY?: string };
 type AuthUser = { userId: string; email: string; name: string; role: string; tenantId: string | null; branchId?: string };
