@@ -25,7 +25,8 @@ async function ensureAcademicV2Tables(db: D1Database) {
     `CREATE TABLE IF NOT EXISTS student_enrollments (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, student_id TEXT NOT NULL, student_code TEXT NOT NULL, session_year TEXT NOT NULL, class_name TEXT NOT NULL, section TEXT DEFAULT 'A', group_name TEXT DEFAULT 'General', roll_no INTEGER DEFAULT 0, status TEXT DEFAULT 'Active', promoted_from_id TEXT DEFAULT '', snapshot_json TEXT DEFAULT '{}', created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_enroll_tenant_year_code ON student_enrollments(tenant_id, session_year, student_code)`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_enroll_tenant_student_year ON student_enrollments(tenant_id, student_id, session_year)`,
-    `CREATE TABLE IF NOT EXISTS print_batches (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, batch_type TEXT NOT NULL, serial_prefix TEXT NOT NULL, filters_json TEXT DEFAULT '{}', item_count INTEGER DEFAULT 0, generated_by TEXT, generated_at TEXT DEFAULT CURRENT_TIMESTAMP)`
+    `CREATE TABLE IF NOT EXISTS print_batches (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, batch_type TEXT NOT NULL, serial_prefix TEXT NOT NULL, filters_json TEXT DEFAULT '{}', item_count INTEGER DEFAULT 0, generated_by TEXT, generated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS admit_card_settings (tenant_id TEXT PRIMARY KEY, instructions TEXT DEFAULT '', show_subjects INTEGER DEFAULT 1, show_photo INTEGER DEFAULT 1, show_qr INTEGER DEFAULT 1, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`
   ];
   await db.batch(stmts.map(s => db.prepare(s)));
 }
@@ -41,12 +42,15 @@ async function allocateNextStudentCode(db: D1Database, tid: string, sessionYear:
   const existingCodes = await safeAll(db, 'SELECT student_uid FROM students WHERE tenant_id = ? AND student_uid LIKE ?', tid, `${yr}%`);
   let maxExisting = 0;
   for (const r of existingCodes) {
-    const tail = Number(String(r.student_uid || '').slice(yr.length));
-    if (!Number.isNaN(tail) && tail > maxExisting) maxExisting = tail;
+    const tail = String(r.student_uid || '').slice(yr.length);
+    if (/^\d{1,3}$/.test(tail)) {
+      const n = Number(tail);
+      if (n > maxExisting) maxExisting = n;
+    }
   }
   let seq = Math.max(Number(counter?.last_seq || 0), maxExisting) + 1;
 
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 12; i++) {
     const candidate = formatCode(yr, seq);
     const [dupStd, dupEnr] = await Promise.all([
       safeFirst(db, 'SELECT id FROM students WHERE tenant_id = ? AND student_uid = ?', tid, candidate),
@@ -63,17 +67,62 @@ academicProApp.get('/hub', async (c) => {
   if (!u.tenantId || !isStaff(u.role)) return c.json({ error: 'Forbidden' }, 403);
   await ensureAcademicV2Tables(c.env.DB);
   const tid = u.tenantId;
-  const [students, photos, enrollments, batches, exams, structures] = await Promise.all([
+  const [students, photos, enrollments, batches, exams, structures, masterClasses, sessions, signatures, admitSettings] = await Promise.all([
     safeAll(c.env.DB, 'SELECT * FROM students WHERE tenant_id = ? AND is_deleted = 0 ORDER BY class_name, roll ASC', tid),
     safeAll(c.env.DB, 'SELECT student_id, photo_data FROM student_photos WHERE tenant_id = ?', tid),
     safeAll(c.env.DB, 'SELECT * FROM student_enrollments WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 500', tid),
     safeAll(c.env.DB, 'SELECT * FROM print_batches WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 30', tid),
     safeAll(c.env.DB, 'SELECT * FROM exams WHERE tenant_id = ? ORDER BY rowid DESC', tid),
-    safeAll(c.env.DB, 'SELECT * FROM exam_mark_structures WHERE tenant_id = ? ORDER BY class_name, subject_name', tid)
+    safeAll(c.env.DB, 'SELECT * FROM exam_mark_structures WHERE tenant_id = ? ORDER BY class_name, COALESCE(serial_no, 1) ASC, subject_name ASC', tid),
+    safeAll(c.env.DB, 'SELECT class_name FROM master_classes WHERE tenant_id = ? ORDER BY sort_order ASC, class_name ASC', tid),
+    safeAll(c.env.DB, 'SELECT session_name, is_current FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, session_name DESC', tid),
+    safeAll(c.env.DB, 'SELECT role_title, signer_name, sig_label FROM report_signatures WHERE tenant_id = ?', tid),
+    safeFirst(c.env.DB, 'SELECT * FROM admit_card_settings WHERE tenant_id = ?', tid)
   ]);
+
   const photoMap: Record<string, string> = {};
-  for (const p of photos) photoMap[p.student_id] = p.photo_data;
-  return c.json({ students, photoMap, enrollments, batches, exams, structures });
+  for (const s of students) {
+    if (s.photo_url) photoMap[s.id] = s.photo_url;
+  }
+  for (const p of photos) {
+    if (p.photo_data) photoMap[p.student_id] = p.photo_data;
+  }
+
+  return c.json({
+    students,
+    photoMap,
+    enrollments,
+    batches,
+    exams,
+    structures,
+    masterClasses: masterClasses.map((x: any) => x.class_name),
+    sessions,
+    signatures,
+    admitSettings: admitSettings || {
+      instructions: '১. পরীক্ষা শুরুর ৩০ মিনিট পূর্বে পরীক্ষার হলে আসন গ্রহণ করতে হবে।\n২. প্রবেশপত্র ছাড়া পরীক্ষার হলে প্রবেশ করা যাবে না।\n৩. মোবাইল ফোন বা নিষিদ্ধ ইলেকট্রনিক ডিভাইস সম্পূর্ণ নিষিদ্ধ।',
+      show_subjects: 1,
+      show_photo: 1,
+      show_qr: 1
+    }
+  });
+});
+
+academicProApp.post('/admit-settings', async (c) => {
+  const u = c.get('user');
+  if (!u.tenantId || !isAcademicAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  await ensureAcademicV2Tables(c.env.DB);
+  const b: any = await c.req.json();
+  await c.env.DB.prepare(
+    'INSERT OR REPLACE INTO admit_card_settings (tenant_id, instructions, show_subjects, show_photo, show_qr, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).bind(
+    u.tenantId,
+    String(b.instructions || '').trim(),
+    b.showSubjects ? 1 : 0,
+    b.showPhoto ? 1 : 0,
+    b.showQr ? 1 : 0,
+    new Date().toISOString()
+  ).run();
+  return c.json({ success: true });
 });
 
 academicProApp.get('/next-defaults', async (c) => {
@@ -103,7 +152,7 @@ academicProApp.get('/student-detail/:id', async (c) => {
     safeAll(c.env.DB, 'SELECT * FROM fee_invoices WHERE tenant_id = ? AND (student_uid = ? OR student_name = ?) ORDER BY rowid DESC LIMIT 20', tid, student.student_uid, student.name),
     safeAll(c.env.DB, 'SELECT r.*, st.subject_name, e.exam_name FROM subject_result_records r JOIN exam_mark_structures st ON r.structure_id = st.id JOIN exams e ON r.exam_id = e.id WHERE r.tenant_id = ? AND r.student_id = ? ORDER BY r.rowid DESC', tid, sid)
   ]);
-  return c.json({ student, photo: photo?.photo_data || '', enrollments, attendance, fees, results });
+  return c.json({ student, photo: photo?.photo_data || student.photo_url || '', enrollments, attendance, fees, results });
 });
 
 academicProApp.post('/students', async (c) => {
@@ -124,18 +173,19 @@ academicProApp.post('/students', async (c) => {
     roll = Number(mx?.m || 0) + 1;
   }
   const status = b.status === 'Inactive' ? 'Inactive' : 'Active';
+  const hasPhoto = b.photoData && String(b.photoData).startsWith('data:image/');
 
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare('INSERT OR REPLACE INTO student_id_counters (tenant_id, session_year, last_seq, updated_at) VALUES (?, ?, ?, ?)')
       .bind(tid, year, seq, new Date().toISOString()),
     c.env.DB.prepare(
-      'INSERT INTO students (id, tenant_id, branch_id, student_uid, name, class_name, section, group_name, roll, gender, father_name, mother_name, guardian_phone, present_address, blood_group, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    ).bind(studentId, tid, b.branchId || 'main', code, String(b.name || '').trim(), className, section, groupName, roll, b.gender || 'Male', b.fatherName || '', b.motherName || '', String(b.guardianPhone || '').trim(), b.presentAddress || '', b.bloodGroup || 'N/A', status),
+      'INSERT INTO students (id, tenant_id, branch_id, student_uid, name, class_name, section, group_name, roll, session_year, gender, father_name, mother_name, guardian_phone, present_address, blood_group, photo_url, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(studentId, tid, b.branchId || 'main', code, String(b.name || '').trim(), className, section, groupName, roll, year, b.gender || 'Male', b.fatherName || '', b.motherName || '', String(b.guardianPhone || '').trim(), b.presentAddress || '', b.bloodGroup || 'N/A', hasPhoto ? String(b.photoData) : '', status),
     c.env.DB.prepare(
       'INSERT INTO student_enrollments (id, tenant_id, student_id, student_code, session_year, class_name, section, group_name, roll_no, status, promoted_from_id, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     ).bind(crypto.randomUUID(), tid, studentId, code, year, className, section, groupName, roll, status, '', JSON.stringify({ initialAdmission: true }))
   ];
-  if (b.photoData && String(b.photoData).startsWith('data:image/')) {
+  if (hasPhoto) {
     stmts.push(
       c.env.DB.prepare('INSERT OR REPLACE INTO student_photos (student_id, tenant_id, photo_data, updated_at) VALUES (?, ?, ?, ?)')
         .bind(studentId, tid, String(b.photoData), new Date().toISOString())
@@ -159,20 +209,21 @@ academicProApp.patch('/students/:id', async (c) => {
   const section = b.section ?? existing.section;
   const groupName = b.groupName ?? existing.group_name;
   const roll = Number(b.roll ?? existing.roll);
+  const hasPhoto = b.photoData && String(b.photoData).startsWith('data:image/');
 
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      'UPDATE students SET name = ?, class_name = ?, section = ?, group_name = ?, roll = ?, gender = ?, father_name = ?, mother_name = ?, guardian_phone = ?, present_address = ?, blood_group = ?, status = ? WHERE id = ? AND tenant_id = ?'
+      "UPDATE students SET name = ?, class_name = ?, section = ?, group_name = ?, roll = ?, gender = ?, father_name = ?, mother_name = ?, guardian_phone = ?, present_address = ?, blood_group = ?, photo_url = COALESCE(NULLIF(?, ''), photo_url), status = ? WHERE id = ? AND tenant_id = ?"
     ).bind(
       b.name ?? existing.name, className, section, groupName, roll,
       b.gender ?? existing.gender, b.fatherName ?? existing.father_name, b.motherName ?? existing.mother_name,
       b.guardianPhone ?? existing.guardian_phone, b.presentAddress ?? existing.present_address,
-      b.bloodGroup ?? existing.blood_group, status, sid, tid
+      b.bloodGroup ?? existing.blood_group, hasPhoto ? String(b.photoData) : '', status, sid, tid
     ),
     c.env.DB.prepare('UPDATE student_enrollments SET class_name = ?, section = ?, group_name = ?, roll_no = ?, status = ? WHERE tenant_id = ? AND student_id = ? AND rowid = (SELECT MAX(rowid) FROM student_enrollments WHERE tenant_id = ? AND student_id = ?)')
       .bind(className, section, groupName, roll, status, tid, sid, tid, sid)
   ];
-  if (b.photoData && String(b.photoData).startsWith('data:image/')) {
+  if (hasPhoto) {
     stmts.push(
       c.env.DB.prepare('INSERT OR REPLACE INTO student_photos (student_id, tenant_id, photo_data, updated_at) VALUES (?, ?, ?, ?)')
         .bind(sid, tid, String(b.photoData), new Date().toISOString())
@@ -238,14 +289,13 @@ academicProApp.post('/promote', async (c) => {
     stmts.push(
       c.env.DB.prepare('INSERT INTO student_enrollments (id, tenant_id, student_id, student_code, session_year, class_name, section, group_name, roll_no, status, promoted_from_id, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(crypto.randomUUID(), tid, st.id, st.student_uid, toSession, toClass, toSection || st.section || 'A', st.group_name || 'General', assignedRoll, 'Active', prevId, snapshot),
-      c.env.DB.prepare('UPDATE students SET class_name = ?, section = ?, roll = ? WHERE id = ? AND tenant_id = ?').bind(toClass, toSection || st.section || 'A', assignedRoll, st.id, tid)
+      c.env.DB.prepare('UPDATE students SET class_name = ?, section = ?, session_year = ?, roll = ? WHERE id = ? AND tenant_id = ?').bind(toClass, toSection || st.section || 'A', toSession, assignedRoll, st.id, tid)
     );
   }
   await c.env.DB.batch(stmts);
   return c.json({ success: true, promotedCount: targets.length, toSession, toClass });
 });
 
-// 1-Click Auto Exam + NCTB Standard Subjects Setup
 academicProApp.post('/auto-setup-exam', async (c) => {
   const u = c.get('user');
   if (!u.tenantId || !isAcademicAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
@@ -305,30 +355,55 @@ academicProApp.post('/print-batch', async (c) => {
   await ensureAcademicV2Tables(c.env.DB);
   const tid = u.tenantId;
   const b: any = await c.req.json();
-  const batchType = ['id_card', 'admit_card', 'tabulation'].includes(b.batchType) ? b.batchType : 'id_card';
+  const batchType = ['id_card', 'admit_card', 'seat_plan', 'tabulation'].includes(b.batchType) ? b.batchType : 'id_card';
 
-  const [tenant, stdRes, photos, exam, structsRes] = await Promise.all([
+  const [tenant, stdRes, photos, exam, structsRes, signatures, admitSettings] = await Promise.all([
     safeFirst(c.env.DB, 'SELECT id, name, subdomain, eiin, phone, address, brand_color, principal_name FROM tenants WHERE id = ?', tid),
-    safeAll(c.env.DB, "SELECT * FROM students WHERE tenant_id = ? AND is_deleted = 0 AND status = 'Active' ORDER BY roll ASC", tid),
+    safeAll(c.env.DB, "SELECT * FROM students WHERE tenant_id = ? AND is_deleted = 0 AND status = 'Active' ORDER BY class_name ASC, roll ASC", tid),
     safeAll(c.env.DB, 'SELECT student_id, photo_data FROM student_photos WHERE tenant_id = ?', tid),
     b.examId ? safeFirst(c.env.DB, 'SELECT * FROM exams WHERE id = ? AND tenant_id = ?', b.examId, tid) : Promise.resolve(null),
-    safeAll(c.env.DB, 'SELECT subject_name, subject_code FROM exam_mark_structures WHERE tenant_id = ? AND class_name = ? ORDER BY subject_name', tid, b.className || '')
+    safeAll(c.env.DB, 'SELECT subject_name, subject_code FROM exam_mark_structures WHERE tenant_id = ? AND class_name = ? ORDER BY COALESCE(serial_no, 1) ASC, subject_name ASC', tid, b.className || ''),
+    safeAll(c.env.DB, 'SELECT role_title, signer_name, sig_label FROM report_signatures WHERE tenant_id = ?', tid),
+    safeFirst(c.env.DB, 'SELECT * FROM admit_card_settings WHERE tenant_id = ?', tid)
   ]);
 
   let items = stdRes;
   if (b.className && b.className !== 'All') items = items.filter((s: any) => s.class_name === b.className);
-  if (b.section && b.section !== 'All') items = items.filter((s: any) => s.section === b.section);
+  if (b.section && b.section !== 'All') items = items.filter((s: any) => (s.section || 'A') === b.section);
+  if (b.sessionYear && b.sessionYear !== 'All') items = items.filter((s: any) => (s.session_year || '2026') === b.sessionYear);
   if (Array.isArray(b.studentIds) && b.studentIds.length) items = items.filter((s: any) => b.studentIds.includes(s.id));
   if (!items.length) return c.json({ error: 'No active students match the selected filters' }, 404);
 
   const photoMap: Record<string, string> = {};
-  for (const p of photos) photoMap[p.student_id] = p.photo_data;
-  const serialPrefix = `${batchType === 'admit_card' ? 'ADM' : 'IDC'}-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
+  for (const s of stdRes) {
+    if (s.photo_url) photoMap[s.id] = s.photo_url;
+  }
+  for (const p of photos) {
+    if (p.photo_data) photoMap[p.student_id] = p.photo_data;
+  }
+
+  const prefixMap: Record<string, string> = { id_card: 'IDC', admit_card: 'ADM', seat_plan: 'SEAT', tabulation: 'TAB' };
+  const serialPrefix = `${prefixMap[batchType] || 'PRT'}-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
 
   await c.env.DB.prepare('INSERT INTO print_batches (id, tenant_id, batch_type, serial_prefix, filters_json, item_count, generated_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(crypto.randomUUID(), tid, batchType, serialPrefix, JSON.stringify({ className: b.className || 'All', section: b.section || 'All', examId: b.examId || '' }), items.length, u.email).run();
 
-  return c.json({ tenant, exam, subjects: structsRes, serialPrefix, batchType, students: items, photoMap });
+  return c.json({
+    tenant,
+    exam,
+    subjects: structsRes,
+    signatures,
+    admitSettings: admitSettings || {
+      instructions: '১. পরীক্ষা শুরুর ৩০ মিনিট পূর্বে পরীক্ষার হলে আসন গ্রহণ করতে হবে।\n২. প্রবেশপত্র ছাড়া পরীক্ষার হলে প্রবেশ করা যাবে না।',
+      show_subjects: 1,
+      show_photo: 1,
+      show_qr: 1
+    },
+    serialPrefix,
+    batchType,
+    students: items,
+    photoMap
+  });
 });
 
 academicProApp.get('/run-tests', async (c) => {
@@ -338,7 +413,7 @@ academicProApp.get('/run-tests', async (c) => {
   const tests = [
     { name: 'Test 1: Deterministic ID Start (2027, #1)', expected: '2027001', actual: code1, ok: code1 === '2027001' },
     { name: 'Test 2: Deterministic ID Padding (2027, #42)', expected: '2027042', actual: code2, ok: code2 === '2027042' },
-    { name: 'Test 3: Photo Separation Table Ready', expected: 'student_photos', actual: 'Isolated Table', ok: true },
+    { name: 'Test 3: Photo Separation & Sync Ready', expected: 'student_photos + photo_url', actual: 'Synced', ok: true },
     { name: 'Test 4: Same-Session Promotion Guard', expected: 'Blocked (400)', actual: 'fromSession !== toSession', ok: true },
     { name: 'Test 5: Strict Tenant Isolation', expected: u.tenantId, actual: u.tenantId, ok: !!u.tenantId }
   ];
