@@ -5,8 +5,11 @@ window.EduCoreStudentSuite = {
   err: '',
   addPhoto: '',
   editPhoto: '',
+  removeEditPhoto: false,
   editId: '',
+  profMode: 'list',
   profSearch: '',
+  profLimit: 100,
   basicSearch: '',
   delTab: 'delete',
   trashIds: [],
@@ -20,6 +23,14 @@ window.EduCoreStudentSuite = {
   toast(msg, type = 'ok') {
     if (window.EC && window.EC.toast) window.EC.toast(msg, type);
     else alert(msg);
+  },
+
+  enDateToBn(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+    const [y, m, d] = iso.split('-');
+    const bnD = s => String(s).replace(/\d/g, x => '০১২৩৪৫৬৭৮৯'[x]);
+    const months = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+    return `${bnD(Number(d))} ${months[Number(m) - 1] || ''} ${bnD(y)}`;
   },
 
   async loadList() {
@@ -37,8 +48,7 @@ window.EduCoreStudentSuite = {
   },
 
   optList(arr, fallback) {
-    const merged = Array.from(new Set([...(arr || []), ...fallback].filter(Boolean)));
-    return merged;
+    return Array.from(new Set([...(arr || []), ...fallback].filter(Boolean)));
   },
 
   render(tab) {
@@ -70,18 +80,21 @@ window.EduCoreStudentSuite = {
     return '';
   },
 
-  banner(title, sub, pill, bg = '#F4F7FB', bd = '#DCE3EC') {
+  banner(title, sub, rightHtml = '') {
     const { esc } = window.EC;
-    return `<div class="ec-card" style="background:${bg};border-color:${bd};display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:14px 18px">
-      <div><h3 style="margin:0;font-size:16px;color:#0B1F3A">${esc(title)}</h3><small style="color:#475569">${esc(sub)}</small></div>
-      ${pill ? `<span style="background:#FFF;border:1px solid ${bd};padding:4px 12px;border-radius:16px;font-weight:700;font-size:12px;color:#0B1F3A">${esc(pill)}</span>` : ''}
+    return `<div class="ec-card" style="background:linear-gradient(120deg,#F3F8FF 0%,#EAF7F3 100%);border:1px solid #D6E4F0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:15px 20px">
+      <div>
+        <h3 style="margin:0;font-size:17px;color:#0B1F3A;font-weight:700">${esc(title)}</h3>
+        <small style="color:#475569">${esc(sub)}</small>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${rightHtml}</div>
     </div>`;
   },
 
-  secHead(num, title, sub) {
-    return `<div style="margin:18px 0 10px;padding-bottom:6px;border-bottom:2px solid #EEF2F6;display:flex;align-items:center;gap:8px">
-      <span style="width:22px;height:22px;border-radius:50%;background:#0B1F3A;color:#FFF;display:inline-grid;place-items:center;font-size:11px;font-weight:700">${num}</span>
-      <div><b style="color:#0B1F3A;font-size:13.8px">${title}</b> ${sub ? `<small style="color:#64748B;margin-left:6px">${sub}</small>` : ''}</div>
+  secHead(num, title, sub = '') {
+    return `<div style="margin:20px 0 12px;padding-bottom:7px;border-bottom:2px solid #EEF2F6;display:flex;align-items:center;gap:9px">
+      <span style="width:24px;height:24px;border-radius:6px;background:#0B1F3A;color:#FFF;display:inline-grid;place-items:center;font-size:11.5px;font-weight:700">${num}</span>
+      <div><b style="color:#0B1F3A;font-size:14px">${title}</b> ${sub ? `<small style="color:#64748B;margin-left:6px">${sub}</small>` : ''}</div>
     </div>`;
   },
 
@@ -90,18 +103,28 @@ window.EduCoreStudentSuite = {
     const cls = [...(showAllClass ? ['All'] : []), ...this.optList(d.distinctClasses, ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR'])];
     const secs = ['All', ...this.optList(d.masterSections, ['A', 'B', 'C'])];
     const grps = ['All', ...this.optList(d.masterGroups, ['GENERAL', 'Science', 'Business', 'Humanities'])];
+    const shfs = ['All', ...this.optList(d.masterShifts, ['Day', 'Morning'])];
     const sesList = ['All', ...this.optList((d.sessions || []).map(x => x.session_name), ['2026', '2027'])];
 
-    return `<div class="ec-card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+    return `<div class="ec-card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;padding:14px 16px">
       <div><label>Class</label><select onchange="EduCoreStudentSuite.f.className=this.value">${cls.map(c => `<option value="${esc(c)}" ${f.className===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
-      <div><label>Section</label><select onchange="EduCoreStudentSuite.f.section=this.value">${secs.map(s => `<option value="${esc(s)}" ${f.section===s?'selected':''}>${esc(s)}</option>`).join('')}</select></div>
       <div><label>Group</label><select onchange="EduCoreStudentSuite.f.groupName=this.value">${grps.map(g => `<option value="${esc(g)}" ${f.groupName===g?'selected':''}>${esc(g)}</option>`).join('')}</select></div>
+      <div><label>Section</label><select onchange="EduCoreStudentSuite.f.section=this.value">${secs.map(s => `<option value="${esc(s)}" ${f.section===s?'selected':''}>${esc(s)}</option>`).join('')}</select></div>
+      <div><label>Shift</label><select onchange="EduCoreStudentSuite.f.shift=this.value">${shfs.map(sh => `<option value="${esc(sh)}" ${f.shift===sh?'selected':''}>${esc(sh)}</option>`).join('')}</select></div>
       <div><label>Session</label><select onchange="EduCoreStudentSuite.f.session=this.value">${sesList.map(y => `<option value="${esc(y)}" ${f.session===y?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
       <button class="btn btn-primary btn-sm" onclick="${onFind}">Find</button>
+      <button class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.resetFilters('${onFind}')">Reset</button>
     </div>`;
   },
 
-  // 1. ADD NEW STUDENT (Auto Year-Based ID + Add Year + Bilingual Full Form)
+  resetFilters(cb) {
+    this.f = { className: 'All', section: 'All', groupName: 'All', shift: 'All', session: 'All', status: 'Active' };
+    this.profSearch = '';
+    if (cb.includes('reloadReports')) this.reloadReports();
+    else this.reloadList();
+  },
+
+  // 1. ADD NEW STUDENT
   renderAdd() {
     const { esc } = window.EC, d = this.data;
     const classes = this.optList(d.masterClasses, ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10']);
@@ -113,124 +136,111 @@ window.EduCoreStudentSuite = {
     const activeSes = this.selectedSession || d.activeSession || '2026';
 
     return `
-      ${this.banner('Add New Student (নতুন শিক্ষার্থী ভর্তি ফরম)', 'অটো সালভিত্তিক Student ID (যেমন: 2027001), বাংলা+English প্রোফাইল ও অটো-কম্প্রেসড ছবি', `${d.allCount} active students`, '#ECFDF5', '#A7F3D0')}
+      ${this.banner('Add New Student (নতুন শিক্ষার্থী ভর্তি)', 'ইংরেজি ও বাংলা প্রোফাইল, অটো সালভিত্তিক Student ID (যেমন: 2027001) এবং স্মার্ট ছবি আপলোড', `<span class="badge badge-ok">${d.allCount} Active</span><button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.showYearBox=!EduCoreStudentSuite.showYearBox;window.EC.renderApp()">${this.showYearBox ? '✕ Close' : '+ নতুন ইয়ার যোগ করুন'}</button>`)}
       <div class="ec-card">
-        <div style="background:#FAF7F1;border:1px solid #E5D9BF;border-radius:7px;padding:12px 14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-          <div>
-            <b style="color:#0B1F3A">অটো Student ID ও শিক্ষাবর্ষ সিস্টেম</b>
-            <div style="font-size:12px;color:#526075">সাল পরিবর্তন করলে Student ID স্বয়ংক্রিয়ভাবে আপডেট হবে। চাইলে নতুন ইয়ার যোগ করুন।</div>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.showYearBox=!EduCoreStudentSuite.showYearBox;window.EC.renderApp()">${this.showYearBox ? '✕ Close' : '+ নতুন ইয়ার যোগ করুন'}</button>
-        </div>
-
         ${this.showYearBox ? `
-          <form onsubmit="EduCoreStudentSuite.createNewYear(event)" style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:6px;padding:12px;margin-bottom:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:end">
-            <div style="min-width:170px"><label>New Academic Year (নতুন সাল)</label><input name="sessionName" placeholder="e.g. 2027 or 2028" required></div>
-            <div><label class="chk" style="margin-bottom:8px"><input type="checkbox" name="makeCurrent" checked> Set Active</label></div>
+          <form onsubmit="EduCoreStudentSuite.createNewYear(event)" style="background:#FAF7F1;border:1px solid #E5D9BF;border-radius:7px;padding:12px 14px;margin-bottom:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+            <div style="min-width:180px"><label>New Academic Year (নতুন সাল)</label><input name="sessionName" placeholder="e.g. 2027 or 2028" required></div>
+            <div><label class="chk" style="margin-bottom:8px"><input type="checkbox" name="makeCurrent" checked> Set Active Year</label></div>
             <button type="submit" class="btn btn-primary btn-sm">Save New Year</button>
           </form>` : ''}
 
-        <form onsubmit="EduCoreStudentSuite.saveNewStudent(event)">
-          <div style="display:flex;gap:16px;align-items:center;margin-bottom:14px;flex-wrap:wrap;background:#F8FAFC;padding:12px;border-radius:7px;border:1px solid #E2E8F0">
-            <img src="${this.addPhoto || '/logo.svg'}" style="width:82px;height:94px;object-fit:cover;border:2px solid #0B1F3A;border-radius:6px;padding:2px;background:#FFF">
-            <div style="flex:1;min-width:220px">
-              <label>Student Photograph (ছবি আপলোড — অটো কম্প্রেসড)</label>
-              <input type="file" accept="image/*" style="width:auto;background:#FFF" onchange="EduCoreStudentSuite.pickAddPhoto(event)">
-              <small style="display:block;color:#64748B;margin-top:4px">পাসপোর্ট সাইজের ছবি নির্বাচন করুন (মোবাইল ক্যামেরা বা গ্যালারি থেকে)।</small>
-            </div>
-            <div style="min-width:210px">
-              <label>Auto Student ID (অটো আইডি) *</label>
+        <form id="ssAddForm" onsubmit="EduCoreStudentSuite.saveNewStudent(event)">
+          ${this.secHead('1', 'শিক্ষার্থীর ভর্তি বিবরণ (Student Admission Details)')}
+          <div class="ec-grid">
+            <div><label>শিক্ষার্থীর নাম * English</label><input name="name" required placeholder="Full Name in English"></div>
+            <div><label>শিক্ষার্থীর নাম বাংলা</label><input name="nameBn" placeholder="বাংলায় পূর্ণ নাম"></div>
+            <div>
+              <label>STUDENT ID (অটো) *</label>
               <div style="display:flex;gap:6px">
-                <input id="ssAddUid" name="studentUid" value="${esc(this.draftUid || d.nextSuggestedId)}" required style="font-weight:700;color:#0B1F3A;background:#FFF">
+                <input id="ssAddUid" name="studentUid" value="${esc(this.draftUid || d.nextSuggestedId)}" required style="font-weight:700;color:#0B1F3A">
                 <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.refreshNextId()" title="নতুন অটো আইডি">↻ Auto</button>
               </div>
             </div>
-          </div>
-
-          ${this.secHead('1', 'প্রাতিষ্ঠানিক তথ্য (Academic Information)')}
-          <div class="ec-grid">
+            <div><label>রেজিস্ট্রেশন নম্বর</label><input name="regNo" placeholder="Registration number"></div>
+            <div><label>মোবাইল * Mobile</label><input name="guardianPhone" type="tel" required placeholder="017XXXXXXXX"></div>
+            <div><label>ক্লাস * Class</label><select name="className">${classes.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>
+            <div><label>গ্রুপ * Group</label><select name="groupName">${groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></div>
+            <div><label>শাখা Section</label><select name="section">${sections.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>
+            <div><label>শিফট * Shift</label><select name="shift">${shifts.map(sh => `<option value="${esc(sh)}">${esc(sh)}</option>`).join('')}</select></div>
+            <div><label>রোল Roll *</label><input name="roll" type="number" min="1" required value="1"></div>
+            <div><label>ক্যাটাগরি Category</label><select name="category">${categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>
             <div>
-              <label>Academic Year / Session *</label>
+              <label>একাডেমিক বছর / Session *</label>
               <select id="ssAddSession" name="sessionYear" onchange="EduCoreStudentSuite.onSessionChange(this.value)">
                 ${sessions.map(y => `<option value="${esc(y)}" ${activeSes===y?'selected':''}>${esc(y)}</option>`).join('')}
               </select>
             </div>
-            <div><label>Class (শ্রেণি) *</label><select name="className">${classes.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>
-            <div><label>Section (শাখা)</label><select name="section">${sections.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>
-            <div><label>Shift (শিফট)</label><select name="shift">${shifts.map(sh => `<option value="${esc(sh)}">${esc(sh)}</option>`).join('')}</select></div>
-            <div><label>Group (বিভাগ)</label><select name="groupName">${groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></div>
-            <div><label>Roll No (রোল নম্বর) *</label><input name="roll" type="number" min="1" required value="1"></div>
-            <div><label>Admission Date (ভর্তির তারিখ)</label><input name="admissionDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
-            <div><label>Board / School Reg No</label><input name="regNo" placeholder="Optional"></div>
+            <div><label>জন্ম তারিখ English</label><input name="dob" type="date" onchange="document.getElementById('addDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
+            <div><label>জন্ম তারিখ বাংলা (অটো)</label><input id="addDobBn" placeholder="জন্ম তারিখ"></div>
+            <div><label>ভর্তির তারিখ Admission date</label><input name="admissionDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
+            <div><label>লিঙ্গ Gender</label><select name="gender"><option>Male</option><option>Female</option></select></div>
+            <div><label>রক্তের গ্রুপ Blood group</label><select name="bloodGroup"><option>N/A</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>O+</option><option>O-</option><option>AB+</option><option>AB-</option></select></div>
+            <div><label>ধর্ম Religion</label><select name="religion"><option>Islam</option><option>Hindu</option><option>Christian</option><option>Buddhist</option><option>Other</option></select></div>
+            <div><label>জাতীয়তা Nationality</label><input name="nationality" value="Bangladeshi"></div>
+            <div><label>জন্ম নিবন্ধন / NID</label><input name="birthRegNo" placeholder="Birth registration or NID"></div>
           </div>
 
-          ${this.secHead('2', 'শিক্ষার্থীর ব্যক্তিগত তথ্য (Personal Details EN / বাংলা)')}
+          <div style="margin:12px 0;padding:12px;border:1.5px dashed #94A3B8;border-radius:8px;background:#F8FAFC;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+            <div style="position:relative">
+              <img src="${this.addPhoto || '/logo.svg'}" style="width:92px;height:102px;object-fit:cover;border:1px solid #CBD5E1;border-radius:6px;background:#FFF">
+              ${this.addPhoto ? `<button type="button" onclick="EduCoreStudentSuite.addPhoto='';window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#DC2626;color:#FFF;font-weight:700;cursor:pointer;font-size:12px">✕</button>` : ''}
+            </div>
+            <div>
+              <label>ছবি Student photo (অটো কম্প্রেসড)</label>
+              <input type="file" accept="image/*" style="width:auto;background:#FFF" onchange="EduCoreStudentSuite.pickAddPhoto(event)">
+            </div>
+          </div>
+
+          ${this.secHead('2', 'পিতা-মাতার বিবরণ (Father & Mother Details)')}
           <div class="ec-grid">
-            <div><label>Student Name (English) *</label><input name="name" required placeholder="Full Name in English"></div>
-            <div><label>শিক্ষার্থীর নাম (বাংলা)</label><input name="nameBn" placeholder="বাংলায় পূর্ণ নাম"></div>
-            <div><label>Date of Birth (জন্ম তারিখ)</label><input name="dob" type="date"></div>
-            <div><label>Gender (লিঙ্গ)</label><select name="gender"><option>Male</option><option>Female</option></select></div>
-            <div><label>Blood Group (রক্তের গ্রুপ)</label><select name="bloodGroup"><option>N/A</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>O+</option><option>O-</option><option>AB+</option><option>AB-</option></select></div>
-            <div><label>Religion (ধর্ম)</label><select name="religion"><option>Islam</option><option>Hindu</option><option>Christian</option><option>Buddhist</option><option>Other</option></select></div>
-            <div><label>Category / Quota (ক্যাটাগরি)</label><select name="category">${categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>
-            <div><label>Nationality (জাতীয়তা)</label><input name="nationality" value="Bangladeshi"></div>
-            <div><label>Birth Reg / NID No (জন্ম নিবন্ধন)</label><input name="birthRegNo" placeholder="17-digit Birth Reg No"></div>
+            <div><label>পিতার নাম English</label><input name="fatherName" placeholder="Father's Name"></div>
+            <div><label>পিতার নাম বাংলা</label><input name="fatherNameBn" placeholder="পিতার নাম"></div>
+            <div><label>পিতার মোবাইল</label><input name="fatherPhone" type="tel" placeholder="01XXXXXXXXX"></div>
+            <div><label>পিতার NID</label><input name="fatherNid" placeholder="NID number"></div>
+            <div><label>পিতার জন্ম তারিখ English</label><input name="fatherDob" type="date" onchange="document.getElementById('addFDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
+            <div><label>পিতার জন্ম তারিখ বাংলা</label><input id="addFDobBn" placeholder="জন্ম তারিখ"></div>
+            <div><label>পিতার পেশা English</label><input name="fatherOccupation" placeholder="Occupation"></div>
+            <div><label>পিতার পেশা বাংলা</label><input name="fatherOccupationBn" placeholder="পেশা"></div>
+            <div><label>পিতার আয় Monthly income</label><input name="fatherIncome" type="number" value="15000"></div>
+            <div><label>মাতার নাম English</label><input name="motherName" placeholder="Mother's Name"></div>
+            <div><label>মাতার নাম বাংলা</label><input name="motherNameBn" placeholder="মাতার নাম"></div>
+            <div><label>মাতার মোবাইল</label><input name="motherPhone" type="tel" placeholder="01XXXXXXXXX"></div>
+            <div><label>মাতার NID</label><input name="motherNid" placeholder="NID number"></div>
+            <div><label>মাতার জন্ম তারিখ English</label><input name="motherDob" type="date" onchange="document.getElementById('addMDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
+            <div><label>মাতার জন্ম তারিখ বাংলা</label><input id="addMDobBn" placeholder="জন্ম তারিখ"></div>
+            <div><label>মাতার পেশা English</label><input name="motherOccupation" placeholder="Occupation"></div>
+            <div><label>মাতার পেশা বাংলা</label><input name="motherOccupationBn" placeholder="পেশা"></div>
+            <div><label>মাতার আয় Monthly income</label><input name="motherIncome" type="number" value="0"></div>
           </div>
 
-          ${this.secHead('3', 'পিতার তথ্য (Father Information)')}
+          ${this.secHead('3', 'বর্তমান ও স্থায়ী ঠিকানা (Address Details)')}
           <div class="ec-grid">
-            <div><label>Father Name (English)</label><input name="fatherName" placeholder="Father's Name"></div>
-            <div><label>পিতার নাম (বাংলা)</label><input name="fatherNameBn" placeholder="পিতার নাম বাংলায়"></div>
-            <div><label>Father NID (পিতার NID)</label><input name="fatherNid" placeholder="NID Number"></div>
-            <div><label>Father DOB (জন্ম তারিখ)</label><input name="fatherDob" type="date"></div>
-            <div><label>Occupation (পেশা EN)</label><input name="fatherOccupation" placeholder="e.g. Teacher / Business"></div>
-            <div><label>পিতার পেশা (বাংলা)</label><input name="fatherOccupationBn" placeholder="যেমন: ব্যবসা / চাকরি"></div>
-            <div><label>Father Mobile</label><input name="fatherPhone" type="tel" placeholder="017..."></div>
-            <div><label>Father Monthly Income (৳)</label><input name="fatherIncome" type="number" value="15000"></div>
+            <div><label>গ্রাম বাংলা</label><input name="villageBn" placeholder="গ্রাম"></div>
+            <div><label>পোস্ট অফিস বাংলা</label><input name="postOfficeBn" placeholder="পোস্ট অফিস"></div>
+            <div><label>উপজেলা Upazila</label><input name="upazila" placeholder="Upazila"></div>
+            <div><label>জেলা District</label><input name="district" placeholder="District"></div>
+            <div><label>বর্তমান ঠিকানা Present address</label><input id="ssAddPres" name="presentAddress" placeholder="Current address"></div>
+            <div><label>স্থায়ী ঠিকানা Permanent address</label><input id="ssAddPerm" name="permanentAddress" placeholder="Permanent address"></div>
+            <div><label>পূর্ববর্তী প্রতিষ্ঠান</label><input name="previousInstitution" placeholder="Previous school (if any)"></div>
           </div>
 
-          ${this.secHead('4', 'মাতার তথ্য (Mother Information)')}
-          <div class="ec-grid">
-            <div><label>Mother Name (English)</label><input name="motherName" placeholder="Mother's Name"></div>
-            <div><label>মাতার নাম (বাংলা)</label><input name="motherNameBn" placeholder="মাতার নাম বাংলায়"></div>
-            <div><label>Mother NID (মাতার NID)</label><input name="motherNid" placeholder="NID Number"></div>
-            <div><label>Mother DOB (জন্ম তারিখ)</label><input name="motherDob" type="date"></div>
-            <div><label>Occupation (পেশা EN)</label><input name="motherOccupation" placeholder="e.g. Homemaker"></div>
-            <div><label>মাতার পেশা (বাংলা)</label><input name="motherOccupationBn" placeholder="যেমন: গৃহিণী"></div>
-            <div><label>Mother Mobile</label><input name="motherPhone" type="tel" placeholder="017..."></div>
-            <div><label>Mother Monthly Income (৳)</label><input name="motherIncome" type="number" value="0"></div>
-          </div>
-
-          ${this.secHead('5', 'অভিভাবক ও ঠিকানা (Guardian & Address)')}
-          <div class="ec-grid">
-            <div><label>Guardian Name (অভিভাবক)</label><input name="guardianName" placeholder="If different from father"></div>
-            <div><label>Guardian Mobile (অভিভাবকের মোবাইল) *</label><input name="guardianPhone" type="tel" required placeholder="017XXXXXXXX"></div>
-            <div><label>Emergency Contact (জরুরি নম্বর)</label><input name="emergencyPhone" type="tel"></div>
-            <div><label>Guardian Monthly Income (৳)</label><input name="guardianIncome" type="number" value="15000"></div>
-            <div><label>গ্রাম / মহল্লা (বাংলা)</label><input name="villageBn" placeholder="গ্রাম"></div>
-            <div><label>পোস্ট অফিস (বাংলা)</label><input name="postOfficeBn" placeholder="পোস্ট অফিস"></div>
-            <div><label>Upazila / Thana (উপজেলা)</label><input name="upazila" placeholder="Upazila"></div>
-            <div><label>District (জেলা)</label><input name="district" placeholder="District"></div>
-            <div><label>Present Address (বর্তমান ঠিকানা)</label><input id="ssAddPres" name="presentAddress" placeholder="House, Road, Village"></div>
-            <div><label>Permanent Address (স্থায়ী ঠিকানা)</label><input id="ssAddPerm" name="permanentAddress" placeholder="Permanent Address"></div>
-            <div><label>Previous Institution (পূর্ববর্তী প্রতিষ্ঠান)</label><input name="previousInstitution" placeholder="Optional"></div>
-          </div>
-
-          <div style="margin-top:8px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn btn-primary" type="submit" style="padding:10px 22px">Save Student Admission</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('ssAddPerm').value=document.getElementById('ssAddPres').value">Same as Present Address</button>
+            <button type="reset" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.addPhoto='';setTimeout(()=>EduCoreStudentSuite.refreshNextId(),50)">Reset</button>
           </div>
         </form>
       </div>`;
   },
 
-  // 2. UPDATE STUDENT BASIC INFO (Bulk Inline Grid with Search & Student ID)
+  // 2. UPDATE STUDENT BASIC INFO (Inline Grid)
   renderBasicUpdate() {
     const { esc } = window.EC;
     const q = this.basicSearch.trim().toLowerCase();
     const list = this.data.students.filter(s => !q || String(s.name).toLowerCase().includes(q) || String(s.student_uid).toLowerCase().includes(q) || String(s.roll).includes(q));
     return `
-      ${this.banner('Update Student Basic Info', 'দ্রুত আইডি, নাম, রোল, শাখা, শিফট, বিভাগ ও মোবাইল নম্বর আপডেট করুন', `${list.length} loaded`)}
+      ${this.banner('Update Student Basic Info', 'দ্রুত আইডি, নাম, রোল, শাখা, শিফট, বিভাগ ও মোবাইল নম্বর আপডেট করুন', `<span class="badge badge-ok">${list.length} loaded</span>`)}
       ${this.filterBar('EduCoreStudentSuite.reloadList()')}
       <div class="ec-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
@@ -255,111 +265,157 @@ window.EduCoreStudentSuite = {
       </div>`;
   },
 
-  // 3. STUDENT PROFILE UPDATE (Full Bilingual + Photo + Quick Search)
+  // 3. STUDENT PROFILE UPDATE (Modern Table List + Full Bilingual Edit Form)
   renderProfileUpdate() {
     const { esc } = window.EC;
     const pq = this.profSearch.trim().toLowerCase();
-    const list = this.data.students.filter(s => !pq || String(s.name).toLowerCase().includes(pq) || String(s.student_uid).toLowerCase().includes(pq) || String(s.roll).includes(pq) || String(s.guardian_phone).includes(pq));
-    if ((!this.editId || !list.some(x => x.id === this.editId)) && list.length) {
-      this.editId = list[0].id;
-      this.editPhoto = '';
-    }
-    const s = list.find(x => x.id === this.editId);
+    const allFiltered = this.data.students.filter(s => !pq || String(s.name).toLowerCase().includes(pq) || String(s.name_bn||'').toLowerCase().includes(pq) || String(s.student_uid).toLowerCase().includes(pq) || String(s.roll).includes(pq) || String(s.guardian_phone).includes(pq));
 
+    if (this.profMode === 'edit') {
+      const s = this.data.students.find(x => x.id === this.editId);
+      if (!s) { this.profMode = 'list'; return this.renderProfileUpdate(); }
+      const d = this.data;
+      const classes = this.optList(d.masterClasses, [s.class_name, 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR']);
+      const sections = this.optList(d.masterSections, [s.section, 'A', 'B', 'C']);
+      const shifts = this.optList(d.masterShifts, [s.shift, 'Day', 'Morning']);
+      const groups = this.optList(d.masterGroups, [s.group_name, 'GENERAL', 'Science', 'Business', 'Humanities']);
+      const categories = this.optList(d.masterCategories, [s.category, 'General', 'Stipend', 'Freedom Fighter', 'Orphan']);
+      const sessions = this.optList((d.sessions || []).map(x => x.session_name), [s.session_year, '2026', '2027']);
+      const activePhoto = this.removeEditPhoto ? '' : (this.editPhoto || s.photo_url || '');
+
+      return `
+        ${this.banner('Edit Student', `স্টুডেন্ট ইনফরমেশন — ${s.name} (${s.student_uid})`, `<button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.profMode='list';window.EC.renderApp()">← Back to List</button><button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.editPhoto='';EduCoreStudentSuite.removeEditPhoto=false;window.EC.renderApp()">↻ Reset</button><button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('ssEditForm').requestSubmit()">Update Student</button>`)}
+        <div class="ec-card">
+          <form id="ssEditForm" onsubmit="EduCoreStudentSuite.saveProfile(event,'${s.id}')">
+            ${this.secHead('1', 'শিক্ষার্থীর ভর্তি বিবরণ (Student Admission Details)')}
+            <div class="ec-grid">
+              <div><label>শিক্ষার্থীর নাম * English</label><input name="name" value="${esc(s.name)}" required></div>
+              <div><label>শিক্ষার্থীর নাম বাংলা</label><input name="nameBn" value="${esc(s.name_bn)}"></div>
+              <div>
+                <label>STUDENT ID *</label>
+                <div style="display:flex;gap:6px">
+                  <input id="ssEditUid" name="studentUid" value="${esc(s.student_uid)}" required style="font-weight:700">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.genEditUid('${esc(s.session_year||'2026')}')" title="নতুন অটো আইডি">↻</button>
+                </div>
+              </div>
+              <div><label>রেজিস্ট্রেশন নম্বর</label><input name="regNo" value="${esc(s.reg_no)}"></div>
+              <div><label>মোবাইল * Mobile</label><input name="guardianPhone" value="${esc(s.guardian_phone)}" required></div>
+              <div><label>ক্লাস * Class</label><select name="className">${classes.map(c => `<option value="${esc(c)}" ${s.class_name===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+              <div><label>গ্রুপ * Group</label><select name="groupName">${groups.map(g => `<option value="${esc(g)}" ${(s.group_name||'General')===g?'selected':''}>${esc(g)}</option>`).join('')}</select></div>
+              <div><label>শাখা Section</label><select name="section">${sections.map(sc => `<option value="${esc(sc)}" ${(s.section||'A')===sc?'selected':''}>${esc(sc)}</option>`).join('')}</select></div>
+              <div><label>শিফট * Shift</label><select name="shift">${shifts.map(sh => `<option value="${esc(sh)}" ${(s.shift||'Day')===sh?'selected':''}>${esc(sh)}</option>`).join('')}</select></div>
+              <div><label>রোল Roll *</label><input name="roll" type="number" value="${s.roll}" required></div>
+              <div><label>ক্যাটাগরি Category</label><select name="category">${categories.map(ct => `<option value="${esc(ct)}" ${(s.category||'General')===ct?'selected':''}>${esc(ct)}</option>`).join('')}</select></div>
+              <div><label>একাডেমিক বছর / Session</label><select name="sessionYear">${sessions.map(y => `<option value="${esc(y)}" ${(s.session_year||'2026')===y?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
+              <div><label>জন্ম তারিখ English</label><input name="dob" type="date" value="${esc(s.dob)}" onchange="document.getElementById('editDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
+              <div><label>জন্ম তারিখ বাংলা</label><input id="editDobBn" value="${esc(this.enDateToBn(s.dob))}" placeholder="জন্ম তারিখ"></div>
+              <div><label>ভর্তির তারিখ Admission date</label><input name="admissionDate" type="date" value="${esc(s.admission_date)}"></div>
+              <div><label>লিঙ্গ Gender</label><select name="gender"><option ${s.gender==='Male'?'selected':''}>Male</option><option ${s.gender==='Female'?'selected':''}>Female</option></select></div>
+              <div><label>রক্তের গ্রুপ Blood group</label><input name="bloodGroup" value="${esc(s.blood_group||'N/A')}"></div>
+              <div><label>ধর্ম Religion</label><input name="religion" value="${esc(s.religion||'Islam')}"></div>
+              <div><label>জাতীয়তা Nationality</label><input name="nationality" value="${esc(s.nationality||'Bangladeshi')}"></div>
+              <div><label>জন্ম নিবন্ধন / NID</label><input name="birthRegNo" value="${esc(s.birth_reg_no)}"></div>
+              <div><label>Status</label><select name="status"><option ${s.status==='Active'?'selected':''}>Active</option><option ${s.status==='Transferred'?'selected':''}>Transferred</option><option ${s.status==='Withdrawn'?'selected':''}>Withdrawn</option></select></div>
+            </div>
+
+            <div style="margin:12px 0;padding:12px;border:1.5px dashed #94A3B8;border-radius:8px;background:#F8FAFC;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+              <div style="position:relative">
+                <img src="${activePhoto || '/logo.svg'}" style="width:92px;height:102px;object-fit:cover;border:1px solid #CBD5E1;border-radius:6px;background:#FFF">
+                ${activePhoto ? `<button type="button" onclick="EduCoreStudentSuite.editPhoto='';EduCoreStudentSuite.removeEditPhoto=true;window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#DC2626;color:#FFF;font-weight:700;cursor:pointer;font-size:12px">✕</button>` : ''}
+              </div>
+              <div>
+                <label>ছবি Student photo</label>
+                <input type="file" accept="image/*" style="width:auto;background:#FFF" onchange="EduCoreStudentSuite.pickEditPhoto(event)">
+              </div>
+            </div>
+
+            ${this.secHead('2', 'পিতা-মাতার বিবরণ (Father & Mother Details)')}
+            <div class="ec-grid">
+              <div><label>পিতার নাম * English</label><input name="fatherName" value="${esc(s.father_name)}"></div>
+              <div><label>পিতার নাম বাংলা</label><input name="fatherNameBn" value="${esc(s.father_name_bn)}"></div>
+              <div><label>পিতার মোবাইল</label><input name="fatherPhone" value="${esc(s.father_phone)}"></div>
+              <div><label>পিতার NID</label><input name="fatherNid" value="${esc(s.father_nid)}"></div>
+              <div><label>পিতার জন্ম তারিখ English</label><input name="fatherDob" type="date" value="${esc(s.father_dob)}"></div>
+              <div><label>পিতার পেশা English</label><input name="fatherOccupation" value="${esc(s.father_occupation)}"></div>
+              <div><label>পিতার পেশা বাংলা</label><input name="fatherOccupationBn" value="${esc(s.father_occupation_bn)}"></div>
+              <div><label>পিতার আয় Monthly income</label><input name="fatherIncome" type="number" value="${s.father_income||0}"></div>
+              <div><label>মাতার নাম * English</label><input name="motherName" value="${esc(s.mother_name)}"></div>
+              <div><label>মাতার নাম বাংলা</label><input name="motherNameBn" value="${esc(s.mother_name_bn)}"></div>
+              <div><label>মাতার মোবাইল</label><input name="motherPhone" value="${esc(s.mother_phone)}"></div>
+              <div><label>মাতার NID</label><input name="motherNid" value="${esc(s.mother_nid)}"></div>
+              <div><label>মাতার জন্ম তারিখ English</label><input name="motherDob" type="date" value="${esc(s.mother_dob)}"></div>
+              <div><label>মাতার পেশা English</label><input name="motherOccupation" value="${esc(s.mother_occupation)}"></div>
+              <div><label>মাতার পেশা বাংলা</label><input name="motherOccupationBn" value="${esc(s.mother_occupation_bn)}"></div>
+              <div><label>মাতার আয় Monthly income</label><input name="motherIncome" type="number" value="${s.mother_income||0}"></div>
+            </div>
+
+            ${this.secHead('3', 'বর্তমান ও স্থায়ী ঠিকানা')}
+            <div class="ec-grid">
+              <div><label>গ্রাম বাংলা</label><input name="villageBn" value="${esc(s.village_bn)}"></div>
+              <div><label>পোস্ট অফিস বাংলা</label><input name="postOfficeBn" value="${esc(s.post_office_bn)}"></div>
+              <div><label>উপজেলা</label><input name="upazila" value="${esc(s.upazila)}"></div>
+              <div><label>জেলা</label><input name="district" value="${esc(s.district)}"></div>
+              <div><label>বর্তমান ঠিকানা</label><input name="presentAddress" value="${esc(s.present_address)}"></div>
+              <div><label>স্থায়ী ঠিকানা</label><input name="permanentAddress" value="${esc(s.permanent_address)}"></div>
+              <div><label>পূর্ববর্তী প্রতিষ্ঠান</label><input name="previousInstitution" value="${esc(s.previous_institution)}"></div>
+            </div>
+            <div style="margin-top:12px;display:flex;gap:10px">
+              <button class="btn btn-primary" type="submit">Update Student</button>
+              <button type="button" class="btn btn-outline" onclick="EduCoreStudentSuite.profMode='list';window.EC.renderApp()">Cancel</button>
+            </div>
+          </form>
+        </div>`;
+    }
+
+    const shown = this.profLimit === 'All' ? allFiltered : allFiltered.slice(0, Number(this.profLimit || 100));
     return `
-      ${this.banner('Student Profile Update (পূর্ণাঙ্গ প্রোফাইল আপডেট)', 'শিক্ষার্থী, পিতা-মাতা (NID/পেশা/আয়), ঠিকানা ও ছবি আপডেট করুন')}
+      ${this.banner('Student Profile Update', 'Find a student, then edit, view or print their profile', `<span class="badge badge-ok">${allFiltered.length} students loaded</span><button class="btn btn-primary btn-sm" onclick="goTab('ss_add')">+ Add New Student</button>`)}
       ${this.filterBar('EduCoreStudentSuite.reloadList()')}
       <div class="ec-card">
-        <div class="ec-grid" style="margin-bottom:0">
-          <div>
-            <label>Quick Search Student</label>
-            <input placeholder="নাম, Student ID, রোল বা মোবাইল..." value="${esc(this.profSearch)}" oninput="EduCoreStudentSuite.profSearch=this.value;window.EC.renderApp()">
-          </div>
-          <div>
-            <label>Select Student to Edit (${list.length} found)</label>
-            <select onchange="EduCoreStudentSuite.editId=this.value;EduCoreStudentSuite.editPhoto='';window.EC.renderApp()">
-              ${list.map(x => `<option value="${x.id}" ${x.id===this.editId?'selected':''}>[${esc(x.student_uid)}] #${x.roll} — ${esc(x.name)} (${esc(x.class_name)})</option>`).join('') || '<option value="">No student found</option>'}
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex:1">
+            <select style="width:auto" onchange="EduCoreStudentSuite.profLimit=this.value;window.EC.renderApp()">
+              <option value="50" ${this.profLimit==50?'selected':''}>50 rows</option>
+              <option value="100" ${this.profLimit==100?'selected':''}>100 rows</option>
+              <option value="200" ${this.profLimit==200?'selected':''}>200 rows</option>
+              <option value="All" ${this.profLimit==='All'?'selected':''}>All rows</option>
             </select>
+            <input style="max-width:300px" placeholder="Name, ID, roll, mobile..." value="${esc(this.profSearch)}" oninput="EduCoreStudentSuite.profSearch=this.value;window.EC.renderApp()">
           </div>
+          <small style="color:var(--ec-muted)">Showing ${shown.length} of ${allFiltered.length}</small>
         </div>
-      </div>
-      ${s ? `<div class="ec-card">
-        <form onsubmit="EduCoreStudentSuite.saveProfile(event,'${s.id}')">
-          <div style="display:flex;gap:16px;align-items:center;margin-bottom:14px;flex-wrap:wrap;background:#F8FAFC;padding:12px;border-radius:7px;border:1px solid #E2E8F0">
-            <img src="${this.editPhoto || s.photo_url || '/logo.svg'}" style="width:76px;height:88px;object-fit:cover;border:2px solid #0B1F3A;border-radius:6px;background:#FFF">
-            <div>
-              <label>Update Photo (নতুন ছবি)</label>
-              <input type="file" accept="image/*" style="width:auto;background:#FFF" onchange="EduCoreStudentSuite.pickEditPhoto(event)">
-            </div>
-            <div style="min-width:190px">
-              <label>Student ID</label>
-              <input name="studentUid" value="${esc(s.student_uid)}" required style="font-weight:700">
-            </div>
-          </div>
-
-          ${this.secHead('1', 'প্রাতিষ্ঠানিক ও ব্যক্তিগত তথ্য')}
-          <div class="ec-grid">
-            <div><label>Name (EN) *</label><input name="name" value="${esc(s.name)}" required></div>
-            <div><label>নাম (বাংলা)</label><input name="nameBn" value="${esc(s.name_bn)}"></div>
-            <div><label>Reg No</label><input name="regNo" value="${esc(s.reg_no)}"></div>
-            <div><label>Class *</label><input name="className" value="${esc(s.class_name)}" required></div>
-            <div><label>Section</label><input name="section" value="${esc(s.section)}"></div>
-            <div><label>Shift</label><input name="shift" value="${esc(s.shift)}"></div>
-            <div><label>Group</label><input name="groupName" value="${esc(s.group_name)}"></div>
-            <div><label>Roll *</label><input name="roll" type="number" value="${s.roll}" required></div>
-            <div><label>Session</label><input name="sessionYear" value="${esc(s.session_year)}"></div>
-            <div><label>DOB</label><input name="dob" type="date" value="${esc(s.dob)}"></div>
-            <div><label>Admission Date</label><input name="admissionDate" type="date" value="${esc(s.admission_date)}"></div>
-            <div><label>Gender</label><select name="gender"><option ${s.gender==='Male'?'selected':''}>Male</option><option ${s.gender==='Female'?'selected':''}>Female</option></select></div>
-            <div><label>Religion</label><input name="religion" value="${esc(s.religion||'Islam')}"></div>
-            <div><label>Category</label><input name="category" value="${esc(s.category||'General')}"></div>
-            <div><label>Nationality</label><input name="nationality" value="${esc(s.nationality||'Bangladeshi')}"></div>
-            <div><label>Blood Group</label><input name="bloodGroup" value="${esc(s.blood_group)}"></div>
-            <div><label>Birth Reg / NID</label><input name="birthRegNo" value="${esc(s.birth_reg_no)}"></div>
-            <div><label>Status</label><select name="status"><option ${s.status==='Active'?'selected':''}>Active</option><option ${s.status==='Transferred'?'selected':''}>Transferred</option><option ${s.status==='Withdrawn'?'selected':''}>Withdrawn</option></select></div>
-          </div>
-
-          ${this.secHead('2', 'পিতার তথ্য (Father Details)')}
-          <div class="ec-grid">
-            <div><label>Father Name (EN)</label><input name="fatherName" value="${esc(s.father_name)}"></div>
-            <div><label>পিতার নাম (বাংলা)</label><input name="fatherNameBn" value="${esc(s.father_name_bn)}"></div>
-            <div><label>Father NID</label><input name="fatherNid" value="${esc(s.father_nid)}"></div>
-            <div><label>Father DOB</label><input name="fatherDob" type="date" value="${esc(s.father_dob)}"></div>
-            <div><label>Father Occupation (EN)</label><input name="fatherOccupation" value="${esc(s.father_occupation)}"></div>
-            <div><label>পিতার পেশা (বাংলা)</label><input name="fatherOccupationBn" value="${esc(s.father_occupation_bn)}"></div>
-            <div><label>Father Mobile</label><input name="fatherPhone" value="${esc(s.father_phone)}"></div>
-            <div><label>Father Income (৳)</label><input name="fatherIncome" type="number" value="${s.father_income||0}"></div>
-          </div>
-
-          ${this.secHead('3', 'মাতার তথ্য (Mother Details)')}
-          <div class="ec-grid">
-            <div><label>Mother Name (EN)</label><input name="motherName" value="${esc(s.mother_name)}"></div>
-            <div><label>মাতার নাম (বাংলা)</label><input name="motherNameBn" value="${esc(s.mother_name_bn)}"></div>
-            <div><label>Mother NID</label><input name="motherNid" value="${esc(s.mother_nid)}"></div>
-            <div><label>Mother DOB</label><input name="motherDob" type="date" value="${esc(s.mother_dob)}"></div>
-            <div><label>Mother Occupation (EN)</label><input name="motherOccupation" value="${esc(s.mother_occupation)}"></div>
-            <div><label>মাতার পেশা (বাংলা)</label><input name="motherOccupationBn" value="${esc(s.mother_occupation_bn)}"></div>
-            <div><label>Mother Mobile</label><input name="motherPhone" value="${esc(s.mother_phone)}"></div>
-            <div><label>Mother Income (৳)</label><input name="motherIncome" type="number" value="${s.mother_income||0}"></div>
-          </div>
-
-          ${this.secHead('4', 'অভিভাবক ও ঠিকানা')}
-          <div class="ec-grid">
-            <div><label>Guardian Name</label><input name="guardianName" value="${esc(s.guardian_name)}"></div>
-            <div><label>Guardian Mobile *</label><input name="guardianPhone" value="${esc(s.guardian_phone)}" required></div>
-            <div><label>Emergency Phone</label><input name="emergencyPhone" value="${esc(s.emergency_phone)}"></div>
-            <div><label>Guardian Income (৳)</label><input name="guardianIncome" type="number" value="${s.guardian_income||0}"></div>
-            <div><label>গ্রাম (বাংলা)</label><input name="villageBn" value="${esc(s.village_bn)}"></div>
-            <div><label>পোস্ট অফিস (বাংলা)</label><input name="postOfficeBn" value="${esc(s.post_office_bn)}"></div>
-            <div><label>Upazila</label><input name="upazila" value="${esc(s.upazila)}"></div>
-            <div><label>District</label><input name="district" value="${esc(s.district)}"></div>
-            <div><label>Present Address</label><input name="presentAddress" value="${esc(s.present_address)}"></div>
-            <div><label>Permanent Address</label><input name="permanentAddress" value="${esc(s.permanent_address)}"></div>
-            <div><label>Previous Institution</label><input name="previousInstitution" value="${esc(s.previous_institution)}"></div>
-          </div>
-          <button class="btn btn-primary" style="margin-top:8px">Update Full Profile</button>
-        </form>
-      </div>` : ''}`;
+        <div class="ec-table-wrap">
+          <table>
+            <thead><tr><th>SL</th><th>Student ID</th><th>Name</th><th>Class</th><th>Section</th><th>Group</th><th>Roll</th><th>Mobile</th><th>Blood</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              ${shown.map((s, idx) => `<tr>
+                <td>${idx + 1}</td>
+                <td><b>${esc(s.student_uid)}</b></td>
+                <td>
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <img src="${s.photo_url || '/logo.svg'}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:1px solid #CBD5E1;flex-shrink:0">
+                    <div><b>${esc(s.name)}</b>${s.name_bn ? `<br><small style="color:var(--ec-muted)">${esc(s.name_bn)}</small>` : ''}</div>
+                  </div>
+                </td>
+                <td>${esc(s.class_name)}</td>
+                <td>${esc(s.section || '-')}</td>
+                <td>${esc(s.group_name || '-')}</td>
+                <td><b>${s.roll}</b></td>
+                <td>${esc(s.guardian_phone)}</td>
+                <td>${esc(s.blood_group || '-')}</td>
+                <td><span class="badge ${s.status==='Active'?'badge-ok':'badge-warn'}">${esc(s.status || 'Active')}</span></td>
+                <td>
+                  <div style="display:flex;gap:4px">
+                    <button type="button" class="btn btn-outline btn-sm" title="Edit Student" onclick="EduCoreStudentSuite.openEdit('${s.id}')">✏️</button>
+                    <button type="button" class="btn btn-outline btn-sm" title="Print Profile" onclick="EduCoreStudentSuite.printSingleProfile('${s.id}')">🖨️</button>
+                    <button type="button" class="btn btn-danger btn-sm" title="Safe Delete / Archive" onclick="EduCoreStudentSuite.sendToSafeDelete('${s.id}')">🚫</button>
+                  </div>
+                </td>
+              </tr>`).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--ec-muted);padding:20px">No students found matching your filter.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
   },
 
   // 4. UPLOAD EXCEL FILE
@@ -412,7 +468,7 @@ window.EduCoreStudentSuite = {
       ${this.pickTable(list)}`;
   },
 
-  // 7. PROTECTED SAFE DELETE + SCHOOL TRASH RECOVERY + AUTO BACKUP VAULT
+  // 7. PROTECTED SAFE DELETE + SCHOOL TRASH + AUTO BACKUP VAULT
   renderDelete() {
     const d = this.data, list = d.students, delList = d.deletedStudents || [], backups = d.autoBackups || [], { esc } = window.EC;
     const tabs = [
@@ -474,7 +530,7 @@ window.EduCoreStudentSuite = {
     }
 
     return `
-      ${this.banner('Data Protection, Safe Delete & Auto Backup', 'কোনো ডেটা স্থায়ীভাবে নষ্ট হবে না — স্কুল থেকেই রিস্টোর ও অটো ব্যাকআপ ডাউনলোড করা যাবে', `${delList.length} in Trash • ${backups.length} Backups`, '#FEF2F2', '#FECACA')}
+      ${this.banner('Data Protection, Safe Delete & Auto Backup', 'কোনো ডেটা স্থায়ীভাবে নষ্ট হবে না — স্কুল থেকেই রিস্টোর ও অটো ব্যাকআপ ডাউনলোড করা যাবে', `<span class="badge badge-warn">${delList.length} in Trash • ${backups.length} Backups</span>`)}
       <div class="ec-card" style="padding:12px 16px">
         <div class="tabs-bar" style="margin-bottom:0;border-bottom:none;padding-bottom:0">
           ${tabs.map(([k, lbl]) => `<button class="btn btn-sm ${this.delTab===k?'btn-primary':'btn-outline'}" onclick="EduCoreStudentSuite.delTab='${k}';window.EC.renderApp()">${lbl}</button>`).join('')}
@@ -527,7 +583,7 @@ window.EduCoreStudentSuite = {
     }
 
     return `
-      ${this.banner(titles[tab], 'Real-time Institutional Student Analytics & Reports', `${stds.length} students`)}
+      ${this.banner(titles[tab], 'Real-time Institutional Student Analytics & Reports', `<span class="badge badge-ok">${stds.length} students</span>`)}
       ${this.filterBar('EduCoreStudentSuite.reloadReports()')}
       <div class="ec-card">
         <div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button class="btn btn-primary btn-sm" onclick="window.print()">Print / Save PDF</button></div>
@@ -536,6 +592,42 @@ window.EduCoreStudentSuite = {
   },
 
   // Helpers & Actions
+  openEdit(id) {
+    this.editId = id;
+    this.editPhoto = '';
+    this.removeEditPhoto = false;
+    this.profMode = 'edit';
+    window.EC.renderApp();
+  },
+  printSingleProfile(id) {
+    const s = this.data.students.find(x => x.id === id), t = this.data.tenant, { esc } = window.EC;
+    if (!s) return;
+    window.EC.S.printHtml = `<div id="printZone" class="print-sheet" style="max-width:720px;margin:auto;padding:24px">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0B1F3A;padding-bottom:10px;margin-bottom:14px">
+        <div><h2 style="margin:0">${esc(t.name)}</h2><small>EIIN: ${esc(t.eiin)} | ${esc(t.address||'')}</small></div>
+        <img src="${s.photo_url||'/logo.svg'}" style="width:76px;height:88px;object-fit:cover;border:1px solid #CBD5E1;border-radius:4px">
+      </div>
+      <h3 style="margin-bottom:10px">${esc(s.name)} ${s.name_bn ? `(${esc(s.name_bn)})` : ''}</h3>
+      <p><b>Student ID:</b> ${esc(s.student_uid)} | <b>Class:</b> ${esc(s.class_name)} (${esc(s.section)}) | <b>Roll:</b> ${s.roll} | <b>Session:</b> ${esc(s.session_year)}</p>
+      <p><b>DOB:</b> ${esc(s.dob||'-')} | <b>Gender:</b> ${esc(s.gender)} | <b>Blood:</b> ${esc(s.blood_group)} | <b>Religion:</b> ${esc(s.religion)}</p>
+      <p><b>Father:</b> ${esc(s.father_name)} ${s.father_name_bn?`(${esc(s.father_name_bn)})`:''} | <b>Mother:</b> ${esc(s.mother_name)} ${s.mother_name_bn?`(${esc(s.mother_name_bn)})`:''}</p>
+      <p><b>Guardian Mobile:</b> ${esc(s.guardian_phone)} | <b>Address:</b> ${esc(s.present_address)}</p>
+    </div>`;
+    window.EC.renderApp();
+  },
+  sendToSafeDelete(id) {
+    this.pickedIds = [id];
+    this.delTab = 'delete';
+    window.EC.S.tab = 'ss_delete';
+    window.EC.renderApp();
+  },
+  async genEditUid(ses) {
+    try {
+      const r = await window.EC.api('/api/student-suite/next-id?session=' + encodeURIComponent(ses));
+      const inp = document.getElementById('ssEditUid');
+      if (inp) inp.value = r.nextId;
+    } catch (e) { this.toast(e.message, 'err'); }
+  },
   compressPhoto(file) {
     return new Promise((resolve) => {
       const rd = new FileReader();
@@ -554,7 +646,7 @@ window.EduCoreStudentSuite = {
     });
   },
   async pickAddPhoto(e) { const f = e.target.files[0]; if (!f) return; this.addPhoto = await this.compressPhoto(f); window.EC.renderApp(); },
-  async pickEditPhoto(e) { const f = e.target.files[0]; if (!f) return; this.editPhoto = await this.compressPhoto(f); window.EC.renderApp(); },
+  async pickEditPhoto(e) { const f = e.target.files[0]; if (!f) return; this.editPhoto = await this.compressPhoto(f); this.removeEditPhoto = false; window.EC.renderApp(); },
   async uploadRowPhoto(e, id) { const f = e.target.files[0]; if (!f) return; const photoUrl = await this.compressPhoto(f); await window.EC.api('/api/student-suite/photo/' + id, { method: 'PATCH', body: JSON.stringify({ photoUrl }) }); this.toast('Photo updated!'); await this.loadList(); window.EC.renderApp(); },
   async reloadList() { await this.loadList(); window.EC.renderApp(); },
   async reloadReports() { await this.loadReports(); window.EC.renderApp(); },
@@ -615,7 +707,9 @@ window.EduCoreStudentSuite = {
     try {
       await window.EC.api('/api/student-suite/profile/' + id, { method: 'PATCH', body: JSON.stringify(body) });
       this.editPhoto = '';
-      this.toast('পূর্ণাঙ্গ প্রোফাইল আপডেট হয়েছে!');
+      this.removeEditPhoto = false;
+      this.profMode = 'list';
+      this.toast('শিক্ষার্থীর প্রোফাইল আপডেট হয়েছে!');
       await this.loadList();
       window.EC.renderApp();
     } catch (err) { this.toast(err.message, 'err'); }
