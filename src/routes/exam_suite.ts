@@ -15,13 +15,63 @@ const DEFAULT_SCALE = [
   { min: 0, max: 32, grade: 'F', gpa: 0.0 }
 ];
 
+const BD_BOARD_SUBJECTS = [
+  ['Bangla 1st Paper', '101'], ['Bangla 2nd Paper', '102'],
+  ['English 1st Paper', '107'], ['English 2nd Paper', '108'],
+  ['Mathematics', '109'], ['Higher Mathematics', '126'],
+  ['Information and Communication Technology', '275'], ['Science', '127'],
+  ['Bangladesh and Global Studies', '150'],
+  ['Islam and Moral Education', '111'], ['Hindu Religion and Moral Education', '112'],
+  ['Buddhist Religion and Moral Education', '113'], ['Christian Religion and Moral Education', '114'],
+  ['Physics', '136'], ['Chemistry', '137'], ['Biology', '138'],
+  ['Physics 1st Paper', '174'], ['Physics 2nd Paper', '175'],
+  ['Chemistry 1st Paper', '176'], ['Chemistry 2nd Paper', '177'],
+  ['Biology 1st Paper', '178'], ['Biology 2nd Paper', '179'],
+  ['Higher Math 1st Paper', '265'], ['Higher Math 2nd Paper', '266'],
+  ['Civics and Good Governance 1st Paper', '269'], ['Civics and Good Governance 2nd Paper', '270'],
+  ['Islamic History and Culture 1st Paper', '267'], ['Islamic History and Culture 2nd Paper', '268'],
+  ['Sociology 1st Paper', '117'], ['Sociology 2nd Paper', '118'],
+  ['Logic 1st Paper', '121'], ['Logic 2nd Paper', '122'],
+  ['Economics 1st Paper', '109E'], ['Economics 2nd Paper', '110E'],
+  ['Accounting 1st Paper', '253'], ['Accounting 2nd Paper', '254'],
+  ['Finance & Banking', '152'], ['Business Entrepreneurship', '143'],
+  ['Geography and Environment', '110'], ['History of Bangladesh', '153'],
+  ['Civics & Citizenship', '140'], ['Agriculture Studies', '134'],
+  ['Home Science', '151'], ['Physical Education', '147']
+];
+
 async function ensureExamSuiteTables(db: D1Database) {
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS exam_report_permissions (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, class_name TEXT NOT NULL, exam_name TEXT NOT NULL, session_year TEXT NOT NULL, is_allowed INTEGER DEFAULT 1, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`),
     db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_erp_perm ON exam_report_permissions(tenant_id, class_name, exam_name, session_year)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS grand_final_configs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, class_name TEXT NOT NULL, session_year TEXT NOT NULL, grand_name TEXT NOT NULL, exam_weights_json TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS grand_final_results (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, config_id TEXT NOT NULL, class_name TEXT NOT NULL, session_year TEXT NOT NULL, student_id TEXT NOT NULL, student_uid TEXT NOT NULL, roll INTEGER NOT NULL, student_name TEXT NOT NULL, group_name TEXT DEFAULT 'General', section TEXT DEFAULT 'A', subjects_json TEXT NOT NULL, total_marks REAL DEFAULT 0, final_gpa REAL DEFAULT 0, letter_grade TEXT DEFAULT 'F', merit_position INTEGER DEFAULT 0, status TEXT DEFAULT 'Fail', processed_at TEXT DEFAULT CURRENT_TIMESTAMP)`)
+    db.prepare(`CREATE TABLE IF NOT EXISTS grand_final_results (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, config_id TEXT NOT NULL, class_name TEXT NOT NULL, session_year TEXT NOT NULL, student_id TEXT NOT NULL, student_uid TEXT NOT NULL, roll INTEGER NOT NULL, student_name TEXT NOT NULL, group_name TEXT DEFAULT 'General', section TEXT DEFAULT 'A', subjects_json TEXT NOT NULL, total_marks REAL DEFAULT 0, final_gpa REAL DEFAULT 0, letter_grade TEXT DEFAULT 'F', merit_position INTEGER DEFAULT 0, status TEXT DEFAULT 'Fail', processed_at TEXT DEFAULT CURRENT_TIMESTAMP)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS master_subjects (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, subject_name TEXT NOT NULL, subject_code TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS exam_short_codes (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, code_key TEXT NOT NULL, code_label TEXT NOT NULL, default_full INTEGER DEFAULT 70, default_pass INTEGER DEFAULT 23, sort_order INTEGER DEFAULT 1)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS student_fourth_subjects (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, class_name TEXT NOT NULL, session_year TEXT NOT NULL, student_id TEXT NOT NULL, subject_name TEXT NOT NULL)`)
   ]);
+  await db.prepare('ALTER TABLE exam_mark_structures ADD COLUMN serial_no INTEGER DEFAULT 1').run().catch(() => {});
+  await db.prepare("ALTER TABLE exam_mark_structures ADD COLUMN merge_code TEXT DEFAULT ''").run().catch(() => {});
+}
+
+async function seedDefaultsIfNeeded(db: D1Database, tid: string) {
+  const hasSubj = await db.prepare('SELECT id FROM master_subjects WHERE tenant_id = ? LIMIT 1').bind(tid).first();
+  if (!hasSubj) {
+    const stmts = BD_BOARD_SUBJECTS.map(([name, code]) =>
+      db.prepare('INSERT INTO master_subjects (id, tenant_id, subject_name, subject_code) VALUES (?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), tid, name, code)
+    );
+    await db.batch(stmts);
+  }
+  const hasCodes = await db.prepare('SELECT id FROM exam_short_codes WHERE tenant_id = ? LIMIT 1').bind(tid).first();
+  if (!hasCodes) {
+    await db.batch([
+      db.prepare("INSERT INTO exam_short_codes (id, tenant_id, code_key, code_label, default_full, default_pass, sort_order) VALUES (?, ?, 'CQ', 'CQ (Creative)', 70, 23, 1)").bind(crypto.randomUUID(), tid),
+      db.prepare("INSERT INTO exam_short_codes (id, tenant_id, code_key, code_label, default_full, default_pass, sort_order) VALUES (?, ?, 'MCQ', 'MCQ (Objective)', 30, 10, 2)").bind(crypto.randomUUID(), tid),
+      db.prepare("INSERT INTO exam_short_codes (id, tenant_id, code_key, code_label, default_full, default_pass, sort_order) VALUES (?, ?, 'PRACTICAL', 'Practical', 25, 8, 3)").bind(crypto.randomUUID(), tid),
+      db.prepare("INSERT INTO exam_short_codes (id, tenant_id, code_key, code_label, default_full, default_pass, sort_order) VALUES (?, ?, 'CT', 'Class Test', 20, 7, 4)").bind(crypto.randomUUID(), tid)
+    ]);
+  }
 }
 
 function gradeFor(total: number, full: number, pass: number, scale = DEFAULT_SCALE) {
@@ -44,17 +94,187 @@ function gpaLetter(gpa: number) {
 examSuiteApp.get('/meta', async (c) => {
   const tid = c.get('user').tenantId!;
   await ensureExamSuiteTables(c.env.DB);
-  const [tenant, students, exams, structures, papers, components, perms, grandConfigs] = await Promise.all([
+  await seedDefaultsIfNeeded(c.env.DB, tid);
+  const safeAll = (sql: string) => c.env.DB.prepare(sql).bind(tid).all().catch(() => ({ results: [] }));
+  const [tenant, students, exams, structures, papers, components, perms, grandConfigs, masterSubjects, shortCodes, mCls, mGrp, sessions] = await Promise.all([
     c.env.DB.prepare('SELECT id, name, eiin, address, phone, sms_balance, grading_rules_json FROM tenants WHERE id = ?').bind(tid).first(),
     c.env.DB.prepare('SELECT DISTINCT class_name, group_name, section, shift, session_year FROM students WHERE tenant_id = ? AND is_deleted = 0').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM exams WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM exam_mark_structures WHERE tenant_id = ? ORDER BY class_name, subject_name').bind(tid).all(),
+    c.env.DB.prepare('SELECT * FROM exam_mark_structures WHERE tenant_id = ? ORDER BY class_name, COALESCE(serial_no, 1) ASC, subject_name ASC').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM exam_papers WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM mark_components WHERE tenant_id = ? ORDER BY sort_order ASC').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM exam_report_permissions WHERE tenant_id = ? ORDER BY updated_at DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM grand_final_configs WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all()
+    c.env.DB.prepare('SELECT * FROM grand_final_configs WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
+    safeAll('SELECT * FROM master_subjects WHERE tenant_id = ? ORDER BY subject_name ASC'),
+    safeAll('SELECT * FROM exam_short_codes WHERE tenant_id = ? ORDER BY sort_order ASC'),
+    safeAll('SELECT class_name FROM master_classes WHERE tenant_id = ? ORDER BY sort_order ASC, class_name ASC'),
+    safeAll('SELECT group_name FROM master_groups WHERE tenant_id = ?'),
+    safeAll('SELECT session_name, is_current FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, session_name DESC')
   ]);
-  return c.json({ tenant, classes: students.results, exams: exams.results, structures: structures.results, papers: papers.results, components: components.results, permissions: perms.results, grandConfigs: grandConfigs.results });
+  return c.json({
+    tenant,
+    classes: students.results,
+    exams: exams.results,
+    structures: structures.results,
+    papers: papers.results,
+    components: components.results,
+    permissions: perms.results,
+    grandConfigs: grandConfigs.results,
+    masterSubjects: masterSubjects.results,
+    shortCodes: shortCodes.results,
+    masterClasses: mCls.results.map((x: any) => x.class_name),
+    masterGroups: mGrp.results.map((x: any) => x.group_name),
+    sessions: sessions.results
+  });
+});
+
+// Master Subjects Catalog
+examSuiteApp.post('/master-subjects', async (c) => {
+  const tid = c.get('user').tenantId!, { subjectName, subjectCode } = await c.req.json();
+  if (!String(subjectName || '').trim()) return c.json({ error: 'Subject name required' }, 400);
+  await ensureExamSuiteTables(c.env.DB);
+  await c.env.DB.prepare('INSERT INTO master_subjects (id, tenant_id, subject_name, subject_code) VALUES (?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), tid, String(subjectName).trim(), String(subjectCode || '').trim()).run();
+  return c.json({ success: true });
+});
+
+examSuiteApp.delete('/master-subjects/:id', async (c) => {
+  await c.env.DB.prepare('DELETE FROM master_subjects WHERE id = ? AND tenant_id = ?')
+    .bind(c.req.param('id'), c.get('user').tenantId!).run();
+  return c.json({ success: true });
+});
+
+// Class-wise Subject Setup Save (Checkbox Picker + Serial + Merge + Type)
+examSuiteApp.post('/subject-setup/save', async (c) => {
+  const tid = c.get('user').tenantId!;
+  const { className, groupName, items } = await c.req.json();
+  if (!className) return c.json({ error: 'Class name is required' }, 400);
+  await ensureExamSuiteTables(c.env.DB);
+
+  const grp = groupName || 'All';
+  const existing = await c.env.DB.prepare(
+    'SELECT * FROM exam_mark_structures WHERE tenant_id = ? AND class_name = ? AND group_name = ?'
+  ).bind(tid, className, grp).all<any>();
+
+  const existByName = new Map<string, any>();
+  existing.results.forEach((x: any) => existByName.set(String(x.subject_name).toLowerCase(), x));
+
+  const stmts: D1PreparedStatement[] = [];
+  for (const item of items || []) {
+    const sName = String(item.subjectName || '').trim();
+    if (!sName) continue;
+    const role = item.subjectRole || 'compulsory';
+    const serial = Number(item.serialNo || 1);
+    const mergeCode = String(item.mergeCode || '').trim();
+    const sCode = String(item.subjectCode || '').trim();
+    const found = existByName.get(sName.toLowerCase());
+
+    if (found) {
+      stmts.push(
+        c.env.DB.prepare(
+          'UPDATE exam_mark_structures SET subject_role = ?, serial_no = ?, merge_code = ?, subject_code = COALESCE(NULLIF(?, \'\'), subject_code) WHERE id = ? AND tenant_id = ?'
+        ).bind(role, serial, mergeCode, sCode, found.id, tid)
+      );
+    } else {
+      const sid = crypto.randomUUID(), pid = crypto.randomUUID();
+      stmts.push(
+        c.env.DB.prepare(
+          'INSERT INTO exam_mark_structures (id, tenant_id, class_name, group_name, subject_name, subject_code, total_full_marks, total_pass_marks, subject_role, serial_no, merge_code) VALUES (?, ?, ?, ?, ?, ?, 100, 33, ?, ?, ?)'
+        ).bind(sid, tid, className, grp, sName, sCode, role, serial, mergeCode),
+        c.env.DB.prepare("INSERT INTO exam_papers (id, tenant_id, structure_id, paper_no, paper_name, full_marks, pass_marks) VALUES (?, ?, ?, 1, 'Paper 1', 100, 33)").bind(pid, tid, sid),
+        c.env.DB.prepare("INSERT INTO mark_components (id, tenant_id, structure_id, paper_id, component_key, component_label, full_marks, pass_marks, is_required, sort_order) VALUES (?, ?, ?, ?, 'CQ', 'CQ', 70, 23, 1, 1)").bind(crypto.randomUUID(), tid, sid, pid),
+        c.env.DB.prepare("INSERT INTO mark_components (id, tenant_id, structure_id, paper_id, component_key, component_label, full_marks, pass_marks, is_required, sort_order) VALUES (?, ?, ?, ?, 'MCQ', 'MCQ', 30, 10, 1, 2)").bind(crypto.randomUUID(), tid, sid, pid)
+      );
+    }
+  }
+  if (stmts.length) await c.env.DB.batch(stmts);
+  return c.json({ success: true, count: (items || []).length });
+});
+
+examSuiteApp.delete('/subject-setup/:id', async (c) => {
+  const tid = c.get('user').tenantId!, id = c.req.param('id');
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM mark_components WHERE structure_id = ? AND tenant_id = ?').bind(id, tid),
+    c.env.DB.prepare('DELETE FROM exam_papers WHERE structure_id = ? AND tenant_id = ?').bind(id, tid),
+    c.env.DB.prepare('DELETE FROM exam_mark_structures WHERE id = ? AND tenant_id = ?').bind(id, tid)
+  ]);
+  return c.json({ success: true });
+});
+
+// Short Codes Management
+examSuiteApp.post('/short-codes', async (c) => {
+  const tid = c.get('user').tenantId!, b = await c.req.json();
+  const key = String(b.codeKey || '').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
+  if (!key || !b.codeLabel) return c.json({ error: 'Code key and label required' }, 400);
+  await ensureExamSuiteTables(c.env.DB);
+  await c.env.DB.prepare('INSERT INTO exam_short_codes (id, tenant_id, code_key, code_label, default_full, default_pass, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), tid, key, String(b.codeLabel).trim(), Number(b.defaultFull || 50), Number(b.defaultPass || 17), Number(b.sortOrder || 5)).run();
+  return c.json({ success: true });
+});
+
+examSuiteApp.delete('/short-codes/:id', async (c) => {
+  await c.env.DB.prepare('DELETE FROM exam_short_codes WHERE id = ? AND tenant_id = ?')
+    .bind(c.req.param('id'), c.get('user').tenantId!).run();
+  return c.json({ success: true });
+});
+
+// Class -> Set Exam Marks (Update Subject Components & Full/Pass Marks)
+examSuiteApp.post('/marks-config/save', async (c) => {
+  const tid = c.get('user').tenantId!, { structureId, components } = await c.req.json();
+  const paper = await c.env.DB.prepare('SELECT id FROM exam_papers WHERE structure_id = ? AND tenant_id = ? ORDER BY paper_no ASC LIMIT 1')
+    .bind(structureId, tid).first<any>();
+  if (!paper) return c.json({ error: 'Subject paper not found' }, 404);
+
+  const valid = (components || []).filter((x: any) => Number(x.fullMarks) > 0);
+  if (!valid.length) return c.json({ error: 'At least one component with marks > 0 required' }, 400);
+
+  const totalFull = valid.reduce((a: number, b: any) => a + Number(b.fullMarks), 0);
+  const totalPass = valid.reduce((a: number, b: any) => a + Number(b.passMarks), 0);
+
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare('UPDATE exam_mark_structures SET total_full_marks = ?, total_pass_marks = ? WHERE id = ? AND tenant_id = ?').bind(totalFull, totalPass, structureId, tid),
+    c.env.DB.prepare('UPDATE exam_papers SET full_marks = ?, pass_marks = ? WHERE id = ? AND tenant_id = ?').bind(totalFull, totalPass, paper.id, tid),
+    c.env.DB.prepare('DELETE FROM mark_components WHERE paper_id = ? AND tenant_id = ?').bind(paper.id, tid)
+  ];
+  valid.forEach((comp: any, idx: number) => {
+    stmts.push(
+      c.env.DB.prepare('INSERT INTO mark_components (id, tenant_id, structure_id, paper_id, component_key, component_label, full_marks, pass_marks, is_required, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), tid, structureId, paper.id, String(comp.key).toUpperCase(), String(comp.label || comp.key), Number(comp.fullMarks), Number(comp.passMarks), comp.isRequired !== false ? 1 : 0, idx + 1)
+    );
+  });
+  await c.env.DB.batch(stmts);
+  return c.json({ success: true, totalFull, totalPass });
+});
+
+// Set 4th Subject per Student
+examSuiteApp.get('/fourth-subjects', async (c) => {
+  const tid = c.get('user').tenantId!, cls = c.req.query('className') || '', ses = c.req.query('session') || '2026';
+  await ensureExamSuiteTables(c.env.DB);
+  const [stdsRes, savedRes, fourthStructs] = await Promise.all([
+    c.env.DB.prepare("SELECT id, student_uid, name, roll, section, group_name FROM students WHERE tenant_id = ? AND class_name = ? AND is_deleted = 0 AND status = 'Active' ORDER BY roll ASC").bind(tid, cls).all<any>(),
+    c.env.DB.prepare('SELECT student_id, subject_name FROM student_fourth_subjects WHERE tenant_id = ? AND class_name = ? AND session_year = ?').bind(tid, cls, ses).all<any>(),
+    c.env.DB.prepare("SELECT subject_name FROM exam_mark_structures WHERE tenant_id = ? AND class_name = ? ORDER BY subject_name ASC").bind(tid, cls).all<any>()
+  ]);
+  const map: Record<string, string> = {};
+  savedRes.results.forEach((r: any) => { map[r.student_id] = r.subject_name; });
+  return c.json({ students: stdsRes.results, assignments: map, subjects: fourthStructs.results.map((s: any) => s.subject_name) });
+});
+
+examSuiteApp.post('/fourth-subjects/save', async (c) => {
+  const tid = c.get('user').tenantId!, { className, session, rows } = await c.req.json();
+  await ensureExamSuiteTables(c.env.DB);
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare('DELETE FROM student_fourth_subjects WHERE tenant_id = ? AND class_name = ? AND session_year = ?').bind(tid, className, session)
+  ];
+  for (const r of rows || []) {
+    if (!r.subjectName) continue;
+    stmts.push(
+      c.env.DB.prepare('INSERT INTO student_fourth_subjects (id, tenant_id, class_name, session_year, student_id, subject_name) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), tid, className, session, r.studentId, r.subjectName)
+    );
+  }
+  await c.env.DB.batch(stmts);
+  return c.json({ success: true });
 });
 
 examSuiteApp.post('/marks-sheet', async (c) => {
@@ -225,7 +445,7 @@ examSuiteApp.post('/report', async (c) => {
 
   const [tenant, structsRes, stdsRes, recsRes] = await Promise.all([
     c.env.DB.prepare('SELECT name, eiin, address, phone FROM tenants WHERE id = ?').bind(tid).first<any>(),
-    c.env.DB.prepare('SELECT * FROM exam_mark_structures WHERE tenant_id = ? AND class_name = ? ORDER BY subject_name').bind(tid, className).all<any>(),
+    c.env.DB.prepare('SELECT * FROM exam_mark_structures WHERE tenant_id = ? AND class_name = ? ORDER BY COALESCE(serial_no, 1) ASC, subject_name ASC').bind(tid, className).all<any>(),
     c.env.DB.prepare("SELECT * FROM students WHERE tenant_id = ? AND class_name = ? AND is_deleted = 0 AND status = 'Active' ORDER BY roll ASC").bind(tid, className).all<any>(),
     c.env.DB.prepare('SELECT * FROM subject_result_records WHERE tenant_id = ? AND exam_id = ?').bind(tid, exam.id).all<any>()
   ]);
@@ -282,7 +502,7 @@ examSuiteApp.post('/grand/process', async (c) => {
   const weights: Array<{ examId: string; examName: string; weight: number }> = JSON.parse(cfg.exam_weights_json || '[]');
   const [stdsRes, structsRes, recsRes] = await Promise.all([
     c.env.DB.prepare("SELECT * FROM students WHERE tenant_id = ? AND class_name = ? AND is_deleted = 0 AND status = 'Active' ORDER BY roll ASC").bind(tid, cfg.class_name).all<any>(),
-    c.env.DB.prepare('SELECT * FROM exam_mark_structures WHERE tenant_id = ? AND class_name = ? ORDER BY subject_name').bind(tid, cfg.class_name).all<any>(),
+    c.env.DB.prepare('SELECT * FROM exam_mark_structures WHERE tenant_id = ? AND class_name = ? ORDER BY COALESCE(serial_no, 1) ASC, subject_name ASC').bind(tid, cfg.class_name).all<any>(),
     c.env.DB.prepare('SELECT * FROM subject_result_records WHERE tenant_id = ?').bind(tid).all<any>()
   ]);
   const stmts: D1PreparedStatement[] = [c.env.DB.prepare('DELETE FROM grand_final_results WHERE tenant_id = ? AND config_id = ?').bind(tid, configId)];
