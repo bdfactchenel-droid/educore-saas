@@ -8,6 +8,7 @@ import { academicProApp } from './routes/academic_pro';
 import { examSuiteApp } from './routes/exam_suite';
 import { studentSuiteApp } from './routes/student_suite';
 import { settingsProApp } from './routes/settings_pro';
+import { brandingApp } from './routes/branding';
 
 type Bindings = { DB: D1Database; ASSETS: Fetcher; JWT_SECRET: string; AI?: any; GOOGLE_VERIFY?: string };
 type AuthUser = { userId: string; email: string; name: string; role: string; tenantId: string | null; branchId?: string };
@@ -584,7 +585,7 @@ app.patch('/api/exams/:examId/state', requireAuth, async (c) => {
 
 app.get('/api/school/dashboard', requireAuth, async (c) => {
   const tid = c.get('user').tenantId, bf = c.req.query('branch') || '', sf = c.req.query('session') || '', today = new Date().toISOString().slice(0, 10);
-  const [tenant, branches, sessions, students, apps, att, fees, ledger, exams, subjects, routines, staff, notices, diaries, tickets, users, customModules, customRecords, auditLogs] = await Promise.all([
+  const [tenant, branches, sessions, students, apps, att, fees, ledger, exams, subjects, routines, staff, notices, diaries, tickets, users, customModules, customRecords, auditLogs, brandRow, brandSigs] = await Promise.all([
     c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(tid).first<any>(),
     c.env.DB.prepare('SELECT * FROM branches WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM academic_sessions WHERE tenant_id = ?').bind(tid).all(),
@@ -603,12 +604,14 @@ app.get('/api/school/dashboard', requireAuth, async (c) => {
     c.env.DB.prepare('SELECT id, name, email, role FROM users WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM custom_modules WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM custom_records WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 150').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM audit_logs WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 20').bind(tid).all()
+    c.env.DB.prepare('SELECT * FROM audit_logs WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 20').bind(tid).all(),
+    c.env.DB.prepare('SELECT logo_data FROM tenant_branding WHERE tenant_id = ?').bind(tid).first<any>().catch(() => null),
+    c.env.DB.prepare('SELECT role_key, signer_name, sig_data FROM brand_signatures WHERE tenant_id = ?').bind(tid).all<any>().catch(() => ({ results: [] }))
   ]);
   let stds = students.results;
   if (bf && bf !== 'all') stds = stds.filter((s: any) => (s.branch_id || 'main') === bf);
   if (sf && sf !== 'all') stds = stds.filter((s: any) => (s.session_year || '2026') === sf);
-  return c.json({ tenant, features: parseJson(tenant?.features_json, DEFAULT_FEATURES), branches: branches.results, sessions: sessions.results, students: stds, admissions: apps.results, stats: { presentToday: att.results.find((a: any) => a.status === 'Present')?.cnt || 0, absentToday: att.results.find((a: any) => a.status === 'Absent')?.cnt || 0 }, fees: fees.results, ledger: ledger.results, exams: exams.results, subjects: subjects.results, routines: routines.results, staff: staff.results, notices: notices.results, diaries: diaries.results, tickets: tickets.results, users: users.results, customModules: customModules.results, customRecords: customRecords.results, auditLogs: auditLogs.results });
+  return c.json({ tenant, branding: { logoData: brandRow?.logo_data || '', signatures: brandSigs?.results || [] }, features: parseJson(tenant?.features_json, DEFAULT_FEATURES), branches: branches.results, sessions: sessions.results, students: stds, admissions: apps.results, stats: { presentToday: att.results.find((a: any) => a.status === 'Present')?.cnt || 0, absentToday: att.results.find((a: any) => a.status === 'Absent')?.cnt || 0 }, fees: fees.results, ledger: ledger.results, exams: exams.results, subjects: subjects.results, routines: routines.results, staff: staff.results, notices: notices.results, diaries: diaries.results, tickets: tickets.results, users: users.results, customModules: customModules.results, customRecords: customRecords.results, auditLogs: auditLogs.results });
 });
 
 app.post('/api/school/branches', requireAuth, async (c) => { const { name, code } = await c.req.json(); await c.env.DB.prepare('INSERT INTO branches (id, tenant_id, name, code) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), c.get('user').tenantId, name, code.toUpperCase()).run(); return c.json({ success: true }); });
@@ -695,11 +698,16 @@ app.use('/api/student-suite/*', requireAuth);
 app.route('/api/student-suite', studentSuiteApp);
 app.use('/api/settings-pro/*', requireAuth);
 app.route('/api/settings-pro', settingsProApp);
+app.use('/api/branding/all', requireAuth);
+app.use('/api/branding/logo', requireAuth);
+app.use('/api/branding/signature', requireAuth);
+app.use('/api/branding/signature/*', requireAuth);
+app.route('/api/branding', brandingApp);
 
 // ---------- PUBLIC SCHOOL API & WEBSITE ----------
 app.get('/api/public/:sub/info', async (c) => {
-  const t = await c.env.DB.prepare('SELECT id, name, subdomain, motto, eiin FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first();
-  return t ? c.json(t) : c.json({ error: 'Not found' }, 404);
+  const t = await c.env.DB.prepare('SELECT id, name, subdomain, motto, eiin FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
+  return t ? c.json({ ...t, logoUrl: '/api/branding/logo/' + t.subdomain }) : c.json({ error: 'Not found' }, 404);
 });
 app.post('/api/public/:sub/apply', async (c) => {
   const t = await c.env.DB.prepare('SELECT id FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
