@@ -630,6 +630,48 @@ app.delete('/api/school/custom-records/:id', requireAuth, async (c) => { await c
 app.post('/api/school/tickets', requireAuth, async (c) => { const u = c.get('user'), { subject, message } = await c.req.json(), t = await c.env.DB.prepare('SELECT name FROM tenants WHERE id = ?').bind(u.tenantId).first<any>(); await c.env.DB.prepare('INSERT INTO tickets (id, tenant_id, tenant_name, subject, message) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), u.tenantId, t?.name || '', subject, message).run(); return c.json({ success: true }); });
 app.get('/api/school/export-backup', requireAuth, async (c) => new Response(JSON.stringify(await buildTenantSnapshot(c.env.DB, c.get('user').tenantId!), null, 2), { headers: { 'Content-Type': 'application/json' } }));
 
+// ---------- SCHOOL WEBSITE SECTIONS & ACADEMIC SESSIONS ----------
+app.get('/api/school/web-blocks', requireAuth, async (c) => {
+  const u = c.get('user'); if (!u.tenantId) return c.json({ error: 'Forbidden' }, 403);
+  const { results } = await c.env.DB.prepare('SELECT * FROM custom_web_blocks WHERE tenant_id = ? ORDER BY rowid DESC').bind(u.tenantId).all().catch(() => ({ results: [] }));
+  return c.json({ blocks: results });
+});
+app.post('/api/school/web-blocks', requireAuth, async (c) => {
+  const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const { title, content } = await c.req.json();
+  if (!String(title || '').trim() || !String(content || '').trim()) return c.json({ error: 'Title and content required' }, 400);
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare('INSERT INTO custom_web_blocks (id, tenant_id, title, content) VALUES (?, ?, ?, ?)').bind(id, u.tenantId, String(title).trim(), String(content).trim()).run();
+  return c.json({ success: true, id });
+});
+app.delete('/api/school/web-blocks/:id', requireAuth, async (c) => {
+  const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  await c.env.DB.prepare('DELETE FROM custom_web_blocks WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId).run();
+  return c.json({ success: true });
+});
+app.get('/api/school/sessions', requireAuth, async (c) => {
+  const u = c.get('user'); if (!u.tenantId) return c.json({ error: 'Forbidden' }, 403);
+  const { results } = await c.env.DB.prepare('SELECT * FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, rowid DESC').bind(u.tenantId).all().catch(() => ({ results: [] }));
+  return c.json({ sessions: results });
+});
+app.post('/api/school/sessions', requireAuth, async (c) => {
+  const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const { sessionName, makeCurrent } = await c.req.json(), clean = String(sessionName || '').trim();
+  if (!clean) return c.json({ error: 'Session name required' }, 400);
+  if (makeCurrent) await c.env.DB.prepare('UPDATE academic_sessions SET is_current = 0 WHERE tenant_id = ?').bind(u.tenantId).run();
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, ?)').bind(id, u.tenantId, clean, makeCurrent ? 1 : 0).run();
+  return c.json({ success: true, id });
+});
+app.patch('/api/school/sessions/:id/activate', requireAuth, async (c) => {
+  const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE academic_sessions SET is_current = 0 WHERE tenant_id = ?').bind(u.tenantId),
+    c.env.DB.prepare('UPDATE academic_sessions SET is_current = 1 WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId)
+  ]);
+  return c.json({ success: true });
+});
+
 // ---------- MODULAR API ROUTES ----------
 app.use('/api/campus/*', requireAuth);
 app.route('/api/campus', campusApp);
@@ -643,14 +685,50 @@ app.use('/api/exam-suite/*', requireAuth);
 app.route('/api/exam-suite', examSuiteApp);
 app.use('/api/student-suite/*', requireAuth);
 app.route('/api/student-suite', studentSuiteApp);
-app.all('/api/*', (c) => c.json({ error: 'Route not found: ' + c.req.path }, 404));
 
 // ---------- PUBLIC SCHOOL API & WEBSITE ----------
-app.get('/api/public/:sub/info', async (c) => { const t = await c.env.DB.prepare('SELECT id, name, subdomain FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first(); return t ? c.json(t) : c.json({ error: 'Not found' }, 404); });
-app.post('/api/public/:sub/apply', async (c) => { const t = await c.env.DB.prepare('SELECT id FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>(); if (!t) return c.json({ error: 'Not found' }, 404); const { applicantName, targetClass, guardianPhone, previousSchool } = await c.req.json(); await c.env.DB.prepare('INSERT INTO admissions (id, tenant_id, applicant_name, target_class, guardian_phone, previous_school) VALUES (?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), t.id, applicantName, targetClass, guardianPhone, previousSchool || '').run(); return c.json({ success: true }); });
-app.get('/api/public/:sub/result', async (c) => { const t = await c.env.DB.prepare('SELECT id, name, result_published FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>(); if (!t) return c.json({ error: 'Not found' }, 404); if (!t.result_published) return c.json({ error: 'Results locked.' }, 403); const { results } = await c.env.DB.prepare('SELECT s.roll, s.name as student_name, st.subject_name as subject, c.total_obtained as obtained_marks, c.grade, c.gpa FROM combined_subject_results c JOIN students s ON c.student_id = s.id JOIN exam_mark_structures st ON c.structure_id = st.id WHERE c.tenant_id = ? AND s.roll = ? AND s.class_name = ?').bind(t.id, Number(c.req.query('roll')), c.req.query('class')).all(); return c.json({ school: t.name, results }); });
+app.get('/api/public/:sub/info', async (c) => {
+  const t = await c.env.DB.prepare('SELECT id, name, subdomain, motto, eiin FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first();
+  return t ? c.json(t) : c.json({ error: 'Not found' }, 404);
+});
+app.post('/api/public/:sub/apply', async (c) => {
+  const t = await c.env.DB.prepare('SELECT id FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
+  if (!t) return c.json({ error: 'Not found' }, 404);
+  const { applicantName, targetClass, guardianPhone, previousSchool } = await c.req.json();
+  if (!String(applicantName || '').trim() || !String(targetClass || '').trim() || !String(guardianPhone || '').trim()) {
+    return c.json({ error: 'প্রয়োজনীয় তথ্য পূরণ করুন।' }, 400);
+  }
+  await c.env.DB.prepare('INSERT INTO admissions (id, tenant_id, applicant_name, target_class, guardian_phone, previous_school) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), t.id, String(applicantName).trim(), String(targetClass).trim(), String(guardianPhone).trim(), String(previousSchool || '').trim()).run();
+  return c.json({ success: true });
+});
+app.get('/api/public/:sub/result', async (c) => {
+  const t = await c.env.DB.prepare('SELECT id, name, result_published FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
+  if (!t) return c.json({ error: 'Not found' }, 404);
+  if (!t.result_published) return c.json({ error: 'Results locked.' }, 403);
+  const roll = Number(c.req.query('roll')), cls = String(c.req.query('class') || '').trim();
+  let { results } = await c.env.DB.prepare(
+    'SELECT s.roll, s.name as student_name, st.subject_name as subject, c.total_obtained as obtained_marks, c.grade, c.gpa FROM combined_subject_results c JOIN students s ON c.student_id = s.id JOIN exam_mark_structures st ON c.structure_id = st.id WHERE c.tenant_id = ? AND s.roll = ? AND s.class_name = ?'
+  ).bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
+  if (!results.length) {
+    const single = await c.env.DB.prepare(
+      'SELECT s.roll, s.name as student_name, st.subject_name as subject, r.total_obtained as obtained_marks, r.grade, r.gpa FROM subject_result_records r JOIN students s ON r.student_id = s.id JOIN exam_mark_structures st ON r.structure_id = st.id WHERE r.tenant_id = ? AND s.roll = ? AND s.class_name = ?'
+    ).bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
+    results = single.results;
+  }
+  if (!results.length) {
+    const legacy = await c.env.DB.prepare(
+      'SELECT roll, student_name, subject, obtained_marks, grade, gpa FROM exam_marks WHERE tenant_id = ? AND roll = ? AND class_name = ?'
+    ).bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
+    results = legacy.results;
+  }
+  return c.json({ school: t.name, results });
+});
 
 app.route('/', publicSiteApp);
+
+// Catch-all 404 MUST remain after all /api/* and publicSiteApp routes
+app.all('/api/*', (c) => c.json({ error: 'Route not found: ' + c.req.path }, 404));
 
 async function buildTenantSnapshot(db: D1Database, tid: string) {
   const [students, fees, ledger, marks, staff, routines, notices, exams, structures, certificates] = await Promise.all([
