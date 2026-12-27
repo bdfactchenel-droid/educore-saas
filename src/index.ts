@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { campusApp } from './routes/campus';
 
 type Bindings = { DB: D1Database; ASSETS: Fetcher; JWT_SECRET: string };
 type AuthUser = { userId: string; email: string; name: string; role: string; tenantId: string | null; branchId?: string };
