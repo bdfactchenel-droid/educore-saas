@@ -1,5 +1,28 @@
 # EduCore SaaS — Project Context & AI Handoff Guide
 
+## 1. Tech Stack & File Map
+- **Repo:** `github.com/bdfactchenel-droid/educore-saas`
+- **Live URL:** `https://educore-saas.bdfactchenel.workers.dev/app.html`
+- **Config:** `wrangler.toml` (`[assets] directory = "./public/public"`, `DB` = D1 database, `AI` = Workers AI binding, `JWT_SECRET` var)
+- **Backend Entry:** `src/index.ts` (Hono app; mounts modular routes before `app.all('/api/*')`)
+  - `src/routes/campus.ts` -> `/api/campus/*` (Library, Transport, Hostel)
+  - `src/routes/portals.ts` -> `/api/portals/*` (Student, Parent, Teacher Portals + Login linking)
+  - `src/routes/ai.ts` -> `/api/ai/*` (Hybrid Workers AI + Gemini/Groq/OpenRouter + Live D1 RAG + Direct Question Bank/Notice/Diary save)
+- **Frontend Root (`public/public/`):**
+  - `public/public/app.html` (Core shell, role-based navigation, exposes `window.EC = { S, api, esc, refreshData, renderApp }`)
+  - `public/public/mod_academics.js` -> `window.EduCoreAcademics`
+  - `public/public/mod_campus.js` -> `window.EduCoreCampus`
+  - `public/public/mod_portals.js` -> `window.EduCorePortals`
+  - `public/public/mod_ai.js` -> `window.EduCoreAI`
+
+## 2. Database & Architecture Rules (Important!)
+- Always use `ORDER BY rowid DESC` instead of `ORDER BY created_at DESC` on D1 tables to prevent schema mismatch errors.
+- New modules must auto-create their tables via `CREATE TABLE IF NOT EXISTS ...` (`ensure*Tables`) on first request.
+- Keep new features modular (separate `src/routes/*.ts` + `public/public/mod_*.js`) instead of bloating `src/index.ts` or `app.html`.
+
+## 3. Prompt to Continue in ANY AI
+> "I am updating EduCore SaaS (Cloudflare Workers + Hono + D1 + Workers AI + Vanilla HTML/JS). Read the project architecture above. I want to add/improve [DESCRIBE FEATURE]. Do not rewrite unrelated files; build a modular route/script or give minimal edits compatible with `window.EC`."# EduCore SaaS — Project Context & AI Handoff Guide
+
 ## 1. Tech Stack & Deployment
 - **Repo:** `github.com/bdfactchenel-droid/educore-saas`
 - **Live URL:** `https://educore-saas.bdfactchenel.workers.dev/app.html`
