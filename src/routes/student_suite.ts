@@ -7,14 +7,14 @@ export const studentSuiteApp = new Hono<{ Bindings: Bindings; Variables: { user:
 
 async function ensureStudentSchema(db: D1Database) {
   await db.prepare(
-    `CREATE TABLE IF NOT EXISTS certificates (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, cert_code TEXT UNIQUE NOT NULL, cert_type TEXT NOT NULL, student_id TEXT NOT NULL, student_uid TEXT NOT NULL, student_name TEXT NOT NULL, class_name TEXT NOT NULL, roll INTEGER DEFAULT 0, issue_date TEXT NOT NULL, extra_json TEXT DEFAULT '{}', issued_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`
+    `CREATE TABLE IF NOT EXISTS certificates (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, serial_no TEXT DEFAULT '', cert_code TEXT UNIQUE NOT NULL, cert_type TEXT NOT NULL, student_id TEXT NOT NULL, student_uid TEXT NOT NULL, student_name TEXT NOT NULL, class_name TEXT NOT NULL, roll INTEGER DEFAULT 0, issue_date TEXT NOT NULL, extra_json TEXT DEFAULT '{}', issued_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`
   ).run();
   await db.prepare(
     `CREATE TABLE IF NOT EXISTS student_auto_backups (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, backup_date TEXT NOT NULL, trigger_type TEXT NOT NULL, student_count INTEGER DEFAULT 0, snapshot_json TEXT NOT NULL, created_by TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP)`
   ).run();
 
   const certCols = [
-    "cert_code TEXT DEFAULT ''", "cert_type TEXT DEFAULT ''", "student_id TEXT DEFAULT ''",
+    "serial_no TEXT DEFAULT ''", "cert_code TEXT DEFAULT ''", "cert_type TEXT DEFAULT ''", "student_id TEXT DEFAULT ''",
     "student_uid TEXT DEFAULT ''", "student_name TEXT DEFAULT ''", "class_name TEXT DEFAULT ''",
     "roll INTEGER DEFAULT 0", "issue_date TEXT DEFAULT ''", "extra_json TEXT DEFAULT '{}'", "issued_by TEXT DEFAULT ''"
   ];
@@ -300,7 +300,6 @@ studentSuiteApp.post('/migrate', async (c) => {
   return c.json({ success: true, migrated: studentIds.length });
 });
 
-// Protected Safe Delete (Requires Reason + Confirmation Text + Auto-Backup)
 studentSuiteApp.post('/delete-bulk', async (c) => {
   const u = c.get('user'), tid = u.tenantId!, { studentIds, reason, confirmText } = await c.req.json();
   if (!Array.isArray(studentIds) || !studentIds.length) return c.json({ error: 'কমপক্ষে একজন শিক্ষার্থী নির্বাচন করুন।' }, 400);
@@ -323,7 +322,6 @@ studentSuiteApp.post('/delete-bulk', async (c) => {
   return c.json({ success: true, deleted: studentIds.length });
 });
 
-// School-Level Restore from Trash
 studentSuiteApp.post('/restore', async (c) => {
   const u = c.get('user'), tid = u.tenantId!, { studentIds } = await c.req.json();
   if (!Array.isArray(studentIds) || !studentIds.length) return c.json({ error: 'Select students to restore' }, 400);
@@ -362,16 +360,61 @@ studentSuiteApp.post('/issue-doc', async (c) => {
   if (!st) return c.json({ error: 'Student not found' }, 404);
 
   const code = 'CERT-' + new Date().getFullYear() + '-' + Math.floor(100000 + Math.random() * 900000);
+  const issueDate = new Date().toISOString().slice(0, 10);
   const extra = {
     reason: b.reason || '', boardRoll: b.boardRoll || '', boardReg: b.boardReg || '',
     gpa: b.gpa || '', examName: b.examName || 'SSC Examination', passingYear: b.passingYear || '2026',
     boardName: b.boardName || 'Dhaka', conduct: b.conduct || 'Good', duesCleared: b.duesCleared || 'Yes',
-    leavingDate: b.leavingDate || new Date().toISOString().slice(0, 10), lang: b.lang || 'bn',
+    leavingDate: b.leavingDate || issueDate, lang: b.lang || 'bn',
     fatherName: st.father_name, motherName: st.mother_name, nameBn: st.name_bn
   };
 
-  await c.env.DB.prepare('INSERT INTO certificates (id, tenant_id, cert_code, cert_type, student_id, student_uid, student_name, class_name, roll, issue_date, extra_json, issued_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(crypto.randomUUID(), tid, code, b.docType, st.id, st.student_uid, st.name, st.class_name, Number(st.roll), new Date().toISOString().slice(0, 10), JSON.stringify(extra), u.email).run();
+  const baseData: Record<string, any> = {
+    id: crypto.randomUUID(),
+    tenant_id: tid,
+    serial_no: code,
+    verification_code: code,
+    cert_code: code,
+    cert_type: b.docType,
+    doc_type: b.docType,
+    title: b.docType,
+    student_id: st.id,
+    student_uid: st.student_uid,
+    student_name: st.name,
+    class_name: st.class_name,
+    roll: Number(st.roll || 0),
+    issue_date: issueDate,
+    issued_at: issueDate,
+    extra_json: JSON.stringify(extra),
+    details_json: JSON.stringify(extra),
+    issued_by: u.email,
+    status: 'Issued'
+  };
+
+  const { results: tblCols } = await c.env.DB.prepare("SELECT name, \"notnull\", dflt_value, type FROM pragma_table_info('certificates')")
+    .all<any>()
+    .catch(() => ({ results: [] }));
+
+  if (tblCols.length) {
+    const cols: string[] = [];
+    const vals: any[] = [];
+    for (const col of tblCols) {
+      if (col.name in baseData) {
+        cols.push(col.name);
+        vals.push(baseData[col.name]);
+      } else if (Number(col.notnull) === 1 && col.dflt_value === null) {
+        cols.push(col.name);
+        const tp = String(col.type || '').toUpperCase();
+        vals.push(tp.includes('INT') || tp.includes('REAL') || tp.includes('NUM') ? 0 : '');
+      }
+    }
+    await c.env.DB.prepare(`INSERT INTO certificates (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
+      .bind(...vals)
+      .run();
+  } else {
+    await c.env.DB.prepare('INSERT INTO certificates (id, tenant_id, serial_no, cert_code, cert_type, student_id, student_uid, student_name, class_name, roll, issue_date, extra_json, issued_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(baseData.id, tid, code, code, b.docType, st.id, st.student_uid, st.name, st.class_name, Number(st.roll || 0), issueDate, baseData.extra_json, u.email).run();
+  }
 
   if (b.docType === 'Transfer Certificate') {
     await c.env.DB.prepare("UPDATE students SET status = 'Transferred' WHERE id = ? AND tenant_id = ?").bind(st.id, tid).run();
