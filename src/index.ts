@@ -629,6 +629,8 @@ app.use('/api/campus/*', requireAuth);
 app.route('/api/campus', campusApp);
 app.use('/api/portals/*', requireAuth);
 app.route('/api/portals', portalsApp);
+app.use('/api/ai/*', requireAuth);
+app.route('/api/ai', aiApp);
 app.all('/api/*', (c) => c.json({ error: 'Route not found: ' + c.req.path }, 404));
 
 // ---------- PUBLIC SCHOOL WEBSITE ----------
