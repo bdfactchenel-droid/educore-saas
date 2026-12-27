@@ -39,10 +39,10 @@ export async function renderSchoolWebsite(c: any, sub: string) {
   const brand = esc(t.brand_color || '#0B1F3A');
   const origin = new URL(c.req.url).origin;
   const pageUrl = `${origin}/s/${esc(sub)}`;
-  const logoSrc = `/api/branding/logo/${esc(sub)}`;
-  const desc = `${t.name} — EIIN: ${t.eiin || 'N/A'}. ${t.motto || 'অফিশিয়াল শিক্ষা পোর্টাল, নোটিশ বোর্ড, অনলাইন ভর্তি ও ফলাফল।'}`;
+  const desc = `${t.name} — EIIN: ${t.eiin || 'N/A'}. ${t.motto || 'অফিশিয়াল শিক্ষা পোর্টাল, নোটিশ বোর্ড, অনলাইন ভর্তি ও ফলাফল।'} `;
   const gVerify = c.env.GOOGLE_VERIFY ? `<meta name="google-site-verification" content="${esc(c.env.GOOGLE_VERIFY)}">` : '';
   const latestNotice = notices.results[0]?.title || `${t.name}-এর অফিশিয়াল ওয়েব পোর্টালে স্বাগতম।`;
+  const logoSrc = `/api/branding/logo/${esc(sub)}`;
 
   return c.html(`<!DOCTYPE html>
 <html lang="bn">
@@ -56,7 +56,7 @@ export async function renderSchoolWebsite(c: any, sub: string) {
   <meta property="og:url" content="${pageUrl}">
   <link rel="canonical" href="${pageUrl}">
   ${gVerify}
-  <link rel="icon" href="${logoSrc}">
+  <link rel="icon" href="${logoSrc}" type="image/svg+xml">
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     *{box-sizing:border-box;margin:0;padding:0}
@@ -67,7 +67,7 @@ export async function renderSchoolWebsite(c: any, sub: string) {
     .inst-header{background:${brand};color:#FFFFFF;padding:24px 16px;border-bottom:4px solid #C89B3C}
     .inst-inner{max-width:1140px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
     .inst-brand{display:flex;align-items:center;gap:14px}
-    .inst-logo{width:62px;height:62px;object-fit:contain;background:#FFF;padding:5px;border-radius:4px;border:2px solid #C89B3C;flex-shrink:0}
+    .inst-logo{width:64px;height:64px;object-fit:contain;background:#FFF;padding:5px;border-radius:6px;border:2px solid #C89B3C;flex-shrink:0}
     .inst-title{font-size:24px;font-weight:700;line-height:1.25}
     .inst-meta{font-size:13px;color:#E2E8F0;margin-top:3px}
     .navbar{background:#FFFFFF;border-bottom:1px solid #CBD5E1;position:sticky;top:0;z-index:30}
@@ -113,7 +113,7 @@ export async function renderSchoolWebsite(c: any, sub: string) {
   <header class="inst-header">
     <div class="inst-inner">
       <div class="inst-brand">
-        <img src="${logoSrc}" alt="${esc(t.name)}" class="inst-logo">
+        <img src="${logoSrc}" onerror="this.src='/logo.svg'" alt="${esc(t.name)}" class="inst-logo">
         <div>
           <h1 class="inst-title">${esc(t.name)}</h1>
           <div class="inst-meta">${esc(t.motto || 'জ্ঞানই শক্তি — আদর্শ শিক্ষার অঙ্গীকার')}</div>
@@ -164,8 +164,8 @@ export async function renderSchoolWebsite(c: any, sub: string) {
         <div class="panel-head">অনলাইন ফলাফল অনুসন্ধান</div>
         <div class="panel-body">
           <form onsubmit="checkRes(event)" style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end">
-            <div><label style="font-size:12px;font-weight:600">শ্রেণি</label><select id="rcls" style="margin:0"><option>SIX</option><option>SEVEN</option><option>EIGHT</option><option>NINE</option><option>TEN</option><option>INTER 1ST YEAR</option><option>INTER 2ND YEAR</option><option>Class 6</option><option>Class 7</option><option>Class 8</option><option>Class 9</option><option>Class 10</option></select></div>
-            <div><label style="font-size:12px;font-weight:600">রোল নম্বর</label><input id="rroll" type="number" placeholder="যেমন: ১০১" required style="margin:0"></div>
+            <div><label style="font-size:12px;font-weight:600">শ্রেণি</label><select id="rcls" style="margin:0"><option>SIX</option><option>SEVEN</option><option>EIGHT</option><option>NINE</option><option>TEN</option><option>Class 6</option><option>Class 7</option><option>Class 8</option><option>Class 9</option><option>Class 10</option></select></div>
+            <div><label style="font-size:12px;font-weight:600">রোল নম্বর</label><input id="rroll" type="number" placeholder="যেমন: ১" required style="margin:0"></div>
             <button style="margin:0;width:auto;padding:10px 18px">ফলাফল দেখুন</button>
           </form>
           <div id="rbox" style="margin-top:12px"></div>
@@ -202,7 +202,7 @@ export async function renderSchoolWebsite(c: any, sub: string) {
             <label style="font-size:12px;font-weight:600">শিক্ষার্থীর পূর্ণ নাম</label>
             <input id="aname" placeholder="শিক্ষার্থীর নাম লিখুন" required>
             <label style="font-size:12px;font-weight:600">আবেদনকৃত শ্রেণি</label>
-            <select id="acls"><option>SIX</option><option>SEVEN</option><option>EIGHT</option><option>NINE</option><option>INTER 1ST YEAR</option><option>Class 6</option><option>Class 9</option></select>
+            <select id="acls"><option>SIX</option><option>SEVEN</option><option>EIGHT</option><option>NINE</option><option>Class 6</option><option>Class 9</option></select>
             <label style="font-size:12px;font-weight:600">অভিভাবকের মোবাইল নম্বর</label>
             <input id="aphone" placeholder="017..." required>
             <label style="font-size:12px;font-weight:600">পূর্ববর্তী প্রতিষ্ঠানের নাম</label>
