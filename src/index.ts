@@ -154,11 +154,18 @@ app.post('/api/auth/setup', async (c) => {
 });
 app.post('/api/auth/login', async (c) => {
   const { email, password } = await c.req.json();
-  const user = await c.env.DB.prepare('SELECT id, tenant_id, name, email, role, branch_id FROM users WHERE email = ? AND password_hash = ? AND is_active = 1').bind(String(email || '').trim().toLowerCase(), await hashPassword(password, c.env.JWT_SECRET)).first<any>();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const newHash = await hashPassword(password, c.env.JWT_SECRET);
+  let user = await c.env.DB.prepare('SELECT id, tenant_id, name, email, role, branch_id FROM users WHERE email = ? AND password_hash = ? AND is_active = 1').bind(cleanEmail, newHash).first<any>();
+  if (!user) {
+    const legacyHash = await hashPassword(password, 'change-this-');
+    user = await c.env.DB.prepare('SELECT id, tenant_id, name, email, role, branch_id FROM users WHERE email = ? AND password_hash = ? AND is_active = 1').bind(cleanEmail, legacyHash).first<any>();
+    if (user) await c.env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(newHash, user.id).run();
   if (!user) return c.json({ error: 'Invalid email or password' }, 401);
   await c.env.DB.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(new Date().toISOString(), user.id).run();
   const tenant = user.tenant_id ? await c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(user.tenant_id).first() : null;
   return c.json({ token: await signJWT({ userId: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenant_id, branchId: user.branch_id }, c.env.JWT_SECRET), user, tenant });
+});token: await signJWT({ userId: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenant_id, branchId: user.branch_id }, c.env.JWT_SECRET), user, tenant });
 });
 
 // ---------- SUPER ADMIN ----------
