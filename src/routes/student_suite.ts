@@ -4,11 +4,18 @@ type Bindings = { DB: D1Database; JWT_SECRET: string };
 type AuthUser = { userId: string; email: string; name: string; role: string; tenantId: string | null };
 
 export const studentSuiteApp = new Hono<{ Bindings: Bindings; Variables: { user: AuthUser } }>();
-
 async function ensureCertTable(db: D1Database) {
   await db.prepare(
     `CREATE TABLE IF NOT EXISTS certificates (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, cert_code TEXT UNIQUE NOT NULL, cert_type TEXT NOT NULL, student_id TEXT NOT NULL, student_uid TEXT NOT NULL, student_name TEXT NOT NULL, class_name TEXT NOT NULL, roll INTEGER DEFAULT 0, issue_date TEXT NOT NULL, extra_json TEXT DEFAULT '{}', issued_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`
   ).run();
+  const cols = [
+    "cert_code TEXT DEFAULT ''", "cert_type TEXT DEFAULT ''", "student_id TEXT DEFAULT ''",
+    "student_uid TEXT DEFAULT ''", "student_name TEXT DEFAULT ''", "class_name TEXT DEFAULT ''",
+    "roll INTEGER DEFAULT 0", "issue_date TEXT DEFAULT ''", "extra_json TEXT DEFAULT '{}'", "issued_by TEXT DEFAULT ''"
+  ];
+  for (const col of cols) {
+    await db.prepare(`ALTER TABLE certificates ADD COLUMN ${col}`).run().catch(() => {});
+  }
 }
 
 function calcAge(dob: string) {
