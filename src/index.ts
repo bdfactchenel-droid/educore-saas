@@ -7,6 +7,7 @@ import { publicSiteApp } from './routes/public_site';
 import { academicProApp } from './routes/academic_pro';
 import { examSuiteApp } from './routes/exam_suite';
 import { studentSuiteApp } from './routes/student_suite';
+import { settingsProApp } from './routes/settings_pro';
 
 type Bindings = { DB: D1Database; ASSETS: Fetcher; JWT_SECRET: string; AI?: any; GOOGLE_VERIFY?: string };
 type AuthUser = { userId: string; email: string; name: string; role: string; tenantId: string | null; branchId?: string };
@@ -685,6 +686,8 @@ app.use('/api/exam-suite/*', requireAuth);
 app.route('/api/exam-suite', examSuiteApp);
 app.use('/api/student-suite/*', requireAuth);
 app.route('/api/student-suite', studentSuiteApp);
+app.use('/api/settings-pro/*', requireAuth);
+app.route('/api/settings-pro', settingsProApp);
 
 // ---------- PUBLIC SCHOOL API & WEBSITE ----------
 app.get('/api/public/:sub/info', async (c) => {
@@ -726,8 +729,6 @@ app.get('/api/public/:sub/result', async (c) => {
 });
 
 app.route('/', publicSiteApp);
-
-// Catch-all 404 MUST remain after all /api/* and publicSiteApp routes
 app.all('/api/*', (c) => c.json({ error: 'Route not found: ' + c.req.path }, 404));
 
 async function buildTenantSnapshot(db: D1Database, tid: string) {
