@@ -15,7 +15,6 @@ database_id = "75838dc9-164a-4690-ab43-e7011e93391c"
 crons = ["0 20 * * *"]
 
 [vars]
-JWT_SECRET = "change-this-secret-in-cloudflare-dashboard-2026"
 GOOGLE_VERIFY = "Rij3jpx5CwmT4O7ry3FpC8mIASJY7HWYxP9SwuQlVK4"
 
 [ai]
