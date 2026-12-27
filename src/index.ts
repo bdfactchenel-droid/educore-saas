@@ -626,6 +626,8 @@ app.post('/api/school/tickets', requireAuth, async (c) => { const u = c.get('use
 app.get('/api/school/export-backup', requireAuth, async (c) => new Response(JSON.stringify(await buildTenantSnapshot(c.env.DB, c.get('user').tenantId!), null, 2), { headers: { 'Content-Type': 'application/json' } }));
 app.use('/api/campus/*', requireAuth);
 app.route('/api/campus', campusApp);
+app.use('/api/portals/*', requireAuth);
+app.route('/api/portals', portalsApp);
 app.all('/api/*', (c) => c.json({ error: 'Route not found: ' + c.req.path }, 404));
 
 // ---------- PUBLIC SCHOOL WEBSITE ----------
