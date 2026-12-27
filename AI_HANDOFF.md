@@ -1,48 +1,84 @@
-# EduCore SaaS — Project Context & AI Handoff Guide
+# EduCore SaaS — Project Context for AI Handoff
 
-## 1. Tech Stack & File Map
-- **Repo:** `github.com/bdfactchenel-droid/educore-saas`
-- **Live URL:** `https://educore-saas.bdfactchenel.workers.dev/app.html`
-- **Config:** `wrangler.toml` (`[assets] directory = "./public/public"`, `DB` = D1 database, `AI` = Workers AI binding, `JWT_SECRET` var)
-- **Backend Entry:** `src/index.ts` (Hono app; mounts modular routes before `app.all('/api/*')`)
-  - `src/routes/campus.ts` -> `/api/campus/*` (Library, Transport, Hostel)
-  - `src/routes/portals.ts` -> `/api/portals/*` (Student, Parent, Teacher Portals + Login linking)
-  - `src/routes/ai.ts` -> `/api/ai/*` (Hybrid Workers AI + Gemini/Groq/OpenRouter + Live D1 RAG + Direct Question Bank/Notice/Diary save)
-- **Frontend Root (`public/public/`):**
-  - `public/public/app.html` (Core shell, role-based navigation, exposes `window.EC = { S, api, esc, refreshData, renderApp }`)
-  - `public/public/mod_academics.js` -> `window.EduCoreAcademics`
-  - `public/public/mod_campus.js` -> `window.EduCoreCampus`
-  - `public/public/mod_portals.js` -> `window.EduCorePortals`
-  - `public/public/mod_ai.js` -> `window.EduCoreAI`
+Use this file as a snapshot of the repository, not as proof that every feature has been tested or is live. Re-check the relevant code and current Git state before making changes or describing progress.
 
-## 2. Database & Architecture Rules (Important!)
-- Always use `ORDER BY rowid DESC` instead of `ORDER BY created_at DESC` on D1 tables to prevent schema mismatch errors.
-- New modules must auto-create their tables via `CREATE TABLE IF NOT EXISTS ...` (`ensure*Tables`) on first request.
-- Keep new features modular (separate `src/routes/*.ts` + `public/public/mod_*.js`) instead of bloating `src/index.ts` or `app.html`.
+## Project snapshot
 
-## 3. Prompt to Continue in ANY AI
-> "I am updating EduCore SaaS (Cloudflare Workers + Hono + D1 + Workers AI + Vanilla HTML/JS). Read the project architecture above. I want to add/improve [DESCRIBE FEATURE]. Do not rewrite unrelated files; build a modular route/script or give minimal edits compatible with `window.EC`."# EduCore SaaS — Project Context & AI Handoff Guide
+- **Repository:** `bdfactchenel-droid/educore-saas`
+- **Default branch:** `main`
+- **Reviewed source snapshot:** commit `cd2a380` (2026-12-27)
+- **Purpose:** Multi-tenant school and college management SaaS.
+- **Configured deployment:** Cloudflare Worker `educore-saas`; public URL is configured as `https://educore-saas.bdfactchenel.workers.dev/app.html`.
+- **Current evidence:** Features listed below have corresponding source/UI code in the repository. Runtime deployment and end-to-end behavior were not verified during this review.
 
-## 1. Tech Stack & Deployment
-- **Repo:** `github.com/bdfactchenel-droid/educore-saas`
-- **Live URL:** `https://educore-saas.bdfactchenel.workers.dev/app.html`
-- **Backend:** Cloudflare Workers + Hono (`src/index.ts`)
-- **Database:** Cloudflare D1 (`DB` binding)
-- **Frontend:** Static HTML/JS via `ASSETS` (`public/app.html`)
-- **Auth:** Custom HS256 JWT (`JWT_SECRET`) + SHA-256 password hashing
+## Technology and services
 
-## 2. Completed Modules (Verified Working)
-1. **Multi-tenant SaaS & Super Admin:** Tenants, impersonation, feature flags, custom modules/web blocks, master backups, deleted student vault, tickets.
-2. **School Core:** Branches, Academic Sessions, Students, Admissions, Attendance, Diaries, Fee Invoices, Ledger, Routines, Staff, Notices, Audit Logs.
-3. **BD Board Examination & Result Engine:** Rule profiles, Grade profiles, Mark structures (1-paper & 2-paper combined), Component pass rules (CQ/MCQ/Practical), Mark entry & audit history, Tabulation & Merit generation, Automated engine tests (`/api/bd-exam/run-tests`).
-4. **Academic Hub:** Question Bank, Question Paper Generator, Online Exams & Auto-grading, LMS (Courses, Materials, Assignments, Submissions), Certificates & Public Verification (`/verify/:code`).
-   - *Note on D1 compatibility:* Tables use `ORDER BY rowid DESC` instead of `created_at` to avoid schema mismatch errors on older tables, with `ensureAcademicTables()` auto-fallback.
+- **Backend/runtime:** TypeScript on Cloudflare Workers.
+- **HTTP framework:** Hono (`hono` dependency).
+- **Database:** Cloudflare D1, exposed to the Worker as `DB`; base schema is in `schema.sql`, and several modules create their own tables on first request.
+- **AI:** Cloudflare Workers AI binding `AI`; AI route code also supports external provider configuration. Keep provider credentials in secrets/settings, never in this file.
+- **Static frontend:** HTML, CSS and plain JavaScript served through the Cloudflare `ASSETS` binding from `public/public`.
+- **Authentication:** Custom HS256 JWT and password hashing implemented with Web Crypto; uses the `JWT_SECRET` Worker binding.
+- **Deployment/configuration:** Wrangler (`wrangler` dev dependency), configured in `wrangler.toml`. A daily cron is configured for 20:00 UTC.
+- **Package scripts:** `npm run deploy` only. No automated test, lint, or build script is defined in `package.json`.
 
-## 3. Pending Roadmap (Next Steps)
-- [ ] **Step A: Modular Refactor Prep** (Mount new routes via `app.route()` without bloating `src/index.ts`)
-- [ ] **Step B: Campus Operations** (`Library`, `Transport`, `Hostel` — DB auto-init + API + UI)
-- [ ] **Step C: Role-Based Portals** (`Student Portal`, `Parent Portal`, `Teacher Portal` — restricted views & dedicated actions)
-- [ ] **Step D: Built-in AI Assistant** (Exam/Lesson/Notice/Result helper using Workers AI or external API key + offline rule-based fallback)
+## Source map
 
-## 4. Prompt to Continue in ANY Other AI (If Rate Limit Occurs)
-> "I am building EduCore SaaS (Hono + Cloudflare Workers + D1 + Vanilla HTML/JS). Read the project context above. Right now I am working on [WRITE CURRENT STEP]. Attached is ONLY the specific route/UI file I want to update. Do not rewrite unrelated code; give me only the clean updated file or minimal diff."
+### Backend
+
+- `src/index.ts` — Hono app, authentication, super-admin and core school APIs, Bangladesh board exam APIs, academic hub APIs, and route mounting.
+- `src/routes/public_site.ts` — public landing/school sites and public-facing pages.
+- `src/routes/campus.ts` — library, transport, and hostel APIs; mounted at `/api/campus`.
+- `src/routes/portals.ts` — student, parent, and teacher portal APIs; mounted at `/api/portals`.
+- `src/routes/ai.ts` — AI assistant APIs; mounted at `/api/ai`.
+- `src/routes/academic_pro.ts` — academic/student operations APIs; mounted at `/api/academic-pro`.
+- `src/routes/exam_suite.ts` — exam reporting and grand-final APIs; mounted at `/api/exam-suite`.
+- `src/routes/student_suite.ts` — student-suite and certificate APIs; mounted at `/api/student-suite`.
+
+### Frontend
+
+- `public/public/app.html` — main application shell, navigation, API helper, authentication UI, and integration point for feature modules. It exposes shared application state/helpers through the `EC`/`window.EC` interface.
+- `public/public/mod_academics.js` — question bank, online exams, LMS, certificates.
+- `public/public/mod_campus.js` — library, transport, hostel.
+- `public/public/mod_portals.js` — portal UI.
+- `public/public/mod_ai.js` — AI assistant UI.
+- `public/public/mod_academic_pro.js` — academic-pro UI.
+- `public/public/mod_exam_suite.js` — exam-suite UI.
+- `public/public/mod_student_suite.js` — student-suite UI.
+- `public/public/logo.svg` — logo asset.
+
+Some additional tracked files are nested unusually deep under `public/public/public/...`, `src/src/routes/...`, or at `public/mod_campus.js`. Their intended role is unclear; inspect references and deployment behavior before moving or deleting them.
+
+## Features represented in the code
+
+- **SaaS administration:** tenant management, impersonation, feature flags, custom modules/web blocks, backups, deleted-student vault, support tickets, and audit logs.
+- **School operations:** branches, students, admissions, attendance, diaries, fee invoices, ledger, routines, staff/payroll, notices, custom records, and data export.
+- **Bangladesh board exams:** rule/grade profiles, mark structures, mark entry, tabulation, and a `/api/bd-exam/run-tests` endpoint.
+- **Academic hub:** question bank, paper generation, online exams/attempts, LMS courses/materials/assignments/submissions, certificates, and public certificate verification at `/verify/:code`.
+- **Campus operations:** library, transport, and hostel.
+- **Role-based portals:** student, parent, and teacher APIs/UI.
+- **AI assistant:** assistant/settings/chat APIs, with school data used by the AI feature.
+- **Public school site:** public information, admission application, and published-result APIs.
+
+## Data and implementation conventions
+
+- Preserve tenant isolation: authenticated handlers should use the authenticated user's `tenantId` and existing auth middleware.
+- Follow the existing modular pattern: backend route in `src/routes/*.ts`, related frontend module in `public/public/mod_*.js`, then mount/load it through the existing app entry points.
+- D1 queries commonly use `ORDER BY rowid DESC` for newest-first ordering; follow the surrounding code, especially for legacy tables.
+- Feature modules may initialize their own tables with `CREATE TABLE IF NOT EXISTS` on request. Review schema initialization before adding duplicate tables to `schema.sql`.
+- `wrangler.toml` declares bindings/configuration names. Do not copy secret values into documentation or commits; use Cloudflare secrets/settings for credentials.
+- Keep edits focused. Avoid rewriting the large `src/index.ts` or `public/public/app.html` when an existing module is the appropriate place.
+
+## Current project status and next work
+
+This repository snapshot already contains the core and modular feature areas listed above. There is no separate issue/roadmap file or test/lint script in the package configuration, so agree on the next feature or bug with the user and verify its scope against the current code before implementation. Record newly verified progress here when it materially changes.
+
+## Useful commands
+
+- `npm run deploy` — deploy with Wrangler.
+- `npx wrangler dev` — run the Worker locally (requires configured Cloudflare bindings/local D1 setup).
+- `/api/bd-exam/run-tests` — source-defined board-exam test endpoint; it is not a substitute for a full automated test suite.
+
+## Prompt for the next AI
+
+> I am working on EduCore SaaS, a multi-tenant school-management application using Cloudflare Workers, Hono, D1, Workers AI, and a vanilla HTML/JavaScript frontend. First read `AI_HANDOFF.md` and inspect the current source; this document is only a snapshot. I want to work on: [describe task]. Preserve tenant isolation and existing architecture, make the smallest focused change, and do not claim a feature is tested or deployed unless you verify it.
