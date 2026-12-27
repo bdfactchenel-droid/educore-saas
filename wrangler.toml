@@ -16,7 +16,7 @@ crons = ["0 20 * * *"]
 
 [vars]
 JWT_SECRET = "change-this-secret-in-cloudflare-dashboard-2026"
-GOOGLE_VERIFY = "uFzcFmzj_9tV7mTNIwXc_BxzH6BZP2m6louLqdBfSoA"
+GOOGLE_VERIFY = "Rij3jpx5CwmT4O7ry3FpC8mIASJY7HWYxP9SwuQlVK4"
 
 [ai]
 binding = "AI"
