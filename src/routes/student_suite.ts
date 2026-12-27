@@ -5,28 +5,35 @@ type AuthUser = { userId: string; email: string; name: string; role: string; ten
 
 export const studentSuiteApp = new Hono<{ Bindings: Bindings; Variables: { user: AuthUser } }>();
 
+async function ensureCertTable(db: D1Database) {
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS certificates (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, cert_code TEXT UNIQUE NOT NULL, cert_type TEXT NOT NULL, student_id TEXT NOT NULL, student_uid TEXT NOT NULL, student_name TEXT NOT NULL, class_name TEXT NOT NULL, roll INTEGER DEFAULT 0, issue_date TEXT NOT NULL, extra_json TEXT DEFAULT '{}', issued_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`
+  ).run();
+}
+
 function calcAge(dob: string) {
   if (!dob) return null;
   const d = new Date(dob);
   if (Number.isNaN(d.getTime())) return null;
-  const diff = Date.now() - d.getTime();
-  return Math.max(0, Math.floor(diff / 31557600000));
+  return Math.max(0, Math.floor((Date.now() - d.getTime()) / 31557600000));
 }
 
-// 1. Load Student List with Full Filters + Tenant Info
+// 1. Load Student List + Tenant Info + Next Suggested Student ID
 studentSuiteApp.get('/list', async (c) => {
   const tid = c.get('user').tenantId!;
-  const cls = c.req.query('class') || '';
-  const sec = c.req.query('section') || '';
-  const grp = c.req.query('group') || '';
-  const shf = c.req.query('shift') || '';
-  const ses = c.req.query('session') || '';
+  const cls = c.req.query('class') || 'All';
+  const sec = c.req.query('section') || 'All';
+  const grp = c.req.query('group') || 'All';
+  const shf = c.req.query('shift') || 'All';
+  const ses = c.req.query('session') || 'All';
   const status = c.req.query('status') || 'Active';
+
+  await ensureCertTable(c.env.DB);
 
   const [tenant, stdsRes, tcRes] = await Promise.all([
     c.env.DB.prepare('SELECT id, name, eiin, address, phone, motto FROM tenants WHERE id = ?').bind(tid).first(),
     c.env.DB.prepare('SELECT * FROM students WHERE tenant_id = ? AND is_deleted = 0 ORDER BY class_name, roll ASC').bind(tid).all<any>(),
-    c.env.DB.prepare("SELECT * FROM certificates WHERE tenant_id = ? AND cert_type IN ('Transfer Certificate','Testimonial','Prottoyon Potro') ORDER BY rowid DESC LIMIT 150").bind(tid).all<any>().catch(() => ({ results: [] }))
+    c.env.DB.prepare("SELECT * FROM certificates WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 150").bind(tid).all<any>()
   ]);
 
   let rows = stdsRes.results;
@@ -37,14 +44,22 @@ studentSuiteApp.get('/list', async (c) => {
   if (shf && shf !== 'All') rows = rows.filter(r => (r.shift || 'Day') === shf);
   if (ses && ses !== 'All') rows = rows.filter(r => (r.session_year || '2026') === ses);
 
-  return c.json({ tenant, students: rows, allCount: stdsRes.results.length, issuedDocs: tcRes.results });
+  const nextId = `${new Date().getFullYear()}${String(stdsRes.results.length + 101)}`;
+  const distinctClasses = Array.from(new Set(stdsRes.results.map(s => s.class_name).filter(Boolean)));
+
+  return c.json({ tenant, students: rows, allCount: stdsRes.results.length, nextSuggestedId: nextId, distinctClasses, issuedDocs: tcRes.results });
 });
 
-// 2. Add New Bilingual Student (Full BD Fields + Photo)
+// 2. Add New Bilingual Student (Supports Custom or Auto Student ID)
 studentSuiteApp.post('/add', async (c) => {
   const u = c.get('user'), tid = u.tenantId!, b = await c.req.json();
-  const uid = 'STD-' + new Date().getFullYear().toString().slice(-2) + Math.floor(1000 + Math.random() * 9000);
-  const admNo = b.admissionNo || ('ADM-' + Math.floor(10000 + Math.random() * 90000));
+  if (!b.name || !b.className || !b.guardianPhone) return c.json({ error: 'Name, Class and Guardian Mobile are required' }, 400);
+
+  const uid = (b.studentUid || '').trim() || `${new Date().getFullYear()}${Math.floor(1000 + Math.random() * 9000)}`;
+  const dup = await c.env.DB.prepare('SELECT id FROM students WHERE tenant_id = ? AND student_uid = ? AND is_deleted = 0').bind(tid, uid).first();
+  if (dup) return c.json({ error: `Student ID "${uid}" already exists. Use another ID.` }, 409);
+
+  const admNo = (b.admissionNo || '').trim() || ('ADM-' + Math.floor(10000 + Math.random() * 90000));
 
   await c.env.DB.prepare(
     `INSERT INTO students (
@@ -56,27 +71,27 @@ studentSuiteApp.post('/add', async (c) => {
       previous_institution, photo_url, status
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')`
   ).bind(
-    crypto.randomUUID(), tid, b.branchId || 'main', uid, admNo, b.regNo || '', b.name, b.nameBn || '',
+    crypto.randomUUID(), tid, b.branchId || 'main', uid, admNo, b.regNo || '', b.name.trim(), b.nameBn || '',
     b.className, b.section || 'A', b.shift || 'Day', b.groupName || 'General', Number(b.roll || 1), b.sessionYear || '2026',
     b.gender || 'Male', b.dob || '', b.admissionDate || new Date().toISOString().slice(0, 10),
     b.religion || 'Islam', b.category || 'General', b.nationality || 'Bangladeshi', b.bloodGroup || 'N/A', b.birthRegNo || '',
     b.fatherName || '', b.fatherNameBn || '', b.motherName || '', b.motherNameBn || '', b.guardianName || '',
-    b.guardianPhone, b.emergencyPhone || '', Number(b.guardianIncome || 0), b.presentAddress || '', b.permanentAddress || '',
+    b.guardianPhone.trim(), b.emergencyPhone || '', Number(b.guardianIncome || 0), b.presentAddress || '', b.permanentAddress || '',
     b.previousInstitution || '', b.photoUrl || ''
   ).run();
 
-  await c.env.DB.prepare("INSERT INTO audit_logs (id, tenant_id, actor_email, action, details) VALUES (?, ?, ?, 'ADD_STUDENT_360', ?)")
+  await c.env.DB.prepare("INSERT INTO audit_logs (id, tenant_id, actor_email, action, details) VALUES (?, ?, ?, 'ADD_STUDENT', ?)")
     .bind(crypto.randomUUID(), tid, u.email, `${b.name} (${uid})`).run();
   return c.json({ success: true, uid, admNo });
 });
 
-// 3. Bulk Update Student Basic Info (Inline Grid Save)
+// 3. Bulk Update Student Basic Info
 studentSuiteApp.post('/bulk-basic-update', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, { rows } = await c.req.json();
+  const tid = c.get('user').tenantId!, { rows } = await c.req.json();
   const stmts = (rows || []).map((r: any) =>
     c.env.DB.prepare(
-      'UPDATE students SET name = ?, roll = ?, section = ?, shift = ?, group_name = ?, guardian_phone = ?, status = ? WHERE id = ? AND tenant_id = ?'
-    ).bind(r.name, Number(r.roll), r.section || 'A', r.shift || 'Day', r.group_name || 'General', r.guardian_phone || '', r.status || 'Active', r.id, tid)
+      'UPDATE students SET student_uid = ?, name = ?, roll = ?, section = ?, shift = ?, group_name = ?, guardian_phone = ?, status = ? WHERE id = ? AND tenant_id = ?'
+    ).bind(r.student_uid, r.name, Number(r.roll), r.section || 'A', r.shift || 'Day', r.group_name || 'General', r.guardian_phone || '', r.status || 'Active', r.id, tid)
   );
   if (stmts.length) await c.env.DB.batch(stmts);
   return c.json({ success: true, updated: stmts.length });
@@ -87,7 +102,7 @@ studentSuiteApp.patch('/profile/:id', async (c) => {
   const tid = c.get('user').tenantId!, id = c.req.param('id'), b = await c.req.json();
   await c.env.DB.prepare(
     `UPDATE students SET
-      name = ?, name_bn = ?, reg_no = ?, class_name = ?, section = ?, shift = ?, group_name = ?,
+      student_uid = COALESCE(?, student_uid), name = ?, name_bn = ?, reg_no = ?, class_name = ?, section = ?, shift = ?, group_name = ?,
       roll = ?, session_year = ?, gender = ?, dob = ?, admission_date = ?, religion = ?,
       category = ?, nationality = ?, blood_group = ?, birth_reg_no = ?,
       father_name = ?, father_name_bn = ?, mother_name = ?, mother_name_bn = ?,
@@ -95,7 +110,7 @@ studentSuiteApp.patch('/profile/:id', async (c) => {
       present_address = ?, permanent_address = ?, previous_institution = ?, status = ?
     WHERE id = ? AND tenant_id = ?`
   ).bind(
-    b.name, b.nameBn || '', b.regNo || '', b.className, b.section || 'A', b.shift || 'Day', b.groupName || 'General',
+    b.studentUid || null, b.name, b.nameBn || '', b.regNo || '', b.className, b.section || 'A', b.shift || 'Day', b.groupName || 'General',
     Number(b.roll), b.sessionYear || '2026', b.gender || 'Male', b.dob || '', b.admissionDate || '', b.religion || 'Islam',
     b.category || 'General', b.nationality || 'Bangladeshi', b.bloodGroup || 'N/A', b.birthRegNo || '',
     b.fatherName || '', b.fatherNameBn || '', b.motherName || '', b.motherNameBn || '',
@@ -115,11 +130,11 @@ studentSuiteApp.patch('/photo/:id', async (c) => {
 // 6. Bulk Excel/CSV Upload
 studentSuiteApp.post('/upload-excel', async (c) => {
   const tid = c.get('user').tenantId!, { rows } = await c.req.json();
-  const stmts = (rows || []).slice(0, 250).map((r: any) =>
+  const stmts = (rows || []).slice(0, 250).map((r: any, idx: number) =>
     c.env.DB.prepare(
       'INSERT INTO students (id, tenant_id, student_uid, name, name_bn, class_name, section, shift, group_name, roll, gender, religion, category, guardian_phone, father_name, mother_name, dob, blood_group, session_year, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     ).bind(
-      crypto.randomUUID(), tid, 'STD-' + Math.floor(10000 + Math.random() * 90000),
+      crypto.randomUUID(), tid, (r.studentUid || '').trim() || `${new Date().getFullYear()}${Math.floor(1000 + Math.random() * 9000) + idx}`,
       r.name, r.nameBn || '', r.className, r.section || 'A', r.shift || 'Day', r.groupName || 'General',
       Number(r.roll || 1), r.gender || 'Male', r.religion || 'Islam', r.category || 'General',
       r.guardianPhone || '01700000000', r.fatherName || '', r.motherName || '', r.dob || '', r.bloodGroup || 'N/A', r.sessionYear || '2026', 'Active'
@@ -129,7 +144,7 @@ studentSuiteApp.post('/upload-excel', async (c) => {
   return c.json({ success: true, imported: stmts.length });
 });
 
-// 7. Migrate / Promote Students (Selected IDs or Entire Class)
+// 7. Migrate / Promote Students
 studentSuiteApp.post('/migrate', async (c) => {
   const u = c.get('user'), tid = u.tenantId!, { studentIds, toClass, toSection, toSession } = await c.req.json();
   if (!Array.isArray(studentIds) || !studentIds.length) return c.json({ error: 'Select students to migrate' }, 400);
@@ -143,7 +158,7 @@ studentSuiteApp.post('/migrate', async (c) => {
   return c.json({ success: true, migrated: studentIds.length });
 });
 
-// 8. Soft Delete Selected Students (Preserved in Master Recovery Vault)
+// 8. Soft Delete Selected Students
 studentSuiteApp.post('/delete-bulk', async (c) => {
   const u = c.get('user'), tid = u.tenantId!, { studentIds } = await c.req.json();
   if (!Array.isArray(studentIds) || !studentIds.length) return c.json({ error: 'Select students' }, 400);
@@ -155,38 +170,52 @@ studentSuiteApp.post('/delete-bulk', async (c) => {
   return c.json({ success: true, deleted: studentIds.length });
 });
 
-// 9. Issue Official Document (Prottoyon Potro / TC / Testimonial) + Mark Transferred if TC
+// 9. Issue Official Document (Prottoyon Potro / TC / Testimonial)
 studentSuiteApp.post('/issue-doc', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, { studentId, docType, reason, boardRoll, boardReg, gpa, remarks } = await c.req.json();
-  const st = await c.env.DB.prepare('SELECT * FROM students WHERE id = ? AND tenant_id = ?').bind(studentId, tid).first<any>();
+  const u = c.get('user'), tid = u.tenantId!, b = await c.req.json();
+  if (!b.studentId) return c.json({ error: 'Please select a student first' }, 400);
+  await ensureCertTable(c.env.DB);
+
+  const st = await c.env.DB.prepare('SELECT * FROM students WHERE id = ? AND tenant_id = ?').bind(b.studentId, tid).first<any>();
   if (!st) return c.json({ error: 'Student not found' }, 404);
 
   const code = 'CERT-' + new Date().getFullYear() + '-' + Math.floor(100000 + Math.random() * 900000);
+  const extra = {
+    reason: b.reason || '', boardRoll: b.boardRoll || '', boardReg: b.boardReg || '',
+    gpa: b.gpa || '', examName: b.examName || 'SSC Examination', passingYear: b.passingYear || '2026',
+    boardName: b.boardName || 'Dhaka', conduct: b.conduct || 'Good', duesCleared: b.duesCleared || 'Yes',
+    leavingDate: b.leavingDate || new Date().toISOString().slice(0, 10),
+    fatherName: st.father_name, motherName: st.mother_name, nameBn: st.name_bn
+  };
+
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare('INSERT INTO certificates (id, tenant_id, cert_code, cert_type, student_id, student_uid, student_name, class_name, roll, issue_date, extra_json, issued_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), tid, code, docType, st.id, st.student_uid, st.name, st.class_name, Number(st.roll), new Date().toISOString().slice(0, 10), JSON.stringify({ reason, boardRoll, boardReg, gpa, remarks, fatherName: st.father_name, motherName: st.mother_name, nameBn: st.name_bn }), u.email)
+      .bind(crypto.randomUUID(), tid, code, b.docType, st.id, st.student_uid, st.name, st.class_name, Number(st.roll), new Date().toISOString().slice(0, 10), JSON.stringify(extra), u.email)
   ];
-  if (docType === 'Transfer Certificate') {
+  if (b.docType === 'Transfer Certificate') {
     stmts.push(c.env.DB.prepare("UPDATE students SET status = 'Transferred' WHERE id = ? AND tenant_id = ?").bind(st.id, tid));
   }
   await c.env.DB.batch(stmts);
-  return c.json({ success: true, certCode: code });
+  return c.json({ success: true, certCode: code, student: st, extra });
 });
 
-// 10. All 16 Student Analytics & Reports Aggregator
+// 10. All 16 Student Analytics & Reports
 studentSuiteApp.get('/reports', async (c) => {
   const tid = c.get('user').tenantId!;
   const cls = c.req.query('class') || 'All';
   const sec = c.req.query('section') || 'All';
   const ses = c.req.query('session') || 'All';
 
+  await ensureCertTable(c.env.DB);
+
   const [tenant, stdsRes, tcRes] = await Promise.all([
     c.env.DB.prepare('SELECT id, name, eiin, address, phone FROM tenants WHERE id = ?').bind(tid).first(),
     c.env.DB.prepare("SELECT * FROM students WHERE tenant_id = ? AND is_deleted = 0 ORDER BY class_name, roll ASC").bind(tid).all<any>(),
-    c.env.DB.prepare("SELECT * FROM certificates WHERE tenant_id = ? AND cert_type = 'Transfer Certificate' ORDER BY rowid DESC").bind(tid).all<any>().catch(() => ({ results: [] }))
+    c.env.DB.prepare("SELECT * FROM certificates WHERE tenant_id = ? AND cert_type = 'Transfer Certificate' ORDER BY rowid DESC").bind(tid).all<any>()
   ]);
 
   let stds = stdsRes.results;
+  const distinctClasses = Array.from(new Set(stds.map(s => s.class_name).filter(Boolean)));
   if (cls !== 'All') stds = stds.filter(s => s.class_name === cls);
   if (sec !== 'All') stds = stds.filter(s => (s.section || 'A') === sec);
   if (ses !== 'All') stds = stds.filter(s => (s.session_year || '2026') === ses);
@@ -228,7 +257,7 @@ studentSuiteApp.get('/reports', async (c) => {
   }
 
   return c.json({
-    tenant, students: stds,
+    tenant, students: stds, distinctClasses,
     religionSummary: Object.entries(religionMap).map(([religion, v]) => ({ religion, ...v })),
     categorySummary: Object.entries(categoryMap).map(([category, count]) => ({ category, count })),
     classSectionTotal: Object.values(classSecMap),
