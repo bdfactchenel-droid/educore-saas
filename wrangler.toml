@@ -13,8 +13,10 @@ database_id = "75838dc9-164a-4690-ab43-e7011e93391c"
 
 [triggers]
 crons = ["0 20 * * *"]
-[ai]
-binding = "AI"
+
 [vars]
 JWT_SECRET = "change-this-secret-in-cloudflare-dashboard-2026"
 GOOGLE_VERIFY = "uFzcFmzj_9tV7mTNIwXc_BxzH6BZP2m6louLqdBfSoA"
+
+[ai]
+binding = "AI"
