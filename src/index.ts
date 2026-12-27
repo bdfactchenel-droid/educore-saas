@@ -641,6 +641,8 @@ app.use('/api/academic-pro/*', requireAuth);
 app.route('/api/academic-pro', academicProApp);
 app.use('/api/exam-suite/*', requireAuth);
 app.route('/api/exam-suite', examSuiteApp);
+app.use('/api/student-suite/*', requireAuth);
+app.route('/api/student-suite', studentSuiteApp);
 app.all('/api/*', (c) => c.json({ error: 'Route not found: ' + c.req.path }, 404));
 
 // ---------- PUBLIC SCHOOL API & WEBSITE ----------
