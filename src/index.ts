@@ -623,6 +623,8 @@ app.post('/api/school/custom-records', requireAuth, async (c) => { const { modul
 app.delete('/api/school/custom-records/:id', requireAuth, async (c) => { await c.env.DB.prepare('DELETE FROM custom_records WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), c.get('user').tenantId).run(); return c.json({ success: true }); });
 app.post('/api/school/tickets', requireAuth, async (c) => { const u = c.get('user'), { subject, message } = await c.req.json(), t = await c.env.DB.prepare('SELECT name FROM tenants WHERE id = ?').bind(u.tenantId).first<any>(); await c.env.DB.prepare('INSERT INTO tickets (id, tenant_id, tenant_name, subject, message) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), u.tenantId, t?.name || '', subject, message).run(); return c.json({ success: true }); });
 app.get('/api/school/export-backup', requireAuth, async (c) => new Response(JSON.stringify(await buildTenantSnapshot(c.env.DB, c.get('user').tenantId!), null, 2), { headers: { 'Content-Type': 'application/json' } }));
+app.use('/api/campus/*', requireAuth);
+app.route('/api/campus', campusApp);
 app.all('/api/*', (c) => c.json({ error: 'Route not found: ' + c.req.path }, 404));
 
 // ---------- PUBLIC SCHOOL WEBSITE ----------
