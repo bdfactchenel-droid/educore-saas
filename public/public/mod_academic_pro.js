@@ -7,24 +7,50 @@ window.EduCoreAcademicPro = {
   filterClass: 'All',
   filterStatus: 'All',
   addSession: '2027',
-  addClass: 'Class 9',
+  addClass: 'SIX',
   autoCode: '',
   autoRoll: '',
   draftPhoto: '',
   detail: null,
   detailTab: 'personal',
-  promoFromClass: 'Class 6',
+  promoFromClass: 'SIX',
   promoFromSession: '2026',
-  promoToClass: 'Class 7',
+  promoToClass: 'SEVEN',
   promoToSession: '2027',
   promoToSection: 'A',
   promoKeepRoll: true,
   selectedPromoIds: [],
+  printClass: 'All',
+  printSection: 'All',
+  printBatchType: 'admit_card',
+  printPickedIds: [],
+  seatRoom: 'Room-101',
+  seatStart: 1,
+  seatPerBench: 2,
+  seatMode: 'stickers',
+  showAdmitSettings: false,
   testResult: null,
+
+  toast(msg, type = 'ok') {
+    if (window.EC && window.EC.toast) window.EC.toast(msg, type);
+    else alert(msg);
+  },
 
   currentKey() {
     const { S } = window.EC;
     return `${S.data?.tenant?.id || ''}::${S.user?.id || S.user?.userId || ''}`;
+  },
+
+  getClassList(includeAll = false) {
+    const h = this.hub || {};
+    const fromStds = (h.students || []).map(s => s.class_name).filter(Boolean);
+    const list = Array.from(new Set([...(h.masterClasses || []), ...fromStds, 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'].filter(Boolean)));
+    return includeAll ? ['All', ...list] : list;
+  },
+
+  getSessionList() {
+    const h = this.hub || {};
+    return Array.from(new Set([...(h.sessions || []).map(x => x.session_name), '2026', '2027', '2028'].filter(Boolean)));
   },
 
   async ensureHub(force = false) {
@@ -35,6 +61,9 @@ window.EduCoreAcademicPro = {
     try {
       this.hub = await window.EC.api('/api/academic-pro/hub');
       this.loadedKey = k;
+      const cls = this.getClassList(false);
+      if (cls.length && !cls.includes(this.addClass)) this.addClass = cls[0];
+      if (cls.length && !cls.includes(this.promoFromClass)) this.promoFromClass = cls[0];
       this.syncPromoSelection();
       await this.loadAutoDefaults();
     } finally {
@@ -153,15 +182,15 @@ window.EduCoreAcademicPro = {
   render() {
     if (!this.hub || this.loadedKey !== this.currentKey()) {
       this.ensureHub().then(() => window.EC.renderApp());
-      return '<div class="ec-card">Loading Student & Result Suite...</div>';
+      return '<div class="ec-card">Loading Enrollment, Admit Card & Seat Plan Suite...</div>';
     }
 
     const tabs = [
-      ['students', 'Students & Auto Admission'],
+      ['students', 'Students & Quick Admission'],
       ...(this.detail ? [['folder', `Profile: ${this.detail.student.name}`]] : []),
-      ['results', 'Auto Exam & Result Setup'],
+      ['print', 'Admit Cards, Seat Plan & ID Cards'],
       ['promotion', 'Bulk Promotion Wizard'],
-      ['print', 'Batch A4 ID & Admit Cards'],
+      ['results', '1-Click Auto Exam Setup'],
       ['tests', 'System Tests']
     ];
 
@@ -181,6 +210,8 @@ window.EduCoreAcademicPro = {
   renderStudents() {
     const { esc } = window.EC;
     const h = this.hub;
+    const clsList = this.getClassList(false);
+    const sesList = this.getSessionList();
     const q = this.search.toLowerCase();
     const list = (h.students || []).filter(s => {
       if (this.filterClass !== 'All' && s.class_name !== this.filterClass) return false;
@@ -193,7 +224,7 @@ window.EduCoreAcademicPro = {
       <div class="ec-kpi-grid">
         <div class="ec-card"><div class="ec-kpi-label">Total Students</div><div class="ec-kpi-val">${h.students.length}</div></div>
         <div class="ec-card"><div class="ec-kpi-label">Active</div><div class="ec-kpi-val">${h.students.filter(s => s.status === 'Active').length}</div></div>
-        <div class="ec-card"><div class="ec-kpi-label">Photos Uploaded</div><div class="ec-kpi-val">${Object.keys(h.photoMap || {}).length}</div></div>
+        <div class="ec-card"><div class="ec-kpi-label">Photos Synced</div><div class="ec-kpi-val">${Object.keys(h.photoMap || {}).length}</div></div>
         <div class="ec-card"><div class="ec-kpi-label">Next Auto ID</div><div class="ec-kpi-val">${esc(this.autoCode || 'Auto')}</div></div>
       </div>
 
@@ -208,18 +239,18 @@ window.EduCoreAcademicPro = {
             </div>
           </div>
           <div class="ec-grid">
-            <div><label>Session Year</label><input name="sessionYear" value="${esc(this.addSession)}" onchange="EduCoreAcademicPro.addSession=this.value;EduCoreAcademicPro.loadAutoDefaults().then(()=>window.EC.renderApp())" required></div>
+            <div><label>Session Year</label><select name="sessionYear" onchange="EduCoreAcademicPro.addSession=this.value;EduCoreAcademicPro.loadAutoDefaults().then(()=>window.EC.renderApp())">${sesList.map(y=>`<option value="${esc(y)}" ${this.addSession===y?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
             <div><label>Auto Student ID</label><input value="${esc(this.autoCode)}" readonly style="background:#EFF6FF;font-weight:700;color:var(--ec-navy)"></div>
-            <div><label>Class</label><select name="className" onchange="EduCoreAcademicPro.addClass=this.value;EduCoreAcademicPro.loadAutoDefaults().then(()=>window.EC.renderApp())">${['Class 6','Class 7','Class 8','Class 9','Class 10','Class 11','Class 12'].map(c => `<option ${this.addClass === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+            <div><label>Class</label><select name="className" onchange="EduCoreAcademicPro.addClass=this.value;EduCoreAcademicPro.loadAutoDefaults().then(()=>window.EC.renderApp())">${clsList.map(c => `<option ${this.addClass === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
             <div><label>Auto Next Roll</label><input name="roll" type="number" value="${this.autoRoll}" required></div>
             <div><label>Student Full Name</label><input name="name" required placeholder="Full Name"></div>
             <div><label>Section</label><input name="section" value="A"></div>
-            <div><label>Group</label><select name="groupName"><option>General</option><option>Science</option><option>Business</option><option>Humanities</option></select></div>
+            <div><label>Group</label><select name="groupName"><option>GENERAL</option><option>General</option><option>Science</option><option>Business</option><option>Humanities</option></select></div>
             <div><label>Gender</label><select name="gender"><option>Male</option><option>Female</option></select></div>
             <div><label>Father Name</label><input name="fatherName"></div>
             <div><label>Mother Name</label><input name="motherName"></div>
             <div><label>Guardian Mobile</label><input name="guardianPhone" required placeholder="017..."></div>
-            <div><label>Blood Group</label><select name="bloodGroup"><option>A+</option><option>B+</option><option>O+</option><option>AB+</option><option>A-</option><option>B-</option><option>O-</option></select></div>
+            <div><label>Blood Group</label><select name="bloodGroup"><option>N/A</option><option>A+</option><option>B+</option><option>O+</option><option>AB+</option><option>A-</option><option>B-</option><option>O-</option></select></div>
             <div><label>Address</label><input name="presentAddress"></div>
           </div>
           <button class="btn btn-primary">Save Student Profile</button>
@@ -230,8 +261,7 @@ window.EduCoreAcademicPro = {
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
           <input style="max-width:240px" placeholder="Search ID, name, roll, phone..." value="${esc(this.search)}" oninput="EduCoreAcademicPro.search=this.value;window.EC.renderApp()">
           <select style="width:auto" onchange="EduCoreAcademicPro.filterClass=this.value;window.EC.renderApp()">
-            <option value="All">All Classes</option>
-            ${['Class 6','Class 7','Class 8','Class 9','Class 10','Class 11','Class 12'].map(c => `<option ${this.filterClass === c ? 'selected' : ''}>${c}</option>`).join('')}
+            ${this.getClassList(true).map(c => `<option value="${esc(c)}" ${this.filterClass === c ? 'selected' : ''}>${c==='All'?'All Classes':esc(c)}</option>`).join('')}
           </select>
           <select style="width:auto" onchange="EduCoreAcademicPro.filterStatus=this.value;window.EC.renderApp()">
             <option value="All">All Status</option>
@@ -268,6 +298,7 @@ window.EduCoreAcademicPro = {
     const d = this.detail;
     const s = d.student;
     const ph = this.draftPhoto || d.photo;
+    const clsList = this.getClassList(false);
     const ftabs = [
       ['personal', '1. Personal & Photo'],
       ['guardian', '2. Guardian & Address'],
@@ -334,9 +365,9 @@ window.EduCoreAcademicPro = {
           <h4>Current Academic Placement</h4>
           <form onsubmit="EduCoreAcademicPro.saveFolderEdit(event,'${s.id}')" style="margin-top:10px">
             <div class="ec-grid">
-              <div><label>Class</label><select name="className">${['Class 6','Class 7','Class 8','Class 9','Class 10','Class 11','Class 12'].map(c => `<option ${s.class_name === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+              <div><label>Class</label><select name="className">${clsList.map(c => `<option ${s.class_name === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
               <div><label>Section</label><input name="section" value="${esc(s.section || 'A')}"></div>
-              <div><label>Group</label><select name="groupName">${['General','Science','Business','Humanities'].map(g => `<option ${s.group_name === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+              <div><label>Group</label><select name="groupName">${['GENERAL','General','Science','Business','Humanities'].map(g => `<option ${s.group_name === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
               <div><label>Roll Number</label><input name="roll" type="number" value="${s.roll}" required></div>
             </div>
             <button class="btn btn-primary">Update Academic Placement</button>
@@ -381,18 +412,17 @@ window.EduCoreAcademicPro = {
   },
 
   renderAutoResults() {
-    const { esc } = window.EC;
-    const h = this.hub;
+    const { esc } = window.EC, h = this.hub, clsList = this.getClassList(false), sesList = this.getSessionList();
     return `
       <div class="ec-card" style="border-left:4px solid var(--ec-teal)">
         <h3>1-Click Auto Exam & NCTB Subject Setup</h3>
-        <p style="color:var(--ec-muted);margin:4px 0 12px">হাতে সব বিষয় বানাতে হবে না! ক্লাস ও পরীক্ষার নাম দিয়ে ক্লিক করলেই অটোমেটিক **বাংলা, ইংরেজি, গণিত, বিজ্ঞান, আইসিটি ও ধর্ম** বিষয়গুলোর CQ/MCQ পাস নম্বরসহ পুরো পরীক্ষা তৈরি হয়ে যাবে।</p>
+        <p style="color:var(--ec-muted);margin:4px 0 12px">ক্লাস ও পরীক্ষার নাম দিয়ে ক্লিক করলেই অটোমেটিক বাংলা, ইংরেজি, গণিত, বিজ্ঞান, আইসিটি ও ধর্ম বিষয়গুলোর CQ/MCQ পাস নম্বরসহ পুরো পরীক্ষা তৈরি হয়ে যাবে।</p>
         <form onsubmit="EduCoreAcademicPro.autoSetupExam(event)">
           <div class="ec-grid">
-            <div><label>Class</label><select name="className"><option>Class 6</option><option>Class 7</option><option>Class 8</option><option selected>Class 9</option><option>Class 10</option><option>Class 11</option></select></div>
+            <div><label>Class</label><select name="className">${clsList.map(c=>`<option>${esc(c)}</option>`).join('')}</select></div>
             <div><label>Exam Name</label><input name="examName" value="Annual Examination ${new Date().getFullYear()}" required></div>
             <div><label>Exam Type</label><select name="examType"><option>Annual Examination</option><option>Half Yearly Examination</option><option>Model Test</option><option>Test Examination</option></select></div>
-            <div><label>Session</label><input name="sessionYear" value="2026"></div>
+            <div><label>Session</label><select name="sessionYear">${sesList.map(y=>`<option>${esc(y)}</option>`).join('')}</select></div>
           </div>
           <button class="btn btn-primary">1-Click Auto Create Exam & Subjects</button>
         </form>
@@ -409,8 +439,8 @@ window.EduCoreAcademicPro = {
               <td>${esc(ex.session_year)}</td>
               <td><span class="badge ${ex.is_published ? 'badge-ok' : 'badge-warn'}">${ex.is_published ? 'Published' : 'Draft'}</span></td>
               <td style="display:flex;gap:6px;flex-wrap:wrap">
-                <button class="btn btn-primary btn-sm" onclick="EduCoreAcademicPro.jumpToExam('${ex.id}','entry')">Enter Marks</button>
-                <button class="btn btn-success btn-sm" onclick="EduCoreAcademicPro.jumpToExam('${ex.id}','tabulation')">Generate Result & Merit</button>
+                <button class="btn btn-primary btn-sm" onclick="EduCoreAcademicPro.jumpToExam('${esc(ex.class_name)}','${esc(ex.exam_name)}','${esc(ex.session_year)}','suite_marks')">Enter Marks</button>
+                <button class="btn btn-success btn-sm" onclick="EduCoreAcademicPro.jumpToExam('${esc(ex.class_name)}','${esc(ex.exam_name)}','${esc(ex.session_year)}','suite_rep_tab1')">Tabulation Result</button>
               </td>
             </tr>
           `).join('') || '<tr><td colspan="5">কোনো পরীক্ষা তৈরি নেই—উপরের 1-Click বাটনে চাপুন!</td></tr>'}</tbody>
@@ -420,16 +450,16 @@ window.EduCoreAcademicPro = {
   },
 
   renderPromotion() {
-    const { esc } = window.EC;
+    const { esc } = window.EC, clsList = this.getClassList(false), sesList = this.getSessionList();
     const candidates = (this.hub.students || []).filter(s => s.status === 'Active' && s.class_name === this.promoFromClass);
     return `
       <div class="ec-card">
         <h3>Atomic Bulk Class Promotion Wizard</h3>
         <div class="ec-grid" style="margin-top:10px">
-          <div><label>From Session</label><input value="${esc(this.promoFromSession)}" onchange="EduCoreAcademicPro.promoFromSession=this.value"></div>
-          <div><label>From Class</label><select onchange="EduCoreAcademicPro.promoFromClass=this.value;EduCoreAcademicPro.syncPromoSelection();window.EC.renderApp()">${['Class 6','Class 7','Class 8','Class 9','Class 10','Class 11'].map(c => `<option ${this.promoFromClass === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-          <div><label>To Session</label><input value="${esc(this.promoToSession)}" onchange="EduCoreAcademicPro.promoToSession=this.value"></div>
-          <div><label>To Class</label><select onchange="EduCoreAcademicPro.promoToClass=this.value">${['Class 7','Class 8','Class 9','Class 10','Class 11','Class 12','Graduated'].map(c => `<option ${this.promoToClass === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+          <div><label>From Session</label><select onchange="EduCoreAcademicPro.promoFromSession=this.value">${sesList.map(y=>`<option ${this.promoFromSession===y?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
+          <div><label>From Class</label><select onchange="EduCoreAcademicPro.promoFromClass=this.value;EduCoreAcademicPro.syncPromoSelection();window.EC.renderApp()">${clsList.map(c => `<option ${this.promoFromClass === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+          <div><label>To Session</label><select onchange="EduCoreAcademicPro.promoToSession=this.value">${sesList.map(y=>`<option ${this.promoToSession===y?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
+          <div><label>To Class</label><select onchange="EduCoreAcademicPro.promoToClass=this.value">${[...clsList, 'Graduated'].map(c => `<option ${this.promoToClass === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
           <div><label>Target Section</label><input value="${esc(this.promoToSection)}" onchange="EduCoreAcademicPro.promoToSection=this.value"></div>
           <div style="display:flex;align-items:end"><label class="chk"><input type="checkbox" ${this.promoKeepRoll ? 'checked' : ''} onchange="EduCoreAcademicPro.promoKeepRoll=this.checked"> Keep Same Roll</label></div>
         </div>
@@ -450,21 +480,91 @@ window.EduCoreAcademicPro = {
   },
 
   renderBatchPrint() {
-    const { esc } = window.EC;
-    const h = this.hub;
+    const { esc } = window.EC, h = this.hub;
+    const clsList = this.getClassList(true);
+    const admCfg = h.admitSettings || { instructions: '', show_subjects: 1, show_photo: 1, show_qr: 1 };
+    const filtered = (h.students || []).filter(s =>
+      (this.printClass === 'All' || s.class_name === this.printClass) &&
+      (this.printSection === 'All' || (s.section || 'A') === this.printSection)
+    );
+
     return `
-      <div class="ec-card">
-        <h3>One-Click A4 Batch Smart ID Cards & Admit Cards</h3>
-        <form onsubmit="EduCoreAcademicPro.generatePrintBatch(event)" style="margin-top:10px">
-          <div class="ec-grid">
-            <div><label>Document Type</label><select name="batchType" onchange="document.getElementById('bpExamBox').style.display=this.value==='admit_card'?'block':'none'"><option value="id_card">Smart ID Cards (A4 Grid with Photo & QR)</option><option value="admit_card">Exam Admit Cards (with Photo & Subjects)</option></select></div>
-            <div><label>Class</label><select name="className"><option value="All">All Classes</option>${['Class 6','Class 7','Class 8','Class 9','Class 10','Class 11','Class 12'].map(c => `<option>${c}</option>`).join('')}</select></div>
-            <div><label>Section</label><input name="section" value="All"></div>
-            <div id="bpExamBox" style="display:none"><label>Examination</label><select name="examId">${(h.exams || []).map(e => `<option value="${e.id}">${esc(e.exam_name)} (${esc(e.class_name)})</option>`).join('') || '<option value="">Create Exam First</option>'}</select></div>
-          </div>
-          <button class="btn btn-primary">Generate A4 Print Sheet</button>
-        </form>
+      <div class="ec-card" style="background:linear-gradient(120deg,#F3F8FF 0%,#EAF7F3 100%);border-color:#D6E4F0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+        <div>
+          <h3 style="margin:0">Admit Cards, Exam Seat Plan & Smart ID Cards</h3>
+          <small style="color:var(--ec-muted)">রুম/বেঞ্চ অনুযায়ী সিট প্ল্যান, বোর্ড-স্ট্যান্ডার্ড অ্যাডমিট কার্ড এবং QR-ভেরিফাইড A4 আইডি কার্ড প্রিন্ট করুন</small>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreAcademicPro.showAdmitSettings=!EduCoreAcademicPro.showAdmitSettings;window.EC.renderApp()">${this.showAdmitSettings ? '✕ Close Settings' : '⚙ Admit Card Settings'}</button>
       </div>
+
+      ${this.showAdmitSettings ? `
+        <div class="ec-card" style="border-left:4px solid var(--ec-gold)">
+          <h4 style="margin-bottom:8px">O Exam Admit Card Settings (প্রবেশপত্র সেটিংস)</h4>
+          <form onsubmit="EduCoreAcademicPro.saveAdmitSettings(event)">
+            <label>Instructions on Admit Card (পরীক্ষার্থীদের প্রতি নির্দেশাবলি)</label>
+            <textarea name="instructions" rows="3" style="margin-bottom:10px">${esc(admCfg.instructions || '')}</textarea>
+            <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px">
+              <label class="chk"><input type="checkbox" name="showSubjects" ${Number(admCfg.show_subjects)!==0?'checked':''}> Show Subjects</label>
+              <label class="chk"><input type="checkbox" name="showPhoto" ${Number(admCfg.show_photo)!==0?'checked':''}> Show Photo</label>
+              <label class="chk"><input type="checkbox" name="showQr" ${Number(admCfg.show_qr)!==0?'checked':''}> Show QR Verification</label>
+            </div>
+            <button class="btn btn-primary btn-sm" type="submit">Save Admit Settings</button>
+          </form>
+        </div>` : ''}
+
+      <div class="ec-card">
+        <form onsubmit="EduCoreAcademicPro.generatePrintBatch(event)">
+          <div class="ec-grid">
+            <div>
+              <label>Document Type</label>
+              <select name="batchType" onchange="EduCoreAcademicPro.printBatchType=this.value;window.EC.renderApp()">
+                <option value="admit_card" ${this.printBatchType==='admit_card'?'selected':''}>Exam Admit Cards (with Photo & QR)</option>
+                <option value="seat_plan" ${this.printBatchType==='seat_plan'?'selected':''}>Exam Seat Plan (Desk Stickers & Room Chart)</option>
+                <option value="id_card" ${this.printBatchType==='id_card'?'selected':''}>Smart ID Cards (A4 Grid with Photo & QR)</option>
+              </select>
+            </div>
+            <div>
+              <label>Class</label>
+              <select name="className" onchange="EduCoreAcademicPro.printClass=this.value;EduCoreAcademicPro.printPickedIds=[];window.EC.renderApp()">
+                ${clsList.map(c => `<option value="${esc(c)}" ${this.printClass===c?'selected':''}>${esc(c)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label>Section</label>
+              <input name="section" value="${esc(this.printSection)}" onchange="EduCoreAcademicPro.printSection=this.value;EduCoreAcademicPro.printPickedIds=[];window.EC.renderApp()">
+            </div>
+            ${this.printBatchType !== 'id_card' ? `
+              <div><label>Examination</label><select name="examId">${(h.exams || []).map(e => `<option value="${e.id}">${esc(e.exam_name)} (${esc(e.class_name)})</option>`).join('') || '<option value="">Default Term Exam</option>'}</select></div>
+            ` : ''}
+          </div>
+
+          ${this.printBatchType === 'seat_plan' ? `
+            <div class="ec-grid" style="background:#FAF7F1;padding:12px;border-radius:6px;border:1px solid #E5D9BF;margin-bottom:12px">
+              <div><label>Room Name / No (রুম নম্বর)</label><input value="${esc(this.seatRoom)}" onchange="EduCoreAcademicPro.seatRoom=this.value"></div>
+              <div><label>Starting Seat No (শুরুর সিট)</label><input type="number" min="1" value="${this.seatStart}" onchange="EduCoreAcademicPro.seatStart=Number(this.value)"></div>
+              <div><label>Students Per Bench</label><select onchange="EduCoreAcademicPro.seatPerBench=Number(this.value)"><option value="1" ${this.seatPerBench===1?'selected':''}>1 per bench</option><option value="2" ${this.seatPerBench===2?'selected':''}>2 per bench</option><option value="3" ${this.seatPerBench===3?'selected':''}>3 per bench</option></select></div>
+              <div><label>Seat Plan Print Format</label><select onchange="EduCoreAcademicPro.seatMode=this.value"><option value="stickers" ${this.seatMode==='stickers'?'selected':''}>Desk Stickers (বেঞ্চ স্টিকার)</option><option value="chart" ${this.seatMode==='chart'?'selected':''}>Room Door Chart (রুম চার্ট)</option></select></div>
+            </div>` : ''}
+
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+            <small style="color:var(--ec-muted)">Matched students: <b>${filtered.length}</b> • ${this.printPickedIds.length ? `Selected: <b>${this.printPickedIds.length}</b>` : 'All matched students will be printed'}</small>
+            <button class="btn btn-primary" type="submit">Generate A4 Print Sheet</button>
+          </div>
+        </form>
+
+        <div class="ec-table-wrap" style="max-height:230px;overflow-y:auto">
+          <table>
+            <thead><tr><th><input type="checkbox" style="width:auto" onchange="EduCoreAcademicPro.toggleAllPrint(this.checked)"></th><th>ID</th><th>Name</th><th>Class / Sec</th><th>Roll</th></tr></thead>
+            <tbody>
+              ${filtered.slice(0, 120).map(s => `<tr>
+                <td><input type="checkbox" style="width:auto" ${this.printPickedIds.includes(s.id)?'checked':''} onchange="EduCoreAcademicPro.toggleOnePrint('${s.id}',this.checked)"></td>
+                <td><b>${esc(s.student_uid)}</b></td><td>${esc(s.name)}</td><td>${esc(s.class_name)} (${esc(s.section||'A')})</td><td>${s.roll}</td>
+              </tr>`).join('') || '<tr><td colspan="5">No matching students.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="ec-card">
         <h3>Print Batches History</h3>
         <div class="ec-table-wrap" style="margin-top:8px"><table>
@@ -481,7 +581,7 @@ window.EduCoreAcademicPro = {
     return `
       <div class="ec-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-          <div><h3>System Verification Tests</h3><small style="color:var(--ec-muted)">Tests Auto ID, Photo table isolation, Promotion guards, Tenant isolation & BD Exam rules.</small></div>
+          <div><h3>System Verification Tests</h3><small style="color:var(--ec-muted)">Tests Auto ID, Photo Sync, Promotion guards, Tenant isolation & BD Exam rules.</small></div>
           <button class="btn btn-primary" onclick="EduCoreAcademicPro.runTests()">Run Verification Tests</button>
         </div>
         ${tr ? `<div class="ec-table-wrap" style="margin-top:12px"><table><thead><tr><th>Scenario</th><th>Expected</th><th>Actual</th><th>Status</th></tr></thead><tbody>${tr.map(t => `<tr><td>${esc(t.name)}</td><td>${esc(t.expected)}</td><td>${esc(t.actual)}</td><td><span class="badge ${t.ok ? 'badge-ok' : 'badge-err'}">${t.ok ? 'PASS' : 'FAIL'}</span></td></tr>`).join('')}</tbody></table></div>` : ''}
@@ -494,6 +594,40 @@ window.EduCoreAcademicPro = {
     if (!checked) this.selectedPromoIds = this.selectedPromoIds.filter(x => x !== id);
   },
 
+  toggleAllPrint(ck) {
+    const filtered = (this.hub.students || []).filter(s =>
+      (this.printClass === 'All' || s.class_name === this.printClass) &&
+      (this.printSection === 'All' || (s.section || 'A') === this.printSection)
+    );
+    this.printPickedIds = ck ? filtered.map(s => s.id) : [];
+    window.EC.renderApp();
+  },
+
+  toggleOnePrint(id, ck) {
+    if (ck && !this.printPickedIds.includes(id)) this.printPickedIds.push(id);
+    if (!ck) this.printPickedIds = this.printPickedIds.filter(x => x !== id);
+    window.EC.renderApp();
+  },
+
+  async saveAdmitSettings(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await window.EC.api('/api/academic-pro/admit-settings', {
+        method: 'POST',
+        body: JSON.stringify({
+          instructions: fd.get('instructions'),
+          showSubjects: fd.has('showSubjects'),
+          showPhoto: fd.has('showPhoto'),
+          showQr: fd.has('showQr')
+        })
+      });
+      this.toast('Admit Card settings saved!');
+      await this.ensureHub(true);
+      window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+
   async createStudent(e) {
     e.preventDefault();
     try {
@@ -501,10 +635,10 @@ window.EduCoreAcademicPro = {
       if (this.draftPhoto) payload.photoData = this.draftPhoto;
       const res = await window.EC.api('/api/academic-pro/students', { method: 'POST', body: JSON.stringify(payload) });
       this.draftPhoto = '';
-      alert(`Student Added! Auto ID: ${res.studentCode} • Roll: ${res.roll}`);
+      this.toast(`Student Added! Auto ID: ${res.studentCode} • Roll: ${res.roll}`);
       await this.ensureHub(true);
       await window.EC.refreshData();
-    } catch (err) { alert(err.message); }
+    } catch (err) { this.toast(err.message, 'err'); }
   },
 
   async saveFolderEdit(e, id) {
@@ -514,17 +648,20 @@ window.EduCoreAcademicPro = {
       if (this.draftPhoto) payload.photoData = this.draftPhoto;
       await window.EC.api('/api/academic-pro/students/' + id, { method: 'PATCH', body: JSON.stringify(payload) });
       this.draftPhoto = '';
-      alert('Profile Updated!');
+      this.toast('Profile Updated!');
       await this.openStudent(id, this.detailTab);
       await this.ensureHub(true);
       await window.EC.refreshData();
-    } catch (err) { alert(err.message); }
+    } catch (err) { this.toast(err.message, 'err'); }
   },
 
   async toggleStatus(id, status) {
-    await window.EC.api('/api/academic-pro/students/' + id + '/status', { method: 'PATCH', body: JSON.stringify({ status }) });
-    await this.ensureHub(true);
-    await window.EC.refreshData();
+    try {
+      await window.EC.api('/api/academic-pro/students/' + id + '/status', { method: 'PATCH', body: JSON.stringify({ status }) });
+      this.toast(`Status updated to ${status}`);
+      await this.ensureHub(true);
+      await window.EC.refreshData();
+    } catch (err) { this.toast(err.message, 'err'); }
   },
 
   async autoSetupExam(e) {
@@ -532,19 +669,22 @@ window.EduCoreAcademicPro = {
     try {
       const res = await window.EC.api('/api/academic-pro/auto-setup-exam', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
       if (typeof BDExam !== 'undefined') BDExam.cfg = null;
-      alert(`Exam Created & ${res.addedSubjects} Board Subjects Auto-Configured!`);
+      if (window.EduCoreExamSuite) EduCoreExamSuite.meta = null;
+      this.toast(`Exam Created & ${res.addedSubjects} Board Subjects Configured!`);
       await this.ensureHub(true);
       window.EC.renderApp();
-    } catch (err) { alert(err.message); }
+    } catch (err) { this.toast(err.message, 'err'); }
   },
 
-  jumpToExam(examId, subTab) {
-    if (typeof BDExam !== 'undefined') {
-      BDExam.cfg = null;
-      BDExam.sel.examId = examId;
-      BDExam.subTab = subTab;
+  jumpToExam(cls, examName, year, targetTab) {
+    if (window.EduCoreExamSuite) {
+      EduCoreExamSuite.f.className = cls;
+      EduCoreExamSuite.f.examName = examName;
+      EduCoreExamSuite.f.year = year || '2026';
+      EduCoreExamSuite.sheet = null;
+      EduCoreExamSuite.repData = null;
     }
-    window.EC.S.tab = 'exams';
+    window.EC.S.tab = targetTab;
     window.EC.renderApp();
   },
 
@@ -557,7 +697,7 @@ window.EduCoreAcademicPro = {
   },
 
   async runPromotion() {
-    if (!this.selectedPromoIds.length) return alert('Select at least one student');
+    if (!this.selectedPromoIds.length) return this.toast('Select at least one student', 'err');
     if (!confirm(`Promote ${this.selectedPromoIds.length} students?`)) return;
     try {
       const res = await window.EC.api('/api/academic-pro/promote', {
@@ -568,18 +708,24 @@ window.EduCoreAcademicPro = {
           toSection: this.promoToSection, keepRoll: this.promoKeepRoll, studentIds: this.selectedPromoIds
         })
       });
-      alert(`Promoted ${res.promotedCount} students to ${res.toClass} (${res.toSession})!`);
+      this.toast(`Promoted ${res.promotedCount} students to ${res.toClass} (${res.toSession})!`);
       await this.ensureHub(true);
       await window.EC.refreshData();
-    } catch (err) { alert(err.message); }
+    } catch (err) { this.toast(err.message, 'err'); }
   },
 
   async generatePrintBatch(e) {
     e.preventDefault();
     try {
-      const data = await window.EC.api('/api/academic-pro/print-batch', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+      const body = Object.fromEntries(new FormData(e.target));
+      if (this.printPickedIds.length) body.studentIds = this.printPickedIds;
+      const data = await window.EC.api('/api/academic-pro/print-batch', { method: 'POST', body: JSON.stringify(body) });
       const { S, esc, renderApp } = window.EC;
       const t = data.tenant, brand = esc(t.brand_color || '#0B1F3A');
+      const sigs = data.signatures || [];
+      const ecSig = sigs.find(x => String(x.role_title).toLowerCase().includes('controller'))?.signer_name || 'Exam Controller';
+      const prSig = sigs.find(x => String(x.role_title).toLowerCase().includes('principal'))?.signer_name || t.principal_name || 'Principal / Headmaster';
+      const admCfg = data.admitSettings || { instructions: '', show_subjects: 1, show_photo: 1, show_qr: 1 };
 
       if (data.batchType === 'id_card') {
         S.printHtml = `
@@ -590,11 +736,66 @@ window.EduCoreAcademicPro = {
               ${data.students.map((s, idx) => this.buildSmartIdCardHtml(t, s, data.photoMap?.[s.id] || '', `${data.serialPrefix}-${String(idx + 1).padStart(3, '0')}`)).join('')}
             </div>
           </div>`;
+      } else if (data.batchType === 'seat_plan') {
+        const examName = data.exam ? data.exam.exam_name : 'TERM EXAMINATION';
+        const room = this.seatRoom || 'Room-101';
+        const startNo = Math.max(1, Number(this.seatStart || 1));
+        const perBench = Math.max(1, Number(this.seatPerBench || 2));
+
+        if (this.seatMode === 'chart') {
+          S.printHtml = `
+            <style>@page{size:A4 portrait;margin:10mm}</style>
+            <div id="printZone" style="padding:10px">
+              <div style="text-align:center;border-bottom:2px solid ${brand};padding-bottom:8px;margin-bottom:12px">
+                <h2 style="margin:0;color:${brand}">${esc(t.name)}</h2>
+                <div style="font-size:14px;font-weight:700;margin-top:4px">EXAMINATION SEAT PLAN — ${esc(examName)}</div>
+                <div style="font-size:13px;margin-top:2px">Room: <b>${esc(room)}</b> &nbsp;|&nbsp; Total Examinees: <b>${data.students.length}</b> &nbsp;|&nbsp; Per Bench: <b>${perBench}</b></div>
+              </div>
+              <table>
+                <thead><tr><th>Seat No</th><th>Bench</th><th>Student ID</th><th>Name</th><th>Class & Sec</th><th>Roll</th><th>Signature</th></tr></thead>
+                <tbody>
+                  ${data.students.map((s, idx) => {
+                    const seatNo = startNo + idx;
+                    const benchNo = Math.floor(idx / perBench) + 1;
+                    return `<tr><td><b>#${seatNo}</b></td><td>Bench ${benchNo}</td><td>${esc(s.student_uid)}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.class_name)} (${esc(s.section||'A')})</td><td><b>${s.roll}</b></td><td style="width:110px"></td></tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>`;
+        } else {
+          S.printHtml = `
+            <style>@page{size:A4 portrait;margin:8mm}.seat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}</style>
+            <div id="printZone">
+              <div style="margin-bottom:8px;font-size:11px;color:#475569">Room: <b>${esc(room)}</b> • Batch: <b>${esc(data.serialPrefix)}</b> • Total Slips: <b>${data.students.length}</b></div>
+              <div class="seat-grid">
+                ${data.students.map((s, idx) => {
+                  const seatNo = startNo + idx;
+                  const benchNo = Math.floor(idx / perBench) + 1;
+                  const ph = data.photoMap?.[s.id] || '';
+                  return `
+                    <div style="border:1.5px solid ${brand};border-radius:6px;padding:10px;background:#FFF;break-inside:avoid;page-break-inside:avoid">
+                      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid ${brand};padding-bottom:5px;margin-bottom:7px">
+                        <div style="min-width:0"><b style="font-size:12px;color:${brand};display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.name)}</b><small style="font-size:10px">${esc(examName)}</small></div>
+                        <span style="background:${brand};color:#FFF;padding:3px 9px;border-radius:4px;font-weight:700;font-size:12px;white-space:nowrap">SEAT #${seatNo}</span>
+                      </div>
+                      <div style="display:flex;gap:10px;align-items:center">
+                        <img src="${this.avatarUrl(ph, s.name)}" style="width:46px;height:54px;object-fit:cover;border:1px solid #CBD5E1;border-radius:4px">
+                        <div style="font-size:11.5px;line-height:1.45">
+                          <div><b style="font-size:12.5px">${esc(s.name)}</b></div>
+                          <div>ID: <b>${esc(s.student_uid)}</b> • Roll: <b style="font-size:13px">${s.roll}</b></div>
+                          <div>${esc(s.class_name)} (${esc(s.section||'A')}) • <b>${esc(room)} (Bench ${benchNo})</b></div>
+                        </div>
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>`;
+        }
       } else {
         const examName = data.exam ? data.exam.exam_name : 'TERM EXAMINATION';
-        const subjList = (data.subjects || []).map(x => esc(x.subject_name)).join(', ') || 'As per routine';
+        const subjList = (data.subjects || []).map(x => `${esc(x.subject_name)}${x.subject_code ? ` (${esc(x.subject_code)})` : ''}`).join(', ') || 'As per examination routine';
         S.printHtml = `
-          <style>@page{size:A4 portrait;margin:10mm}.adm-card{border:2px solid ${brand};border-radius:6px;padding:16px;margin-bottom:16px;background:#FFF;break-inside:avoid;page-break-inside:avoid}</style>
+          <style>@page{size:A4 portrait;margin:9mm}.adm-card{border:2px solid ${brand};border-radius:6px;padding:15px;margin-bottom:16px;background:#FFF;break-inside:avoid;page-break-inside:avoid}</style>
           <div id="printZone">
             ${data.students.map((s, idx) => {
               const serial = `${data.serialPrefix}-${String(idx + 1).padStart(3, '0')}`;
@@ -606,29 +807,30 @@ window.EduCoreAcademicPro = {
                     <img src="/logo.svg" style="width:44px;height:44px">
                     <div style="text-align:center;flex:1">
                       <h3 style="margin:0;color:${brand}">${esc(t.name)}</h3>
-                      <b style="font-size:13px">EXAMINATION ADMIT CARD — ${esc(examName)}</b><br>
+                      <div style="display:inline-block;background:${brand};color:#FFF;padding:2px 12px;border-radius:4px;font-size:12px;font-weight:700;margin-top:3px">EXAMINATION ADMIT CARD — ${esc(examName)}</div><br>
                       <small>Serial: ${esc(serial)} | EIIN: ${esc(t.eiin || 'N/A')}</small>
                     </div>
-                    <img src="${this.avatarUrl(ph, s.name)}" style="width:56px;height:66px;object-fit:cover;border:1.5px solid ${brand};border-radius:4px">
+                    ${Number(admCfg.show_photo) !== 0 ? `<img src="${this.avatarUrl(ph, s.name)}" style="width:58px;height:68px;object-fit:cover;border:1.5px solid ${brand};border-radius:4px">` : ''}
                   </div>
-                  <div style="display:grid;grid-template-columns:1.3fr 1fr auto;gap:8px;align-items:center">
+                  <div style="display:grid;grid-template-columns:1.35fr 1fr auto;gap:8px;align-items:center">
                     <div style="font-size:12.5px;line-height:1.6">
-                      <div><b>Name:</b> ${esc(s.name)}</div>
+                      <div><b>Name:</b> ${esc(s.name)} ${s.name_bn ? `(${esc(s.name_bn)})` : ''}</div>
                       <div><b>Student ID:</b> ${esc(s.student_uid)}</div>
-                      <div><b>Guardian:</b> ${esc(s.guardian_phone)}</div>
+                      <div><b>Father / Mother:</b> ${esc(s.father_name || '-')} / ${esc(s.mother_name || '-')}</div>
                     </div>
                     <div style="font-size:12.5px;line-height:1.6">
-                      <div><b>Class:</b> ${esc(s.class_name)} (${esc(s.section)})</div>
-                      <div><b>Exam Roll:</b> <b style="font-size:14px">${s.roll}</b></div>
-                      <div><b>Group:</b> ${esc(s.group_name)}</div>
+                      <div><b>Class:</b> ${esc(s.class_name)} (${esc(s.section||'A')})</div>
+                      <div><b>Exam Roll:</b> <b style="font-size:14.5px;color:${brand}">${s.roll}</b></div>
+                      <div><b>Group:</b> ${esc(s.group_name||'General')}</div>
                     </div>
-                    <img src="${qr}" style="width:58px;height:58px;border:1px solid #CBD5E1;padding:2px">
+                    ${Number(admCfg.show_qr) !== 0 ? `<img src="${qr}" style="width:58px;height:58px;border:1px solid #CBD5E1;padding:2px">` : ''}
                   </div>
-                  <div style="margin-top:8px;font-size:12px;background:#F8FAFC;padding:6px 8px;border:1px solid #E2E8F0;border-radius:4px"><b>Subjects:</b> ${subjList}</div>
+                  ${Number(admCfg.show_subjects) !== 0 ? `<div style="margin-top:8px;font-size:11.8px;background:#F8FAFC;padding:6px 8px;border:1px solid #E2E8F0;border-radius:4px"><b>Subjects:</b> ${subjList}</div>` : ''}
+                  ${admCfg.instructions ? `<div style="margin-top:6px;font-size:11px;color:#475569;white-space:pre-line">${esc(admCfg.instructions)}</div>` : ''}
                   <div style="display:flex;justify-content:space-between;margin-top:24px;font-size:11.5px;color:#334155">
-                    <span>Examinee Signature</span>
-                    <span>Exam Controller</span>
-                    <span><b>${esc(t.principal_name || 'Principal / Headmaster')}</b></span>
+                    <span style="border-top:1px solid #94A3B8;padding-top:2px">Examinee Signature</span>
+                    <span style="border-top:1px solid #94A3B8;padding-top:2px">${esc(ecSig)}</span>
+                    <span style="border-top:1px solid #94A3B8;padding-top:2px"><b>${esc(prSig)}</b></span>
                   </div>
                 </div>`;
             }).join('')}
@@ -636,7 +838,7 @@ window.EduCoreAcademicPro = {
       }
       await this.ensureHub(true);
       renderApp();
-    } catch (err) { alert(err.message); }
+    } catch (err) { this.toast(err.message, 'err'); }
   },
 
   async runTests() {
