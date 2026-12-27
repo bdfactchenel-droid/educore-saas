@@ -652,7 +652,7 @@ async function renderSchoolWebsite(c: any, sub: string) {
 
 app.get('/s/:sub', (c) => renderSchoolWebsite(c, c.req.param('sub')));
 app.get('/', async (c) => { const h = c.req.header('host') || '', sub = h.split('.')[0]; if (sub && sub !== 'www' && sub !== 'app' && !h.includes('workers.dev') && !h.includes('localhost')) { if (await c.env.DB.prepare('SELECT subdomain FROM tenants WHERE subdomain = ?').bind(sub).first()) return renderSchoolWebsite(c, sub); } return c.redirect('/app.html'); });
-
+app.route('/', publicSiteApp);
 async function buildTenantSnapshot(db: D1Database, tid: string) {
   const [students, fees, ledger, marks, staff, routines, notices, exams, structures, certificates] = await Promise.all([
     db.prepare('SELECT * FROM students WHERE tenant_id = ?').bind(tid).all(),
