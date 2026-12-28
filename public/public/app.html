@@ -304,7 +304,7 @@ async function delCustomRec(id){try{await api('/api/school/custom-records/'+id,{
 async function addBranch(e){e.preventDefault();try{await api('/api/school/branches',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});showToast('Added!');e.target.reset();refreshData();}catch(err){showToast(err.message,'err');}}
 async function sendTicket(e){e.preventDefault();try{await api('/api/school/tickets',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});showToast('Sent!');e.target.reset();refreshData();}catch(err){showToast(err.message,'err');}}
 async function dlSchoolBackup(e){e.preventDefault();try{const data=await api('/api/school/export-backup');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)]));a.download='backup.json';a.click();showToast('Downloaded!');}catch(err){showToast(err.message,'err');}}
-
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();
 </script>
 </body>
