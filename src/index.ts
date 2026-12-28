@@ -896,7 +896,7 @@ app.get('/api/public/:sub/result', async (c) => {
   }
   return c.json({ school: t.name, results });
 });
-
+app.route('/', pwaIconsApp);
 app.route('/', publicSiteApp);
 app.all('/api/*', (c) => c.json({ error: 'Route not found: ' + c.req.path }, 404));
 
