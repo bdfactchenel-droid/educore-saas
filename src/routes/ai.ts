@@ -66,7 +66,6 @@ async function callHybridAI(env: AIEnv['Bindings'], tid: string, messages: { rol
   const apiKey = String(cfg?.api_key || '').trim();
   const modelName = String(cfg?.model_name || '').trim();
 
-  // 1. Optional Free External Providers (Gemini, Groq, OpenRouter)
   if (apiKey && provider === 'gemini') {
     try {
       const m = modelName || 'gemini-2.5-flash';
@@ -74,7 +73,7 @@ async function callHybridAI(env: AIEnv['Bindings'], tid: string, messages: { rol
       const contents = messages.filter(x => x.role !== 'system').map(x => ({ role: x.role === 'assistant' ? 'model' : 'user', parts: [{ text: x.content }] }));
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents, generationConfig: { maxOutputTokens: maxTokens, temperature: 0.6 } })
+        body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents, generationConfig: { maxOutputTokens: maxTokens, temperature: 0.4 } })
       });
       if (r.ok) {
         const d: any = await r.json();
@@ -91,7 +90,7 @@ async function callHybridAI(env: AIEnv['Bindings'], tid: string, messages: { rol
       const r = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model: m, messages, max_tokens: maxTokens, temperature: 0.6 })
+        body: JSON.stringify({ model: m, messages, max_tokens: maxTokens, temperature: 0.4 })
       });
       if (r.ok) {
         const d: any = await r.json();
@@ -101,7 +100,6 @@ async function callHybridAI(env: AIEnv['Bindings'], tid: string, messages: { rol
     } catch {}
   }
 
-  // 2. Built-in Free Cloudflare Workers AI (Automatic multi-model fallback)
   if (env.AI) {
     const candidates = Array.from(new Set([
       provider === 'workers_ai' && modelName ? modelName : '@cf/zai-org/glm-4.7-flash',
@@ -119,6 +117,105 @@ async function callHybridAI(env: AIEnv['Bindings'], tid: string, messages: { rol
   }
 
   return { text: '', engine: 'local_fallback' };
+}
+
+async function callVisionAI(env: AIEnv['Bindings'], tid: string, prompt: string, dataUrl: string, mimeType = 'image/jpeg', maxTokens = 2000) {
+  const cfg = await safeFirst(env.DB, 'SELECT * FROM ai_settings WHERE tenant_id = ?', tid);
+  const provider = cfg?.provider || 'workers_ai';
+  const apiKey = String(cfg?.api_key || '').trim();
+  const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+
+  // 1. Gemini supports both Images and PDFs natively with strong Bangla+English OCR
+  if (apiKey && provider === 'gemini') {
+    try {
+      const m = cfg?.model_name || 'gemini-2.5-flash';
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType, data: base64 } }] }],
+          generationConfig: { maxOutputTokens: maxTokens, temperature: 0.2 }
+        })
+      });
+      if (r.ok) {
+        const d: any = await r.json();
+        const txt = d?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (txt) return { text: txt, engine: `Gemini Vision (${m})` };
+      }
+    } catch {}
+  }
+
+  // 2. Groq / OpenRouter Vision (for images)
+  if (apiKey && (provider === 'groq' || provider === 'openrouter') && mimeType.startsWith('image/')) {
+    try {
+      const url = provider === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions';
+      const m = provider === 'groq' ? 'meta-llama/llama-4-scout-17b-16e-instruct' : (cfg?.model_name || 'google/gemma-3-27b-it:free');
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model: m,
+          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: dataUrl } }] }],
+          max_tokens: maxTokens,
+          temperature: 0.2
+        })
+      });
+      if (r.ok) {
+        const d: any = await r.json();
+        const txt = d?.choices?.[0]?.message?.content;
+        if (txt) return { text: txt, engine: `${provider.toUpperCase()} Vision` };
+      }
+    } catch {}
+  }
+
+  // 3. Built-in Cloudflare Workers AI Vision fallback
+  if (env.AI && mimeType.startsWith('image/')) {
+    const visionModels = [
+      '@cf/meta/llama-4-scout-17b-16e-instruct',
+      '@cf/google/gemma-3-12b-it',
+      '@cf/mistralai/mistral-small-3.1-24b-instruct'
+    ];
+    for (const m of visionModels) {
+      try {
+        const res: any = await env.AI.run(m, {
+          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: dataUrl } }] }],
+          max_tokens: maxTokens
+        });
+        const txt = res?.response || res?.choices?.[0]?.message?.content || '';
+        if (txt && String(txt).trim()) return { text: String(txt).trim(), engine: `Workers AI Vision (${m.split('/').pop()})` };
+      } catch {}
+    }
+
+    // Llama 3.2 11B Vision (byte-array format + auto-agree Meta license once)
+    try {
+      const bytes = Array.from(Uint8Array.from(atob(base64), ch => ch.charCodeAt(0)));
+      try {
+        const res: any = await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', { image: bytes, prompt, max_tokens: maxTokens });
+        const txt = res?.response || res?.description || '';
+        if (txt) return { text: String(txt).trim(), engine: 'Workers AI (llama-3.2-11b-vision)' };
+      } catch {
+        await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', { prompt: 'agree' }).catch(() => {});
+        const res: any = await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', { image: bytes, prompt, max_tokens: maxTokens });
+        const txt = res?.response || res?.description || '';
+        if (txt) return { text: String(txt).trim(), engine: 'Workers AI (llama-3.2-11b-vision)' };
+      }
+    } catch {}
+  }
+
+  return { text: '', engine: 'none' };
+}
+
+function extractJsonBlock(raw: string, expectArray = false) {
+  const cleaned = String(raw || '').replace(/```json|```/gi, '').trim();
+  const openChar = expectArray ? '[' : '{';
+  const closeChar = expectArray ? ']' : '}';
+  const start = cleaned.indexOf(openChar), end = cleaned.lastIndexOf(closeChar);
+  if (start === -1 || end === -1 || end <= start) return null;
+  try {
+    return JSON.parse(cleaned.slice(start, end + 1));
+  } catch {
+    return null;
+  }
 }
 
 aiApp.get('/hub', async (c) => {
@@ -216,15 +313,7 @@ Return ONLY a valid JSON array (no extra text) of objects with keys:
     { role: 'user', content: prompt }
   ], 2000);
 
-  let questions: any[] = [];
-  if (out.text) {
-    try {
-      const cleaned = out.text.replace(/```json|```/gi, '').trim();
-      const start = cleaned.indexOf('['), end = cleaned.lastIndexOf(']');
-      if (start !== -1 && end !== -1) questions = JSON.parse(cleaned.slice(start, end + 1));
-    } catch {}
-  }
-
+  let questions: any[] = extractJsonBlock(out.text, true) || [];
   if (!Array.isArray(questions) || !questions.length) {
     questions = Array.from({ length: count }, (_, idx) => ({
       questionText: `${b.subjectName} (${b.topic || b.chapter || b.className}) — Sample ${qType} Question #${idx + 1}`,
@@ -272,15 +361,9 @@ aiApp.post('/draft-notice', async (c) => {
   ], 900);
 
   let title = b.topic, body = out.text;
-  try {
-    const cleaned = out.text.replace(/```json|```/gi, '').trim();
-    const s = cleaned.indexOf('{'), e = cleaned.lastIndexOf('}');
-    if (s !== -1 && e !== -1) {
-      const parsed = JSON.parse(cleaned.slice(s, e + 1));
-      if (parsed.title) title = parsed.title;
-      if (parsed.body) body = parsed.body;
-    }
-  } catch {}
+  const parsed = extractJsonBlock(out.text, false);
+  if (parsed?.title) title = parsed.title;
+  if (parsed?.body) body = parsed.body;
   if (!body) body = `এতদ্বারা ${tenant?.name || 'প্রতিষ্ঠানের'} সংশ্লিষ্ট সকলের অবগতির জন্য জানানো যাচ্ছে যে, ${b.topic}। সকলকে যথাসময়ে নির্দেশনা অনুসরণ করার অনুরোধ করা হলো।`;
   return c.json({ title, body, engine: out.engine });
 });
@@ -305,15 +388,9 @@ aiApp.post('/lesson-plan', async (c) => {
   ], 1200);
 
   let plan = out.text, homework = `${b.topic} — অনুশীলন ও মূল পয়েন্টসমূহ খাতায় লিখে আনবে।`;
-  try {
-    const cleaned = out.text.replace(/```json|```/gi, '').trim();
-    const s = cleaned.indexOf('{'), e = cleaned.lastIndexOf('}');
-    if (s !== -1 && e !== -1) {
-      const parsed = JSON.parse(cleaned.slice(s, e + 1));
-      if (parsed.plan) plan = parsed.plan;
-      if (parsed.homework) homework = parsed.homework;
-    }
-  } catch {}
+  const parsed = extractJsonBlock(out.text, false);
+  if (parsed?.plan) plan = parsed.plan;
+  if (parsed?.homework) homework = parsed.homework;
   if (!plan) plan = `পাঠের উদ্দেশ্য: ${b.topic} সম্পর্কে ধারণা স্পষ্ট করা।\n১০ মি.: পূর্বজ্ঞান যাচাই\n২০ মি.: মূল আলোচনা ও উদাহরণ\n১০ মি.: মূল্যায়ন ও প্রশ্নোত্তর।`;
   return c.json({ plan, homework, engine: out.engine });
 });
@@ -325,4 +402,101 @@ aiApp.post('/post-diary', async (c) => {
   await c.env.DB.prepare('INSERT INTO diaries (id, tenant_id, class_name, subject, homework, diary_date) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(crypto.randomUUID(), u.tenantId, b.className, b.subject, b.homework, b.diaryDate || new Date().toISOString().slice(0, 10)).run();
   return c.json({ success: true });
+});
+
+// ---------- AI DOCUMENT / PDF / SCAN EXTRACTOR FOR STUDENT PROFILES ----------
+aiApp.post('/extract-student', async (c) => {
+  const u = c.get('user');
+  if (!u.tenantId || !isStaff(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const b: any = await c.req.json();
+  const mode = b.mode === 'bulk' ? 'bulk' : 'single';
+  const rawText = String(b.rawText || '').trim().slice(0, 28000);
+  const imageDataUrl = String(b.imageDataUrl || '').trim();
+  const pdfBase64 = String(b.pdfBase64 || '').trim();
+
+  if (!rawText && !imageDataUrl && !pdfBase64) {
+    return c.json({ error: 'কোনো টেক্সট, ছবি বা PDF পাওয়া যায়নি।' }, 400);
+  }
+
+  const singleSchema = `{
+    "name": "Student full name in English (if only Bangla, transliterate or leave empty)",
+    "nameBn": "শিক্ষার্থীর নাম বাংলায় (if available)",
+    "regNo": "",
+    "className": "Class e.g. SIX, SEVEN, EIGHT, NINE, TEN, Class 6..10",
+    "section": "A/B/C",
+    "shift": "Day or Morning",
+    "groupName": "GENERAL/Science/Humanities/Business",
+    "roll": "",
+    "sessionYear": "4-digit year e.g. 2026 or 2027",
+    "dob": "YYYY-MM-DD format if found",
+    "gender": "Male or Female",
+    "bloodGroup": "A+/B+/O+/AB+ etc or empty",
+    "religion": "Islam/Hindu/Christian/Buddhist/Other",
+    "birthRegNo": "17-digit Birth Registration or NID number",
+    "fatherName": "Father name in English",
+    "fatherNameBn": "পিতার নাম বাংলায়",
+    "fatherNid": "Father NID number",
+    "fatherDob": "YYYY-MM-DD",
+    "fatherOccupation": "",
+    "fatherOccupationBn": "",
+    "fatherPhone": "",
+    "motherName": "Mother name in English",
+    "motherNameBn": "মাতার নাম বাংলায়",
+    "motherNid": "Mother NID number",
+    "motherDob": "YYYY-MM-DD",
+    "motherOccupation": "",
+    "motherOccupationBn": "",
+    "motherPhone": "",
+    "guardianName": "",
+    "guardianPhone": "11-digit BD mobile e.g. 017XXXXXXXX",
+    "villageBn": "গ্রাম",
+    "postOfficeBn": "পোস্ট অফিস",
+    "upazila": "",
+    "district": "",
+    "presentAddress": "",
+    "permanentAddress": "",
+    "previousInstitution": ""
+  }`;
+
+  const bulkSchema = `JSON array of student objects with keys: name, nameBn, studentUid, regNo, className, section, shift, groupName, roll, sessionYear, gender, religion, category, guardianPhone, fatherName, fatherNameBn, fatherNid, motherName, motherNameBn, motherNid, dob, bloodGroup, birthRegNo, presentAddress, villageBn, postOfficeBn, upazila, district.`;
+
+  const prompt = mode === 'bulk'
+    ? `Extract ALL students from this Bangladeshi school document/list (supports both Bengali বাংলা and English, birth certificates, admission lists, e-SIF, or tables). Return ONLY a valid ${bulkSchema}. Do not invent missing students or fake data. Normalize dates to YYYY-MM-DD where possible.`
+    : `Extract student & parent details from this Bangladeshi Birth Certificate, NID card, Admission Form, or Certificate (supports both Bengali বাংলা and English). Notice if it is a Birth Certificate or NID, extract name/nameBn, dob (YYYY-MM-DD), birthRegNo/NID, fatherName/fatherNameBn, motherName/motherNameBn, and address. Return ONLY a valid JSON object matching this schema (omit or leave "" for unknown fields): ${singleSchema}`;
+
+  let out = { text: '', engine: '' };
+
+  if (pdfBase64) {
+    out = await callVisionAI(c.env, u.tenantId, `${prompt}\n${rawText ? `Extracted text hint:\n${rawText.slice(0, 6000)}` : ''}`, pdfBase64, 'application/pdf', 2600);
+  }
+  if (!out.text && imageDataUrl) {
+    const mime = imageDataUrl.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
+    out = await callVisionAI(c.env, u.tenantId, prompt, imageDataUrl, mime, 2400);
+  }
+  if (!out.text && rawText) {
+    out = await callHybridAI(c.env, u.tenantId, [
+      { role: 'system', content: 'You are an expert Bangladeshi school data extraction engine. Output strictly valid JSON only—no markdown or commentary.' },
+      { role: 'user', content: `${prompt}\n\nDOCUMENT TEXT:\n${rawText}` }
+    ], 2600);
+  }
+
+  if (!out.text) {
+    return c.json({
+      error: 'ডকুমেন্ট থেকে AI তথ্য পড়তে পারেনি। ছবিটি আরও স্পষ্ট করে তুলুন অথবা AI Copilot -> Settings-এ ফ্রি Gemini API Key যুক্ত করুন।'
+    }, 422);
+  }
+
+  if (mode === 'bulk') {
+    const arr = extractJsonBlock(out.text, true);
+    if (!Array.isArray(arr) || !arr.length) {
+      return c.json({ error: 'PDF/স্ক্যান থেকে শিক্ষার্থী তালিকা আলাদা করা যায়নি।' }, 422);
+    }
+    return c.json({ students: arr, engine: out.engine });
+  } else {
+    const obj = extractJsonBlock(out.text, false);
+    if (!obj || typeof obj !== 'object') {
+      return c.json({ error: 'স্ক্যানকৃত ডকুমেন্ট থেকে JSON প্রোফাইল তৈরি করা যায়নি।' }, 422);
+    }
+    return c.json({ student: obj, engine: out.engine });
+  }
 });
