@@ -276,23 +276,28 @@ studentSuiteApp.patch('/photo/:id', async (c) => {
   return c.json({ success: true });
 });
 
-// Smart Bulk Import (Excel / CSV / AI-Extracted PDF) with full profile fields & single-query UID generation
+// Exact Bulk Import (preserves SID, Section, Phone, and Extracted Photos)
 studentSuiteApp.post('/upload-excel', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, { rows, source } = await c.req.json();
+  const u = c.get('user'), tid = u.tenantId!, { rows, source, updateExisting } = await c.req.json();
   await ensureStudentSchema(c.env.DB);
   await captureAutoBackup(c.env.DB, tid, source === 'pdf' ? 'Pre-PDF-Import' : 'Pre-Excel-Import', u.email, true).catch(() => {});
 
   const { results: existingRows } = await c.env.DB
-    .prepare('SELECT student_uid FROM students WHERE tenant_id = ?')
+    .prepare('SELECT id, student_uid FROM students WHERE tenant_id = ? AND is_deleted = 0')
     .bind(tid)
     .all<any>()
     .catch(() => ({ results: [] }));
-  const existingUids = new Set(existingRows.map((x: any) => String(x.student_uid || '').trim()));
+  const existingMap = new Map<string, string>();
+  const existingUids = new Set<string>();
+  for (const x of existingRows) {
+    const uid = String(x.student_uid || '').trim();
+    if (uid) { existingUids.add(uid); existingMap.set(uid, x.id); }
+  }
 
   const list = (rows || []).slice(0, 300);
   const stmts: D1PreparedStatement[] = [];
   const createdIds: string[] = [];
-  let skipped = 0;
+  let updated = 0, skipped = 0;
 
   for (const r of list) {
     const cleanName = String(r.name || r.nameBn || '').trim();
@@ -300,13 +305,46 @@ studentSuiteApp.post('/upload-excel', async (c) => {
 
     const ses = String(r.sessionYear || new Date().getFullYear()).trim();
     const prefix = yearPrefixOf(ses);
-    let uid = String(r.studentUid || '').trim();
-    if (!uid || existingUids.has(uid)) {
-      if (uid && existingUids.has(uid)) { skipped++; continue; }
-      uid = computeNextUidFromSet(existingUids, prefix);
-    } else {
-      existingUids.add(uid);
+    const providedUid = String(r.studentUid || '').trim();
+    const phone = String(r.guardianPhone || r.fatherPhone || '').trim();
+    const sec = String(r.section || 'A').trim() || 'A';
+    const photo = String(r.photoUrl || '').startsWith('data:image/') ? String(r.photoUrl) : '';
+
+    if (providedUid && existingMap.has(providedUid)) {
+      if (updateExisting) {
+        const existingId = existingMap.get(providedUid)!;
+        updated++;
+        stmts.push(
+          c.env.DB.prepare(
+            `UPDATE students SET
+              name = COALESCE(NULLIF(?, ''), name),
+              name_bn = COALESCE(NULLIF(?, ''), name_bn),
+              class_name = COALESCE(NULLIF(?, ''), class_name),
+              section = COALESCE(NULLIF(?, ''), section),
+              shift = COALESCE(NULLIF(?, ''), shift),
+              group_name = COALESCE(NULLIF(?, ''), group_name),
+              roll = CASE WHEN ? > 0 THEN ? ELSE roll END,
+              guardian_phone = COALESCE(NULLIF(?, ''), guardian_phone),
+              father_name = COALESCE(NULLIF(?, ''), father_name),
+              mother_name = COALESCE(NULLIF(?, ''), mother_name),
+              present_address = COALESCE(NULLIF(?, ''), present_address),
+              photo_url = COALESCE(NULLIF(?, ''), photo_url)
+             WHERE id = ? AND tenant_id = ?`
+          ).bind(
+            cleanName, String(r.nameBn || ''), String(r.className || ''), sec, String(r.shift || ''),
+            String(r.groupName || ''), Number(r.roll || 0), Number(r.roll || 0),
+            phone, String(r.fatherName || ''), String(r.motherName || ''),
+            String(r.presentAddress || ''), photo, existingId, tid
+          )
+        );
+      } else {
+        skipped++;
+      }
+      continue;
     }
+
+    const uid = providedUid || computeNextUidFromSet(existingUids, prefix);
+    existingUids.add(uid);
 
     const admNo = 'ADM-' + prefix.slice(-2) + '-' + Math.floor(10000 + Math.random() * 90000);
     const today = new Date().toISOString().slice(0, 10);
@@ -322,28 +360,28 @@ studentSuiteApp.post('/upload-excel', async (c) => {
           mother_name, mother_name_bn, mother_nid, mother_occupation, mother_occupation_bn, mother_phone, mother_income,
           guardian_name, guardian_phone, guardian_income,
           present_address, permanent_address, village_bn, post_office_bn, upazila, district,
-          previous_institution, status
-        ) VALUES (?, ?, 'main', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Bangladeshi', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')`
+          previous_institution, photo_url, status
+        ) VALUES (?, ?, 'main', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Bangladeshi', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')`
       ).bind(
         crypto.randomUUID(), tid, uid, admNo, String(r.regNo || ''), cleanName, String(r.nameBn || ''),
-        String(r.className || 'SIX'), String(r.section || 'A'), String(r.shift || 'Day'), String(r.groupName || 'General'),
+        String(r.className || 'SIX'), sec, String(r.shift || 'Day'), String(r.groupName || 'General'),
         Number(r.roll || 1), ses, String(r.gender || 'Male'), String(r.dob || ''), String(r.admissionDate || today),
         String(r.religion || 'Islam'), String(r.category || 'General'), String(r.bloodGroup || 'N/A'), String(r.birthRegNo || ''),
         String(r.fatherName || ''), String(r.fatherNameBn || ''), String(r.fatherNid || ''), String(r.fatherOccupation || ''), String(r.fatherOccupationBn || ''), String(r.fatherPhone || ''), Number(r.fatherIncome || 0),
         String(r.motherName || ''), String(r.motherNameBn || ''), String(r.motherNid || ''), String(r.motherOccupation || ''), String(r.motherOccupationBn || ''), String(r.motherPhone || ''), Number(r.motherIncome || 0),
-        String(r.guardianName || ''), String(r.guardianPhone || r.fatherPhone || '01700000000'), Number(r.guardianIncome || r.fatherIncome || 0),
+        String(r.guardianName || ''), phone, Number(r.guardianIncome || r.fatherIncome || 0),
         String(r.presentAddress || ''), String(r.permanentAddress || r.presentAddress || ''), String(r.villageBn || ''), String(r.postOfficeBn || ''), String(r.upazila || ''), String(r.district || ''),
-        String(r.previousInstitution || '')
+        String(r.previousInstitution || ''), photo
       )
     );
   }
 
-  for (let i = 0; i < stmts.length; i += 50) {
-    await c.env.DB.batch(stmts.slice(i, i + 50));
+  for (let i = 0; i < stmts.length; i += 25) {
+    await c.env.DB.batch(stmts.slice(i, i + 25));
   }
   await c.env.DB.prepare("INSERT INTO audit_logs (id, tenant_id, actor_email, action, details) VALUES (?, ?, ?, 'BULK_IMPORT_STUDENT', ?)")
-    .bind(crypto.randomUUID(), tid, u.email, `Imported ${stmts.length} students via ${source === 'pdf' ? 'PDF' : 'Excel'}`).run().catch(() => {});
-  return c.json({ success: true, imported: stmts.length, skipped, sampleIds: createdIds.slice(0, 10) });
+    .bind(crypto.randomUUID(), tid, u.email, `Imported ${createdIds.length}, Updated ${updated} via ${source === 'pdf' ? 'PDF' : 'Excel'}`).run().catch(() => {});
+  return c.json({ success: true, imported: createdIds.length, updated, skipped, sampleIds: createdIds.slice(0, 10) });
 });
 
 studentSuiteApp.post('/migrate', async (c) => {
