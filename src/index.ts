@@ -22,6 +22,8 @@ const DEFAULT_RULES: GradeRule[] = [
 ];
 const DEFAULT_FEATURES: Record<string, number> = { admissions: 1, attendance: 1, diary: 1, accounts: 1, exams: 1, hr: 1, cms: 1, lms: 1 };
 const STANDARD_SESSIONS = ['2024', '2025', '2026', '2027', '2028', '2026-2027', '2027-2028'];
+const DEFAULT_MAINT_TITLE = 'সিস্টেম আপডেটের কাজ চলছে';
+const DEFAULT_MAINT_MSG = 'দুঃখিত! নতুন ফিচার ও সিস্টেম উন্নয়নের কাজ চলমান থাকায় অ্যাপ এবং ওয়েবসাইট সাময়িকভাবে বন্ধ রয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।';
 const isAdmin = (r: string) => ['super_admin', 'institution_admin', 'school_admin', 'principal', 'vice_principal'].includes(r);
 const isExamAdmin = (r: string) => isAdmin(r) || r === 'exam_controller';
 
@@ -113,6 +115,24 @@ function evaluateCombinedTwoPaper(p1: any, p2: any, comboRules: any[], totalFull
   return { total: grandTotal, grade: g.grade, gpa: g.gpa, status: g.gpa > 0 ? 'Pass' : 'Fail', failReason: '', combinedComps };
 }
 
+async function getPlatformState(db: D1Database) {
+  const fb = { maintenance: false, title: DEFAULT_MAINT_TITLE, message: DEFAULT_MAINT_MSG, version: '2027.1.0' };
+  try {
+    const { results } = await db.prepare('SELECT key, value FROM platform_settings').all<any>();
+    const map: Record<string, string> = {};
+    for (const r of results || []) map[r.key] = String(r.value ?? '');
+    return {
+      maintenance: map.maintenance_mode === '1',
+      title: map.maintenance_title || DEFAULT_MAINT_TITLE,
+      message: map.maintenance_msg || DEFAULT_MAINT_MSG,
+      version: map.app_version || '2027.1.0'
+    };
+  } catch {
+    await db.prepare('CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value TEXT DEFAULT \'\', updated_at TEXT DEFAULT CURRENT_TIMESTAMP)').run().catch(() => {});
+    return fb;
+  }
+}
+
 async function ensureAcademicTables(db: D1Database) {
   const stmts = [
     `CREATE TABLE IF NOT EXISTS question_bank (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, class_name TEXT NOT NULL, subject_name TEXT NOT NULL, chapter TEXT DEFAULT '', topic TEXT DEFAULT '', q_type TEXT NOT NULL, difficulty TEXT DEFAULT 'Medium', question_text TEXT NOT NULL, options_json TEXT DEFAULT '[]', correct_answer TEXT DEFAULT '', marks REAL DEFAULT 1, tags TEXT DEFAULT '', created_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
@@ -142,7 +162,7 @@ async function ensureDefaultSessions(db: D1Database, tid: string) {
         )
       );
     }
-  } catch { /* ignore if schema differs */ }
+  } catch { /* ignore */ }
 }
 
 async function generateYearStudentUid(db: D1Database, tid: string, sessionYear?: string): Promise<{ uid: string; session: string }> {
@@ -173,12 +193,31 @@ app.onError((err, c) => c.json({ error: err?.message || 'Server error' }, 500));
 const requireAuth = async (c: any, next: any) => {
   const token = c.req.header('Authorization')?.replace('Bearer ', ''); if (!token) return c.json({ error: 'Unauthorized' }, 401);
   const user = await verifyJWT(token, c.env.JWT_SECRET); if (!user) return c.json({ error: 'Session expired' }, 401);
-  if (user.role !== 'super_admin' && user.tenantId) {
-    const t = await c.env.DB.prepare('SELECT subscription_status FROM tenants WHERE id = ?').bind(user.tenantId).first<any>();
-    if (!t || t.subscription_status !== 'active') return c.json({ error: 'Subscription suspended. Data is preserved.', code: 'LOCKED' }, 402);
+  if (user.role !== 'super_admin') {
+    const plat = await getPlatformState(c.env.DB);
+    if (plat.maintenance) return c.json({ error: plat.message, title: plat.title, code: 'MAINTENANCE' }, 503);
+    if (user.tenantId) {
+      const t = await c.env.DB.prepare('SELECT subscription_status FROM tenants WHERE id = ?').bind(user.tenantId).first<any>();
+      if (!t || t.subscription_status !== 'active') return c.json({ error: 'Subscription suspended. Data is preserved.', code: 'LOCKED' }, 402);
+    }
   }
   c.set('user', user); await next();
 };
+
+// ---------- SYSTEM STATUS & PER-SCHOOL PWA MANIFEST ----------
+app.get('/api/system/status', async (c) => c.json(await getPlatformState(c.env.DB)));
+
+app.get('/manifest/:sub.json', async (c) => {
+  const sub = c.req.param('sub').replace(/\.json$/i, '');
+  const t = await c.env.DB.prepare('SELECT name, subdomain, brand_color FROM tenants WHERE subdomain = ?').bind(sub).first<any>().catch(() => null);
+  const name = t ? `${t.name} — Portal App` : 'EduCore — Institutional App';
+  const shortName = t ? String(t.name).slice(0, 14) : 'EduCore';
+  const startUrl = t ? `/app.html?school=${encodeURIComponent(t.subdomain)}` : '/app.html';
+  const icons = t
+    ? [{ src: `/api/branding/logo/${encodeURIComponent(t.subdomain)}`, sizes: '192x192 512x512', purpose: 'any' }, { src: '/logo.svg', sizes: 'any', type: 'image/svg+xml' }]
+    : [{ src: '/logo.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }];
+  return c.json({ name, short_name: shortName, start_url: startUrl, scope: '/', display: 'standalone', background_color: '#FFFFFF', theme_color: '#68246D', icons });
+});
 
 // ---------- AUTH ----------
 app.get('/api/auth/has-super-admin', async (c) => c.json({ initialized: !!(await c.env.DB.prepare("SELECT id FROM users WHERE role = 'super_admin' LIMIT 1").first()) }));
@@ -199,6 +238,10 @@ app.post('/api/auth/login', async (c) => {
     if (user) await c.env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(newHash, user.id).run();
   }
   if (!user) return c.json({ error: 'Invalid email or password' }, 401);
+  if (user.role !== 'super_admin') {
+    const plat = await getPlatformState(c.env.DB);
+    if (plat.maintenance) return c.json({ error: plat.message, title: plat.title, code: 'MAINTENANCE' }, 503);
+  }
   await c.env.DB.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').bind(new Date().toISOString(), user.id).run();
   const tenant = user.tenant_id ? await c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(user.tenant_id).first() : null;
   return c.json({ token: await signJWT({ userId: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenant_id, branchId: user.branch_id }, c.env.JWT_SECRET), user, tenant });
@@ -207,16 +250,41 @@ app.post('/api/auth/login', async (c) => {
 // ---------- SUPER ADMIN ----------
 app.get('/api/super/overview', requireAuth, async (c) => {
   if (c.get('user').role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
-  const [tenants, deleted, backups, tickets, customModules, customWebBlocks] = await Promise.all([
+  const [tenants, deleted, backups, tickets, customModules, customWebBlocks, platform] = await Promise.all([
     c.env.DB.prepare('SELECT * FROM tenants ORDER BY created_at DESC').all(),
     c.env.DB.prepare('SELECT s.*, t.name as tenant_name FROM students s LEFT JOIN tenants t ON s.tenant_id = t.id WHERE s.is_deleted = 1 ORDER BY s.deleted_at DESC').all(),
     c.env.DB.prepare('SELECT b.id, b.tenant_id, b.record_count, b.created_at, t.name as tenant_name FROM master_backups b LEFT JOIN tenants t ON b.tenant_id = t.id ORDER BY b.created_at DESC LIMIT 30').all(),
     c.env.DB.prepare('SELECT * FROM tickets ORDER BY created_at DESC').all(),
     c.env.DB.prepare('SELECT m.*, t.name as tenant_name FROM custom_modules m LEFT JOIN tenants t ON m.tenant_id = t.id ORDER BY m.created_at DESC').all(),
-    c.env.DB.prepare('SELECT w.*, t.name as tenant_name FROM custom_web_blocks w LEFT JOIN tenants t ON w.tenant_id = t.id ORDER BY w.created_at DESC').all()
+    c.env.DB.prepare('SELECT w.*, t.name as tenant_name FROM custom_web_blocks w LEFT JOIN tenants t ON w.tenant_id = t.id ORDER BY w.created_at DESC').all(),
+    getPlatformState(c.env.DB)
   ]);
-  return c.json({ tenants: tenants.results, deletedStudents: deleted.results, backups: backups.results, tickets: tickets.results, customModules: customModules.results, customWebBlocks: customWebBlocks.results });
+  return c.json({ tenants: tenants.results, deletedStudents: deleted.results, backups: backups.results, tickets: tickets.results, customModules: customModules.results, customWebBlocks: customWebBlocks.results, platform });
 });
+
+app.post('/api/super/system', requireAuth, async (c) => {
+  if (c.get('user').role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
+  const b = await c.req.json();
+  await c.env.DB.prepare('CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value TEXT DEFAULT \'\', updated_at TEXT DEFAULT CURRENT_TIMESTAMP)').run();
+  const now = new Date().toISOString();
+  const stmts: D1PreparedStatement[] = [];
+  if (typeof b.maintenanceMode !== 'undefined') {
+    stmts.push(c.env.DB.prepare("INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES ('maintenance_mode', ?, ?)").bind(b.maintenanceMode ? '1' : '0', now));
+  }
+  if (typeof b.maintenanceTitle === 'string') {
+    stmts.push(c.env.DB.prepare("INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES ('maintenance_title', ?, ?)").bind(b.maintenanceTitle.trim() || DEFAULT_MAINT_TITLE, now));
+  }
+  if (typeof b.maintenanceMsg === 'string') {
+    stmts.push(c.env.DB.prepare("INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES ('maintenance_msg', ?, ?)").bind(b.maintenanceMsg.trim() || DEFAULT_MAINT_MSG, now));
+  }
+  if (b.bumpVersion || b.appVersion) {
+    const newVer = b.appVersion ? String(b.appVersion).trim() : ('2027.' + String(Date.now()).slice(-6));
+    stmts.push(c.env.DB.prepare("INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES ('app_version', ?, ?)").bind(newVer, now));
+  }
+  if (stmts.length) await c.env.DB.batch(stmts);
+  return c.json({ success: true, platform: await getPlatformState(c.env.DB) });
+});
+
 app.post('/api/super/tenants', requireAuth, async (c) => {
   const su = c.get('user'); if (su.role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
   const { name, subdomain, eiin, phone, address, planName, monthlyFee, adminName, adminEmail, adminPassword } = await c.req.json();
@@ -597,6 +665,8 @@ app.post('/api/academics/certificates', requireAuth, async (c) => {
 });
 
 app.get('/verify/:code', async (c) => {
+  const plat = await getPlatformState(c.env.DB);
+  if (plat.maintenance) return c.html(`<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(plat.title)}</title></head><body style="font-family:system-ui;background:#F8F7FA;padding:40px;text-align:center"><div style="max-width:520px;margin:auto;background:#FFF;border:1px solid #E5DFEA;border-top:4px solid #68246D;padding:28px"><h2 style="color:#68246D">${esc(plat.title)}</h2><p>${esc(plat.message)}</p></div></body></html>`, 503);
   try {
     const cert = await c.env.DB.prepare('SELECT c.*, t.name as school_name, t.eiin FROM certificates c JOIN tenants t ON c.tenant_id = t.id WHERE c.cert_code = ?').bind(c.req.param('code')).first<any>();
     if (!cert) return c.html('<h2>Invalid or unverified certificate code.</h2>', 404);
@@ -680,7 +750,6 @@ app.post('/api/school/admissions/:id/approve', requireAuth, async (c) => {
 });
 app.post('/api/school/admissions/:id/reject', requireAuth, async (c) => { await c.env.DB.prepare("UPDATE admissions SET status = 'rejected' WHERE id = ? AND tenant_id = ?").bind(c.req.param('id'), c.get('user').tenantId).run(); return c.json({ success: true }); });
 
-// ---------- PRINCIPAL SIGNATURE (AUTO BACKGROUND REMOVED PNG) ----------
 app.post('/api/school/principal-signature', requireAuth, async (c) => {
   const u = c.get('user');
   if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
@@ -695,35 +764,22 @@ app.post('/api/school/principal-signature', requireAuth, async (c) => {
   return c.json({ success: true });
 });
 
-// ---------- HANDWRITTEN ADMISSION FORM SCANNER (AI VISION + FALLBACK) ----------
 app.post('/api/school/scan-admission-form', requireAuth, async (c) => {
   const u = c.get('user');
   if (!u.tenantId) return c.json({ error: 'Forbidden' }, 403);
   const { imageDataUrl } = await c.req.json();
-  if (!String(imageDataUrl || '').startsWith('data:image/')) {
-    return c.json({ error: 'Valid scanned image required' }, 400);
-  }
-  if (!c.env.AI) {
-    return c.json({ aiAvailable: false, extracted: null, message: 'Cloudflare AI binding not active; using client-side OCR fallback.' });
-  }
+  if (!String(imageDataUrl || '').startsWith('data:image/')) return c.json({ error: 'Valid scanned image required' }, 400);
+  if (!c.env.AI) return c.json({ aiAvailable: false, extracted: null, message: 'Using client-side OCR.' });
   try {
     const base64 = String(imageDataUrl).split(',')[1] || '';
     const bin = Uint8Array.from(atob(base64), ch => ch.charCodeAt(0));
-    const prompt = `You are an expert OCR system reading a scanned school/college admission form (which may contain both printed labels and handwritten English or Bengali entries).
-Extract the student admission fields into strict JSON ONLY (no markdown, no explanation) with keys:
-{"name":"","fatherName":"","motherName":"","className":"","section":"","groupName":"","roll":"","sessionYear":"","gender":"","bloodGroup":"","guardianPhone":"","presentAddress":""}
-Leave any unreadable field as "".`;
-    const aiResp = await c.env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', {
-      prompt,
-      image: [...bin],
-      max_tokens: 450
-    });
+    const prompt = `Extract student admission fields into strict JSON ONLY with keys: {"name":"","fatherName":"","motherName":"","className":"","section":"","groupName":"","roll":"","sessionYear":"","gender":"","bloodGroup":"","guardianPhone":"","presentAddress":""}`;
+    const aiResp = await c.env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', { prompt, image: [...bin], max_tokens: 450 });
     const rawText = String(aiResp?.response || aiResp?.description || JSON.stringify(aiResp || ''));
     const match = rawText.match(/\{[\s\S]*\}/);
-    const extracted = match ? JSON.parse(match[0]) : null;
-    return c.json({ aiAvailable: true, extracted, rawText });
+    return c.json({ aiAvailable: true, extracted: match ? JSON.parse(match[0]) : null, rawText });
   } catch (err: any) {
-    return c.json({ aiAvailable: false, extracted: null, message: err?.message || 'Vision scan fallback' });
+    return c.json({ aiAvailable: false, extracted: null, message: err?.message || 'Fallback' });
   }
 });
 
@@ -742,7 +798,6 @@ app.delete('/api/school/custom-records/:id', requireAuth, async (c) => { await c
 app.post('/api/school/tickets', requireAuth, async (c) => { const u = c.get('user'), { subject, message } = await c.req.json(), t = await c.env.DB.prepare('SELECT name FROM tenants WHERE id = ?').bind(u.tenantId).first<any>(); await c.env.DB.prepare('INSERT INTO tickets (id, tenant_id, tenant_name, subject, message) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), u.tenantId, t?.name || '', subject, message).run(); return c.json({ success: true }); });
 app.get('/api/school/export-backup', requireAuth, async (c) => new Response(JSON.stringify(await buildTenantSnapshot(c.env.DB, c.get('user').tenantId!), null, 2), { headers: { 'Content-Type': 'application/json' } }));
 
-// ---------- SCHOOL WEBSITE SECTIONS & ACADEMIC SESSIONS ----------
 app.get('/api/school/web-blocks', requireAuth, async (c) => {
   const u = c.get('user'); if (!u.tenantId) return c.json({ error: 'Forbidden' }, 403);
   const { results } = await c.env.DB.prepare('SELECT * FROM custom_web_blocks WHERE tenant_id = ? ORDER BY rowid DESC').bind(u.tenantId).all().catch(() => ({ results: [] }));
@@ -812,34 +867,30 @@ app.get('/api/public/:sub/info', async (c) => {
   return t ? c.json({ ...t, logoUrl: '/api/branding/logo/' + t.subdomain }) : c.json({ error: 'Not found' }, 404);
 });
 app.post('/api/public/:sub/apply', async (c) => {
+  const plat = await getPlatformState(c.env.DB);
+  if (plat.maintenance) return c.json({ error: plat.message, code: 'MAINTENANCE' }, 503);
   const t = await c.env.DB.prepare('SELECT id FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
   if (!t) return c.json({ error: 'Not found' }, 404);
   const { applicantName, targetClass, guardianPhone, previousSchool } = await c.req.json();
-  if (!String(applicantName || '').trim() || !String(targetClass || '').trim() || !String(guardianPhone || '').trim()) {
-    return c.json({ error: 'প্রয়োজনীয় তথ্য পূরণ করুন।' }, 400);
-  }
+  if (!String(applicantName || '').trim() || !String(targetClass || '').trim() || !String(guardianPhone || '').trim()) return c.json({ error: 'প্রয়োজনীয় তথ্য পূরণ করুন।' }, 400);
   await c.env.DB.prepare('INSERT INTO admissions (id, tenant_id, applicant_name, target_class, guardian_phone, previous_school) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(crypto.randomUUID(), t.id, String(applicantName).trim(), String(targetClass).trim(), String(guardianPhone).trim(), String(previousSchool || '').trim()).run();
   return c.json({ success: true });
 });
 app.get('/api/public/:sub/result', async (c) => {
+  const plat = await getPlatformState(c.env.DB);
+  if (plat.maintenance) return c.json({ error: plat.message, code: 'MAINTENANCE' }, 503);
   const t = await c.env.DB.prepare('SELECT id, name, result_published FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
   if (!t) return c.json({ error: 'Not found' }, 404);
   if (!t.result_published) return c.json({ error: 'Results locked.' }, 403);
   const roll = Number(c.req.query('roll')), cls = String(c.req.query('class') || '').trim();
-  let { results } = await c.env.DB.prepare(
-    'SELECT s.roll, s.name as student_name, st.subject_name as subject, c.total_obtained as obtained_marks, c.grade, c.gpa FROM combined_subject_results c JOIN students s ON c.student_id = s.id JOIN exam_mark_structures st ON c.structure_id = st.id WHERE c.tenant_id = ? AND s.roll = ? AND s.class_name = ?'
-  ).bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
+  let { results } = await c.env.DB.prepare('SELECT s.roll, s.name as student_name, st.subject_name as subject, c.total_obtained as obtained_marks, c.grade, c.gpa FROM combined_subject_results c JOIN students s ON c.student_id = s.id JOIN exam_mark_structures st ON c.structure_id = st.id WHERE c.tenant_id = ? AND s.roll = ? AND s.class_name = ?').bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
   if (!results.length) {
-    const single = await c.env.DB.prepare(
-      'SELECT s.roll, s.name as student_name, st.subject_name as subject, r.total_obtained as obtained_marks, r.grade, r.gpa FROM subject_result_records r JOIN students s ON r.student_id = s.id JOIN exam_mark_structures st ON r.structure_id = st.id WHERE r.tenant_id = ? AND s.roll = ? AND s.class_name = ?'
-    ).bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
+    const single = await c.env.DB.prepare('SELECT s.roll, s.name as student_name, st.subject_name as subject, r.total_obtained as obtained_marks, r.grade, r.gpa FROM subject_result_records r JOIN students s ON r.student_id = s.id JOIN exam_mark_structures st ON r.structure_id = st.id WHERE r.tenant_id = ? AND s.roll = ? AND s.class_name = ?').bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
     results = single.results;
   }
   if (!results.length) {
-    const legacy = await c.env.DB.prepare(
-      'SELECT roll, student_name, subject, obtained_marks, grade, gpa FROM exam_marks WHERE tenant_id = ? AND roll = ? AND class_name = ?'
-    ).bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
+    const legacy = await c.env.DB.prepare('SELECT roll, student_name, subject, obtained_marks, grade, gpa FROM exam_marks WHERE tenant_id = ? AND roll = ? AND class_name = ?').bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
     results = legacy.results;
   }
   return c.json({ school: t.name, results });
