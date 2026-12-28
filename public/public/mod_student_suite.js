@@ -22,8 +22,10 @@ window.EduCoreStudentSuite = {
   importDefSession: '2027',
   importBusy: false,
   importSummary: '',
+  importIsErr: false,
   scanBusy: false,
   scanStatus: '',
+  scanIsErr: false,
   pickedIds: [],
   _libs: {},
   f: { className: 'All', section: 'All', groupName: 'All', shift: 'All', session: 'All', status: 'Active' },
@@ -31,6 +33,18 @@ window.EduCoreStudentSuite = {
   toast(msg, type = 'ok') {
     if (window.EC && window.EC.toast) window.EC.toast(msg, type);
     else alert(msg);
+  },
+
+  ico(name) {
+    const p = {
+      edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+      print: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+      ban: '<circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>',
+      upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+      scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/>',
+      refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>'
+    };
+    return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px">${p[name] || ''}</svg>`;
   },
 
   enDateToBn(iso) {
@@ -68,36 +82,81 @@ window.EduCoreStudentSuite = {
     return window.pdfjsLib;
   },
 
+  // Row & Column aware PDF extractor (preserves table rows cleanly)
   async extractPdfClient(file) {
     const pdfjsLib = await this.ensurePDFJS();
     const buf = await file.arrayBuffer();
     const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-    let rawText = '';
-    const maxTextPages = Math.min(pdf.numPages, 12);
-    for (let p = 1; p <= maxTextPages; p++) {
+    const allLines = [];
+    const maxPages = Math.min(pdf.numPages, 10);
+
+    for (let p = 1; p <= maxPages; p++) {
       const page = await pdf.getPage(p);
       const tc = await page.getTextContent();
-      rawText += tc.items.map(it => it.str).join(' ') + '\n';
+      const rowMap = new Map();
+      for (const it of tc.items) {
+        const txt = String(it.str || '').trim();
+        if (!txt) continue;
+        const y = Math.round((it.transform?.[5] || 0) / 4) * 4;
+        const x = it.transform?.[4] || 0;
+        if (!rowMap.has(y)) rowMap.set(y, []);
+        rowMap.get(y).push({ x, txt });
+      }
+      const ys = Array.from(rowMap.keys()).sort((a, b) => b - a);
+      for (const y of ys) {
+        const cells = rowMap.get(y).sort((a, b) => a.x - b.x).map(c => c.txt);
+        allLines.push(cells.join(' | '));
+      }
     }
+
+    const rawText = allLines.join('\n').trim();
     let imageDataUrl = '';
-    if (rawText.trim().length < 50 && pdf.numPages >= 1) {
+    if (rawText.length < 40 && pdf.numPages >= 1) {
       const page = await pdf.getPage(1);
-      const vp = page.getViewport({ scale: 1.8 });
+      const vp = page.getViewport({ scale: 1.7 });
       const canvas = document.createElement('canvas');
       canvas.width = vp.width;
       canvas.height = vp.height;
       await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-      imageDataUrl = canvas.toDataURL('image/jpeg', 0.86);
+      imageDataUrl = canvas.toDataURL('image/jpeg', 0.85);
     }
     let pdfBase64 = '';
-    if (file.size <= 3.5 * 1024 * 1024) {
+    if (rawText.length < 40 && file.size <= 3 * 1024 * 1024) {
       pdfBase64 = await new Promise((resolve) => {
         const rd = new FileReader();
         rd.onload = () => resolve(String(rd.result || ''));
         rd.readAsDataURL(file);
       });
     }
-    return { rawText: rawText.trim(), imageDataUrl, pdfBase64 };
+    return { rawText, imageDataUrl, pdfBase64 };
+  },
+
+  // Instant zero-latency local parser for structured digital PDF tables
+  tryParsePdfTableLocally(rawText) {
+    const lines = String(rawText || '').split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length < 2) return [];
+    const headerKeys = ['name', 'student', 'roll', 'class', 'section', 'father', 'mother', 'mobile', 'phone', 'নাম', 'রোল', 'শ্রেণি', 'মোবাইল', 'পিতা'];
+    let hIdx = -1;
+    for (let i = 0; i < Math.min(lines.length, 10); i++) {
+      const low = lines[i].toLowerCase();
+      const hits = headerKeys.filter(k => low.includes(k)).length;
+      if (hits >= 2 && lines[i].includes('|')) { hIdx = i; break; }
+    }
+    if (hIdx === -1) return [];
+
+    const headers = lines[hIdx].split('|').map(x => x.trim()).filter(Boolean);
+    const rows = [];
+    for (let i = hIdx + 1; i < lines.length; i++) {
+      const cells = lines[i].split('|').map(x => x.trim());
+      if (cells.length < 2) continue;
+      const obj = {};
+      headers.forEach((h, idx) => { obj[h] = cells[idx] || ''; });
+      const mapped = this.mapExcelRow(obj);
+      if ((mapped.name || mapped.nameBn) && !/^(sl|name|total|page)/i.test(mapped.name)) {
+        rows.push(mapped);
+      }
+    }
+    return rows;
   },
 
   compressScanImage(file) {
@@ -107,14 +166,14 @@ window.EduCoreStudentSuite = {
         const img = new Image();
         img.onload = () => {
           const canvas = document.createElement('canvas');
-          const scale = Math.min(1300 / img.width, 1300 / img.height, 1);
+          const scale = Math.min(1250 / img.width, 1250 / img.height, 1);
           canvas.width = Math.round(img.width * scale);
           canvas.height = Math.round(img.height * scale);
           const ctx = canvas.getContext('2d');
           ctx.fillStyle = '#FFFFFF';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL('image/jpeg', 0.86));
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
         };
         img.src = rd.result;
       };
@@ -244,20 +303,18 @@ window.EduCoreStudentSuite = {
 
   aiScanBox(formId, dobBnId) {
     const { esc } = window.EC;
-    return `<div style="background:linear-gradient(120deg,#EEF2FF 0%,#ECFDF5 100%);border:1.5px dashed #6366F1;border-radius:8px;padding:14px 16px;margin-bottom:16px">
+    return `<div style="background:#F8FAFC;border:1px solid #CBD5E1;border-left:4px solid #0B1F3A;border-radius:7px;padding:13px 16px;margin-bottom:16px">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
         <div>
-          <b style="color:#0B1F3A;font-size:14px">AI Smart Scan & Auto-Fill (জন্ম নিবন্ধন / NID / ভর্তি ফরম — ছবি বা PDF)</b>
-          <div style="font-size:12px;color:#475569">যেকোনো স্ক্যান করা ছবি বা PDF আপলোড করলেই AI স্বয়ংক্রিয়ভাবে প্রোফাইলের সব ঘর পূরণ করে দেবে।</div>
+          <b style="color:#0B1F3A;font-size:13.8px">Smart Document Auto-Fill (জন্ম নিবন্ধন / NID / ভর্তি ফরম — ছবি বা PDF)</b>
+          <div style="font-size:12px;color:#526075">স্ক্যান করা ছবি বা PDF আপলোড করলে তথ্যগুলো পড়ে প্রোফাইলের ঘর স্বয়ংক্রিয়ভাবে পূরণ হবে।</div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer">
-            ${this.scanBusy ? 'AI পড়ছে, অপেক্ষা করুন...' : '📄 Upload Scan / PDF to Auto-Fill'}
-            <input type="file" accept="image/*,.pdf,application/pdf" style="display:none" ${this.scanBusy ? 'disabled' : ''} onchange="EduCoreStudentSuite.scanAndAutoFill(event,'${formId}','${dobBnId}')">
-          </label>
-        </div>
+        <label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer">
+          ${this.ico('scan')} ${this.scanBusy ? 'প্রসেস হচ্ছে...' : 'Upload Scan / PDF'}
+          <input type="file" accept="image/*,.pdf,application/pdf" style="display:none" ${this.scanBusy ? 'disabled' : ''} onchange="EduCoreStudentSuite.scanAndAutoFill(event,'${formId}','${dobBnId}')">
+        </label>
       </div>
-      ${this.scanStatus ? `<div style="margin-top:8px;font-size:12.5px;font-weight:600;color:#065F46">${esc(this.scanStatus)}</div>` : ''}
+      ${this.scanStatus ? `<div style="margin-top:8px;font-size:12.5px;font-weight:600;color:${this.scanIsErr?'#B91C1C':'#065F46'}">${esc(this.scanStatus)}</div>` : ''}
     </div>`;
   },
 
@@ -287,7 +344,7 @@ window.EduCoreStudentSuite = {
     else this.reloadList();
   },
 
-  // 1. ADD NEW STUDENT (With AI Scan Auto-Fill + Year-based Auto ID)
+  // 1. ADD NEW STUDENT
   renderAdd() {
     const { esc } = window.EC, d = this.data;
     const classes = this.optList(d.masterClasses, ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10']);
@@ -299,7 +356,7 @@ window.EduCoreStudentSuite = {
     const activeSes = this.selectedSession || d.activeSession || '2026';
 
     return `
-      ${this.banner('Add New Student (নতুন শিক্ষার্থী ভর্তি)', 'স্ক্যান/PDF থেকে অটো-ফিল, অটো সালভিত্তিক ID (যেমন: 2027001) ও বাংলা+English প্রোফাইল', `<span class="badge badge-ok">${d.allCount} Active</span><button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.showYearBox=!EduCoreStudentSuite.showYearBox;window.EC.renderApp()">${this.showYearBox ? '✕ Close' : '+ নতুন ইয়ার যোগ করুন'}</button>`)}
+      ${this.banner('Add New Student (নতুন শিক্ষার্থী ভর্তি)', 'স্ক্যান/PDF থেকে অটো-ফিল, অটো সালভিত্তিক ID (যেমন: 2027001) ও বাংলা+English প্রোফাইল', `<span class="badge badge-ok">${d.allCount} Active</span><button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.showYearBox=!EduCoreStudentSuite.showYearBox;window.EC.renderApp()">${this.showYearBox ? 'Close' : '+ নতুন ইয়ার যোগ করুন'}</button>`)}
       <div class="ec-card">
         ${this.showYearBox ? `
           <form onsubmit="EduCoreStudentSuite.createNewYear(event)" style="background:#FAF7F1;border:1px solid #E5D9BF;border-radius:7px;padding:12px 14px;margin-bottom:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:end">
@@ -319,7 +376,7 @@ window.EduCoreStudentSuite = {
               <label>STUDENT ID (অটো) *</label>
               <div style="display:flex;gap:6px">
                 <input id="ssAddUid" name="studentUid" value="${esc(this.draftUid || d.nextSuggestedId)}" required style="font-weight:700;color:#0B1F3A">
-                <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.refreshNextId()" title="নতুন অটো আইডি">↻ Auto</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.refreshNextId()" title="নতুন অটো আইডি">${this.ico('refresh')}</button>
               </div>
             </div>
             <div><label>রেজিস্ট্রেশন নম্বর</label><input name="regNo" placeholder="Registration number"></div>
@@ -349,7 +406,7 @@ window.EduCoreStudentSuite = {
           <div style="margin:12px 0;padding:12px;border:1.5px dashed #94A3B8;border-radius:8px;background:#F8FAFC;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
             <div style="position:relative">
               <img src="${this.addPhoto || '/logo.svg'}" style="width:92px;height:102px;object-fit:cover;border:1px solid #CBD5E1;border-radius:6px;background:#FFF">
-              ${this.addPhoto ? `<button type="button" onclick="EduCoreStudentSuite.addPhoto='';window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#DC2626;color:#FFF;font-weight:700;cursor:pointer;font-size:12px">✕</button>` : ''}
+              ${this.addPhoto ? `<button type="button" onclick="EduCoreStudentSuite.addPhoto='';window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#DC2626;color:#FFF;font-weight:700;cursor:pointer;font-size:12px">x</button>` : ''}
             </div>
             <div>
               <label>ছবি Student photo (অটো কম্প্রেসড)</label>
@@ -430,7 +487,7 @@ window.EduCoreStudentSuite = {
       </div>`;
   },
 
-  // 3. STUDENT PROFILE UPDATE (Table List + Full Bilingual Edit Form with AI Scan Auto-Fill)
+  // 3. STUDENT PROFILE UPDATE
   renderProfileUpdate() {
     const { esc } = window.EC;
     const pq = this.profSearch.trim().toLowerCase();
@@ -449,7 +506,7 @@ window.EduCoreStudentSuite = {
       const activePhoto = this.removeEditPhoto ? '' : (this.editPhoto || s.photo_url || '');
 
       return `
-        ${this.banner('Edit Student', `স্টুডেন্ট ইনফরমেশন — ${s.name} (${s.student_uid})`, `<button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.profMode='list';EduCoreStudentSuite.scanStatus='';window.EC.renderApp()">← Back to List</button><button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.editPhoto='';EduCoreStudentSuite.removeEditPhoto=false;EduCoreStudentSuite.scanStatus='';window.EC.renderApp()">↻ Reset</button><button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('ssEditForm').requestSubmit()">Update Student</button>`)}
+        ${this.banner('Edit Student', `স্টুডেন্ট ইনফরমেশন — ${s.name} (${s.student_uid})`, `<button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.profMode='list';EduCoreStudentSuite.scanStatus='';window.EC.renderApp()">Back to List</button><button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.editPhoto='';EduCoreStudentSuite.removeEditPhoto=false;EduCoreStudentSuite.scanStatus='';window.EC.renderApp()">Reset</button><button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('ssEditForm').requestSubmit()">Update Student</button>`)}
         <div class="ec-card">
           ${this.aiScanBox('ssEditForm', 'editDobBn')}
 
@@ -462,7 +519,7 @@ window.EduCoreStudentSuite = {
                 <label>STUDENT ID *</label>
                 <div style="display:flex;gap:6px">
                   <input id="ssEditUid" name="studentUid" value="${esc(s.student_uid)}" required style="font-weight:700">
-                  <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.genEditUid('${esc(s.session_year||'2026')}')" title="নতুন অটো আইডি">↻</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.genEditUid('${esc(s.session_year||'2026')}')" title="নতুন অটো আইডি">${this.ico('refresh')}</button>
                 </div>
               </div>
               <div><label>রেজিস্ট্রেশন নম্বর</label><input name="regNo" value="${esc(s.reg_no)}"></div>
@@ -488,7 +545,7 @@ window.EduCoreStudentSuite = {
             <div style="margin:12px 0;padding:12px;border:1.5px dashed #94A3B8;border-radius:8px;background:#F8FAFC;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
               <div style="position:relative">
                 <img src="${activePhoto || '/logo.svg'}" style="width:92px;height:102px;object-fit:cover;border:1px solid #CBD5E1;border-radius:6px;background:#FFF">
-                ${activePhoto ? `<button type="button" onclick="EduCoreStudentSuite.editPhoto='';EduCoreStudentSuite.removeEditPhoto=true;window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#DC2626;color:#FFF;font-weight:700;cursor:pointer;font-size:12px">✕</button>` : ''}
+                ${activePhoto ? `<button type="button" onclick="EduCoreStudentSuite.editPhoto='';EduCoreStudentSuite.removeEditPhoto=true;window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#DC2626;color:#FFF;font-weight:700;cursor:pointer;font-size:12px">x</button>` : ''}
               </div>
               <div>
                 <label>ছবি Student photo</label>
@@ -573,9 +630,9 @@ window.EduCoreStudentSuite = {
                 <td><span class="badge ${s.status==='Active'?'badge-ok':'badge-warn'}">${esc(s.status || 'Active')}</span></td>
                 <td>
                   <div style="display:flex;gap:4px">
-                    <button type="button" class="btn btn-outline btn-sm" title="Edit Student" onclick="EduCoreStudentSuite.openEdit('${s.id}')">✏️</button>
-                    <button type="button" class="btn btn-outline btn-sm" title="Print Profile" onclick="EduCoreStudentSuite.printSingleProfile('${s.id}')">🖨️</button>
-                    <button type="button" class="btn btn-danger btn-sm" title="Safe Delete / Archive" onclick="EduCoreStudentSuite.sendToSafeDelete('${s.id}')">🚫</button>
+                    <button type="button" class="btn btn-outline btn-sm" title="Edit Student" onclick="EduCoreStudentSuite.openEdit('${s.id}')">${this.ico('edit')}</button>
+                    <button type="button" class="btn btn-outline btn-sm" title="Print Profile" onclick="EduCoreStudentSuite.printSingleProfile('${s.id}')">${this.ico('print')}</button>
+                    <button type="button" class="btn btn-danger btn-sm" title="Safe Delete / Archive" onclick="EduCoreStudentSuite.sendToSafeDelete('${s.id}')">${this.ico('ban')}</button>
                   </div>
                 </td>
               </tr>`).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--ec-muted);padding:20px">No students found matching your filter.</td></tr>'}
@@ -585,7 +642,7 @@ window.EduCoreStudentSuite = {
       </div>`;
   },
 
-  // 4. SMART EXCEL (.xlsx/.xls/.csv) & PDF AUTO-IMPORT
+  // 4. SMART EXCEL & PDF AUTO-IMPORT
   renderExcel() {
     const { esc } = window.EC, d = this.data;
     const classes = this.optList(d.masterClasses, ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR']);
@@ -614,15 +671,15 @@ window.EduCoreStudentSuite = {
           </div>
         </div>
 
-        <div style="border:2px dashed #6366F1;border-radius:10px;padding:22px;text-align:center;background:linear-gradient(120deg,#F8FAFF 0%,#F3FAF7 100%);margin-bottom:14px">
-          <div style="font-size:15px;font-weight:700;color:#0B1F3A;margin-bottom:6px">
-            ${this.importBusy ? '⏳ ফাইল পড়া ও প্রোফাইল তৈরি হচ্ছে, একটু অপেক্ষা করুন...' : '📊 Excel (.xlsx, .xls, .csv) অথবা 📄 PDF ফাইল নির্বাচন করুন'}
+        <div style="border:1.5px dashed #64748B;border-radius:8px;padding:22px;text-align:center;background:#F8FAFC;margin-bottom:14px">
+          <div style="font-size:14.5px;font-weight:700;color:#0B1F3A;margin-bottom:6px">
+            ${this.ico('upload')} &nbsp;${this.importBusy ? 'ফাইল প্রসেস হচ্ছে, একটু অপেক্ষা করুন...' : 'Excel (.xlsx, .xls, .csv) অথবা PDF ফাইল নির্বাচন করুন'}
           </div>
           <div style="font-size:12.5px;color:#475569;margin-bottom:12px">বাংলা ও ইংরেজি কলাম (নাম, শ্রেণি, রোল, পিতা-মাতা, জন্ম নিবন্ধন, NID, মোবাইল, ঠিকানা) স্বয়ংক্রিয়ভাবে ম্যাচ হবে।</div>
           <input type="file" accept=".xlsx,.xls,.csv,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" style="width:auto;background:#FFF" ${this.importBusy?'disabled':''} onchange="EduCoreStudentSuite.handleSmartImportFile(event)">
         </div>
 
-        ${this.importSummary ? `<div class="ec-card" style="background:#ECFDF5;border-color:#A7F3D0;color:#065F46;font-weight:600">${esc(this.importSummary)}</div>` : ''}
+        ${this.importSummary ? `<div class="ec-card" style="background:${this.importIsErr?'#FEF2F2':'#ECFDF5'};border-color:${this.importIsErr?'#FECACA':'#A7F3D0'};color:${this.importIsErr?'#991B1B':'#065F46'};font-weight:600">${esc(this.importSummary)}</div>` : ''}
 
         ${this.csvPreview.length ? `
           <div class="ec-table-wrap" style="margin-bottom:10px"><table><thead><tr><th>Name</th><th>বাংলা নাম</th><th>Class</th><th>Sec</th><th>Roll</th><th>Session</th><th>Mobile</th><th>Father</th><th>Address</th></tr></thead><tbody>
@@ -770,7 +827,7 @@ window.EduCoreStudentSuite = {
     else if (tab === 'ss_rep_category') body = hdr + `<table><thead><tr><th>Category / Quota</th><th>Total Students</th></tr></thead><tbody>${r.categorySummary.map(x=>`<tr><td><b>${esc(x.category)}</b></td><td>${x.count}</td></tr>`).join('')}</tbody></table>`;
     else if (tab === 'ss_rep_age') body = hdr + `<table><thead><tr><th>Age Bracket</th><th>Total Students</th></tr></thead><tbody>${r.ageSummary.map(x=>`<tr><td><b>${esc(x.bracket)}</b></td><td>${x.count}</td></tr>`).join('')}</tbody></table>`;
     else if (tab === 'ss_rep_income') body = hdr + `<table><thead><tr><th>Guardian Monthly Income (BDT)</th><th>Student Count</th></tr></thead><tbody>${r.incomeSummary.map(x=>`<tr><td><b>৳ ${esc(x.bracket)}</b></td><td>${x.count}</td></tr>`).join('')}</tbody></table>`;
-    else if (tab === 'ss_rep_tclist') body = hdr + `<table><thead><tr><th>Cert Code</th><th>Student</th><th>Class</th><th>Roll</th><th>Issue Date</th><th>Verify</th></tr></thead><tbody>${r.tcList.map(x=>`<tr><td><b>${esc(x.cert_code)}</b></td><td>${esc(x.student_name)}</td><td>${esc(x.class_name)}</td><td>${x.roll}</td><td>${esc(x.issue_date)}</td><td><a target="_blank" href="/verify/${esc(x.cert_code)}">Verify ↗</a></td></tr>`).join('') || '<tr><td colspan="6">No TCs issued yet.</td></tr>'}</tbody></table>`;
+    else if (tab === 'ss_rep_tclist') body = hdr + `<table><thead><tr><th>Cert Code</th><th>Student</th><th>Class</th><th>Roll</th><th>Issue Date</th><th>Verify</th></tr></thead><tbody>${r.tcList.map(x=>`<tr><td><b>${esc(x.cert_code)}</b></td><td>${esc(x.student_name)}</td><td>${esc(x.class_name)}</td><td>${x.roll}</td><td>${esc(x.issue_date)}</td><td><a target="_blank" href="/verify/${esc(x.cert_code)}">Verify</a></td></tr>`).join('') || '<tr><td colspan="6">No TCs issued yet.</td></tr>'}</tbody></table>`;
     else {
       const docType = tab === 'ss_rep_tc' ? 'Transfer Certificate' : tab === 'ss_rep_testimonial' ? 'Testimonial' : 'Prottoyon Potro';
       return `
@@ -795,7 +852,8 @@ window.EduCoreStudentSuite = {
     const file = e.target.files?.[0];
     if (!file) return;
     this.scanBusy = true;
-    this.scanStatus = 'AI ডকুমেন্ট স্ক্যান করছে...';
+    this.scanIsErr = false;
+    this.scanStatus = 'ডকুমেন্ট প্রসেস হচ্ছে...';
     window.EC.renderApp();
 
     try {
@@ -810,7 +868,7 @@ window.EduCoreStudentSuite = {
       const res = await window.EC.api('/api/ai/extract-student', { method: 'POST', body: JSON.stringify(payload) });
       const st = res.student || {};
       this.scanBusy = false;
-      this.scanStatus = `✅ ${res.engine || 'AI'} দিয়ে তথ্য পাওয়া গেছে — নিচের ঘরগুলো অটো-ফিল করা হয়েছে!`;
+      this.scanStatus = `${res.engine || 'Extractor'} থেকে তথ্য পাওয়া গেছে — নিচের ঘরগুলো অটো-ফিল করা হয়েছে।`;
       window.EC.renderApp();
 
       setTimeout(() => {
@@ -838,21 +896,23 @@ window.EduCoreStudentSuite = {
         const dobBnEl = document.getElementById(dobBnId);
         if (dobEl && dobEl.value && dobBnEl) dobBnEl.value = this.enDateToBn(dobEl.value);
         if (st.sessionYear && formId === 'ssAddForm') this.onSessionChange(st.sessionYear);
-        this.toast(`AI দিয়ে ${filled}টি তথ্য অটো-ফিল হয়েছে!`);
+        this.toast(`${filled}টি তথ্য অটো-ফিল হয়েছে!`);
       }, 60);
     } catch (err) {
       this.scanBusy = false;
-      this.scanStatus = `⚠️ ${err.message}`;
+      this.scanIsErr = true;
+      this.scanStatus = err.message;
       this.toast(err.message, 'err');
       window.EC.renderApp();
     }
   },
 
-  // Smart Excel (.xlsx/.xls/.csv) & PDF File Auto-Import Handler
+  // Instant Excel & PDF Bulk Import Handler
   async handleSmartImportFile(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     this.importBusy = true;
+    this.importIsErr = false;
     this.importSummary = '';
     window.EC.renderApp();
 
@@ -864,16 +924,21 @@ window.EduCoreStudentSuite = {
       if (lower.endsWith('.pdf') || file.type === 'application/pdf') {
         source = 'pdf';
         const pdfRes = await this.extractPdfClient(file);
-        const aiRes = await window.EC.api('/api/ai/extract-student', {
-          method: 'POST',
-          body: JSON.stringify({ mode: 'bulk', ...pdfRes, fileName: file.name })
-        });
-        rows = (aiRes.students || []).map(r => ({
-          ...r,
-          className: r.className || this.importDefClass,
-          sessionYear: r.sessionYear || this.importDefSession,
-          dob: this.normalizeDateStr(r.dob)
-        }));
+        // Step 1: Instant local table parser (0.2s, zero AI delay!)
+        rows = this.tryParsePdfTableLocally(pdfRes.rawText);
+        // Step 2: Only call AI if PDF table wasn't cleanly delimited or was scanned
+        if (!rows.length) {
+          const aiRes = await window.EC.api('/api/ai/extract-student', {
+            method: 'POST',
+            body: JSON.stringify({ mode: 'bulk', ...pdfRes, fileName: file.name })
+          });
+          rows = (aiRes.students || []).map(r => ({
+            ...r,
+            className: r.className || this.importDefClass,
+            sessionYear: r.sessionYear || this.importDefSession,
+            dob: this.normalizeDateStr(r.dob)
+          }));
+        }
       } else if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
         const XLSX = await this.ensureXLSX();
         const buf = await file.arrayBuffer();
@@ -905,16 +970,17 @@ window.EduCoreStudentSuite = {
           body: JSON.stringify({ rows, source })
         });
         this.csvPreview = [];
-        this.importSummary = `✅ "${file.name}" থেকে ${res.imported} জন শিক্ষার্থী সরাসরি প্রোফাইলে যুক্ত হয়েছে!${res.skipped ? ` (${res.skipped} ডুপ্লিকেট/খালি বাদ গেছে)` : ''} • স্যাম্পল ID: ${(res.sampleIds || []).join(', ')}`;
+        this.importSummary = `সফল: "${file.name}" থেকে ${res.imported} জন শিক্ষার্থী সরাসরি প্রোফাইলে যুক্ত হয়েছে।${res.skipped ? ` (${res.skipped} বাদ গেছে)` : ''} আইডি: ${(res.sampleIds || []).join(', ')}`;
         this.toast(`সফলভাবে ${res.imported} জন শিক্ষার্থী অ্যাড হয়েছে!`);
         await this.loadList();
       } else {
         this.csvPreview = rows;
-        this.importSummary = `📄 ${rows.length} জন শিক্ষার্থীর প্রিভিউ প্রস্তুত — নিচে Confirm বাটনে চাপুন।`;
+        this.importSummary = `${rows.length} জন শিক্ষার্থীর প্রিভিউ প্রস্তুত — নিচে Confirm বাটনে চাপুন।`;
       }
     } catch (err) {
+      this.importIsErr = true;
       this.toast(err.message, 'err');
-      this.importSummary = `⚠️ ${err.message}`;
+      this.importSummary = err.message;
     } finally {
       this.importBusy = false;
       window.EC.renderApp();
@@ -1056,7 +1122,8 @@ window.EduCoreStudentSuite = {
     try {
       const r = await window.EC.api('/api/student-suite/upload-excel', { method: 'POST', body: JSON.stringify({ rows: this.csvPreview, source }) });
       this.csvPreview = [];
-      this.importSummary = `✅ সফলভাবে ${r.imported} জন শিক্ষার্থী ইম্পোর্ট হয়েছে!`;
+      this.importIsErr = false;
+      this.importSummary = `সফলভাবে ${r.imported} জন শিক্ষার্থী ইম্পোর্ট হয়েছে!`;
       this.toast(`সফলভাবে ${r.imported} জন শিক্ষার্থী ইম্পোর্ট হয়েছে!`);
       await this.loadList(); window.EC.renderApp();
     } catch (err) { this.toast(err.message, 'err'); }
