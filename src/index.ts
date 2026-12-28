@@ -9,6 +9,7 @@ import { examSuiteApp } from './routes/exam_suite';
 import { studentSuiteApp } from './routes/student_suite';
 import { settingsProApp } from './routes/settings_pro';
 import { brandingApp } from './routes/branding';
+import { pwaIconsApp } from './routes/pwa_icons';
 
 type Bindings = { DB: D1Database; ASSETS: Fetcher; JWT_SECRET: string; AI?: any; GOOGLE_VERIFY?: string };
 type AuthUser = { userId: string; email: string; name: string; role: string; tenantId: string | null; branchId?: string };
