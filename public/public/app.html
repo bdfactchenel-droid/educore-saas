@@ -23,7 +23,7 @@
     }
     .ec-shell{display:flex;min-height:100vh}
 
-    /* Clean Architectural White Sidebar (Durham Hybrid Edition) */
+    /* Clean Architectural White Sidebar */
     .ec-sidebar{
       width:276px;background:var(--ec-side);border-right:1px solid var(--ec-side-border);
       display:flex;flex-direction:column;flex-shrink:0;color:var(--ec-text)
@@ -82,7 +82,7 @@
       flex-wrap:wrap;position:sticky;top:0;z-index:40
     }
     .ec-top-search{
-      width:230px;padding:7px 12px;border-radius:2px;border:1px solid #D1C9D5;
+      width:220px;padding:7px 12px;border-radius:2px;border:1px solid #D1C9D5;
       background:#FCFBFC;font-size:12.5px;transition:all .15s
     }
     .ec-top-search:focus{background:#FFF;border-color:var(--ec-navy);box-shadow:0 0 0 3px rgba(104,36,109,.1)}
@@ -122,6 +122,7 @@
       outline:none;background:#FFFFFF;border-color:var(--ec-navy);box-shadow:0 0 0 3px rgba(104,36,109,.1)
     }
     input[type="color"]{padding:3px 5px;height:36px;cursor:pointer}
+    input[type="range"]{padding:0;height:auto;background:transparent;border:none;box-shadow:none}
 
     /* Durham-Signature Buttons */
     .btn{
@@ -199,17 +200,53 @@
       color:#F3E8FF;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:16px
     }
 
+    /* Studios: CR80 ID Cards, Half-A4 Admit Card, Checkerboard Signature & Admission Form */
+    .id-tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px;margin-bottom:16px}
+    .id-tpl-btn{
+      padding:8px 10px;border:1.5px solid var(--ec-border);background:#FFF;cursor:pointer;text-align:left;
+      font:inherit;font-size:11.5px;font-weight:700;border-radius:0 0 10px 0;transition:all .14s
+    }
+    .id-tpl-btn.active{border-color:var(--ec-navy);background:var(--ec-side-active);color:var(--ec-navy)}
+    .id-stage{display:flex;flex-wrap:wrap;gap:14px;justify-content:flex-start;padding:10px 0}
+    .cr80-land{width:85.6mm;height:54mm;position:relative;overflow:hidden;background:#FFF;box-shadow:0 6px 18px rgba(0,0,0,.12);page-break-inside:avoid;flex-shrink:0}
+    .cr80-port{width:54mm;height:85.6mm;position:relative;overflow:hidden;background:#FFF;box-shadow:0 6px 18px rgba(0,0,0,.12);page-break-inside:avoid;flex-shrink:0}
+    .admit-half-a4{
+      width:210mm;min-height:142mm;max-height:148mm;background:#FFF;border:2px solid #240A27;
+      padding:8mm 10mm;position:relative;page-break-inside:avoid;margin-bottom:6mm;
+      box-shadow:0 8px 24px rgba(36,10,39,.1);overflow:hidden
+    }
+    .sig-checker{
+      background-image:linear-gradient(45deg,#ECE8F0 25%,transparent 25%),linear-gradient(-45deg,#ECE8F0 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#ECE8F0 75%),linear-gradient(-45deg,transparent 75%,#ECE8F0 75%);
+      background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;
+      border:1px solid var(--ec-border);min-height:120px;display:flex;align-items:center;justify-content:center;padding:12px
+    }
+    .adm-a4-form{
+      width:210mm;min-height:282mm;background:#FFF;border:1.5px solid #1E1921;padding:12mm 14mm;
+      margin:0 auto;box-shadow:0 8px 26px rgba(0,0,0,.08);color:#111
+    }
+    .adm-box-field{border:1px solid #334155;height:9.5mm;margin-top:2px;padding:1.5mm 2.5mm;font-size:12px;background:#FFF}
+
     @media(max-width:900px){
       .ec-sidebar{position:fixed;left:-286px;top:0;bottom:0;z-index:80;transition:left .2s}
       .ec-sidebar.open{left:0;box-shadow:6px 0 28px rgba(36,10,39,.2)}
       .ec-mobile-btn{display:inline-flex}.ec-content{padding:14px}.ec-top-search{display:none}
+      .admit-half-a4,.adm-a4-form{width:100%;min-height:auto;max-height:none;padding:14px}
     }
     @media(max-width:760px){
       .auth-box{grid-template-columns:1fr}
       .auth-left{padding:26px 22px}
       .auth-right{padding:26px 22px}
     }
-    @media print{body *{visibility:hidden}#printZone,#printZone *{visibility:visible}#printZone{position:absolute;left:0;top:0;width:100%;background:#FFF}}
+    @media print{
+      @page{margin:6mm}
+      body *{visibility:hidden}
+      #printZone,#printZone *{visibility:visible;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      #printZone{position:absolute;left:0;top:0;width:100%;background:#FFF}
+      .no-print{display:none!important}
+      .admit-half-a4{box-shadow:none;margin:0 0 4mm 0;border:1.5px solid #000}
+      .cr80-land,.cr80-port{box-shadow:none;border:0.3mm solid #CBD5E1}
+      .adm-a4-form{box-shadow:none;border:none;padding:6mm 8mm}
+    }
   </style>
   <script src="/mod_academics.js?v=2"></script>
   <script src="/mod_campus.js?v=2"></script>
@@ -231,11 +268,15 @@ const S = {
   lang: localStorage.getItem('ec_lang') || 'en',
   branchFilter: 'all', sessionFilter: 'all', searchQuery: '',
   tab: 'dashboard', data: null, superData: null, printHtml: '', schoolInfo: null, editFeaturesFor: null,
-  menu: { student: true, studentRep: false, exam: false, grand: false, reports: false, basicSettings: true, examSettings: true }
+  menu: { student: true, studentRep: false, exam: false, grand: false, reports: false, basicSettings: true, examSettings: true },
+  idStudio: { tpl: 1, classFilter: 'ALL', studentId: 'ALL' },
+  admitStudio: { examTitle: 'Annual Examination 2027', classFilter: 'ALL', studentId: 'ALL', examDate: '2027-11-15' },
+  sigTool: { rawDataUrl: '', cleanDataUrl: '', threshold: 205, signerName: '' },
+  scanner: { mode: 'scan', imgUrl: '', scanning: false, statusMsg: '', form: { name:'', fatherName:'', motherName:'', className:'SIX', section:'A', groupName:'General', roll:'1', sessionYear:'2027', gender:'Male', bloodGroup:'O+', guardianPhone:'', presentAddress:'' } }
 };
 const L = {
-  en: { dash:'Dashboard', ai:'Academic Copilot', std:'Students Quick List', apro:'Enrollment, Promo & Print', adm:'Admissions', att:'Attendance', dry:'Digital Diary', acc:'Accounts & Inventory', exm:'Board Rules & Setup', qbk:'Question Bank & Papers', onl:'Online Exam', lms:'Digital LMS', crt:'Certificates & QR', lib:'Library', trn:'Transport', hst:'Hostel', hr:'Routine & HR Payroll', cms:'Website CMS & Users', prt:'Portals & Access', bkp:'Backup, Branches & Tickets', ten:'Unlimited Institutions', cus:'Institution Customizer', vlt:'Master Recovery Vault', tkt:'Support Tickets', cal:'Academic Calendar', msg:'Messaging & SMS', sec:'Security R&P', inst:'Institution Info', cmn:'Common Settings', stf:'Staff, Period & Teachers', feeset:'Fee Settings', exmset:'Signatures & Publish' },
-  bn: { dash:'ড্যাশবোর্ড', ai:'একাডেমিক অ্যাসিস্ট্যান্ট', std:'শিক্ষার্থী দ্রুত তালিকা', apro:'ভর্তি, প্রমোশন ও অ্যাডমিট', adm:'ভর্তি ব্যবস্থাপনা', att:'হাজিরা', dry:'ডিজিটাল ডায়েরি', acc:'হিসাব ও ইনভেন্টরি', exm:'বোর্ড নিয়ম ও সেটআপ', qbk:'প্রশ্ন ব্যাংক ও প্রশ্নপত্র', onl:'অনলাইন পরীক্ষা', lms:'ডিজিটাল ক্লাসরুম', crt:'সার্টিফিকেট ও QR', lib:'লাইব্রেরি', trn:'পরিবহন', hst:'হোস্টেল', hr:'রুটিন ও পে-রোল', cms:'ওয়েবসাইট ও ইউজার', prt:'পোর্টাল ও অ্যাক্সেস', bkp:'ব্যাকআপ, ব্রাঞ্চ ও টিকেট', ten:'সকল প্রতিষ্ঠান', cus:'প্রতিষ্ঠান কাস্টমাইজার', vlt:'মাস্টার ব্যাকআপ ভল্ট', tkt:'সাপোর্ট টিকেট', cal:'একাডেমিক ক্যালেন্ডার', msg:'মেসেজিং ও SMS', sec:'সিকিউরিটি (R&P)', inst:'প্রতিষ্ঠানের তথ্য', cmn:'মাস্টার সেটিংস', stf:'পদবি, পিরিয়ড ও টিচার', feeset:'ফি সেটিংস', exmset:'সিগনেচার ও প্রকাশনা' }
+  en: { dash:'Dashboard', ai:'Academic Copilot', std:'Students Quick List', id10:'10-Design ID Cards (CR80)', admHalf:'Half-A4 Admit Cards', formScan:'Admission Form & Scan OCR', sigTool:'Signature Auto-Clean', apro:'Enrollment, Promo & Print', adm:'Admissions', att:'Attendance', dry:'Digital Diary', acc:'Accounts & Inventory', exm:'Board Rules & Setup', qbk:'Question Bank & Papers', onl:'Online Exam', lms:'Digital LMS', crt:'Certificates & QR', lib:'Library', trn:'Transport', hst:'Hostel', hr:'Routine & HR Payroll', cms:'Website CMS & Users', prt:'Portals & Access', bkp:'Backup, Branches & Tickets', ten:'Unlimited Institutions', cus:'Institution Customizer', vlt:'Master Recovery Vault', tkt:'Support Tickets', cal:'Academic Calendar', msg:'Messaging & SMS', sec:'Security R&P', inst:'Institution Info', cmn:'Common Settings', stf:'Staff, Period & Teachers', feeset:'Fee Settings', exmset:'Signatures & Publish' },
+  bn: { dash:'ড্যাশবোর্ড', ai:'একাডেমিক অ্যাসিস্ট্যান্ট', std:'শিক্ষার্থী দ্রুত তালিকা', id10:'১০ ডিজাইন আইডি কার্ড', admHalf:'হাফ-A4 অ্যাডমিট কার্ড', formScan:'ভর্তি ফরম ও হাতের লেখা স্ক্যান', sigTool:'স্বাক্ষর অটো-ক্লিন স্ক্যানার', apro:'ভর্তি, প্রমোশন ও অ্যাডমিট', adm:'ভর্তি ব্যবস্থাপনা', att:'হাজিরা', dry:'ডিজিটাল ডায়েরি', acc:'হিসাব ও ইনভেন্টরি', exm:'বোর্ড নিয়ম ও সেটআপ', qbk:'প্রশ্ন ব্যাংক ও প্রশ্নপত্র', onl:'অনলাইন পরীক্ষা', lms:'ডিজিটাল ক্লাসরুম', crt:'সার্টিফিকেট ও QR', lib:'লাইব্রেরি', trn:'পরিবহন', hst:'হোস্টেল', hr:'রুটিন ও পে-রোল', cms:'ওয়েবসাইট ও ইউজার', prt:'পোর্টাল ও অ্যাক্সেস', bkp:'ব্যাকআপ, ব্রাঞ্চ ও টিকেট', ten:'সকল প্রতিষ্ঠান', cus:'প্রতিষ্ঠান কাস্টমাইজার', vlt:'মাস্টার ব্যাকআপ ভল্ট', tkt:'সাপোর্ট টিকেট', cal:'একাডেমিক ক্যালেন্ডার', msg:'মেসেজিং ও SMS', sec:'সিকিউরিটি (R&P)', inst:'প্রতিষ্ঠানের তথ্য', cmn:'মাস্টার সেটিংস', stf:'পদবি, পিরিয়ড ও টিচার', feeset:'ফি সেটিংস', exmset:'সিগনেচার ও প্রকাশনা' }
 };
 const t = k => L[S.lang][k] || k;
 function ico(name) {
@@ -258,6 +299,9 @@ function ico(name) {
     globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
     layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
     db: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>',
+    card: '<rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>',
+    scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/>',
+    pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
     dot: '<circle cx="12" cy="12" r="3"/>'
   };
   return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name]||paths.dot}</svg>`;
@@ -268,7 +312,7 @@ function showToast(msg, type = 'ok') {
   el.className = 'ec-toast ' + (type === 'err' ? 'ec-toast-err' : 'ec-toast-ok');
   el.textContent = String(msg || '');
   wrap.appendChild(el);
-  setTimeout(() => el.remove(), 3200);
+  setTimeout(() => el.remove(), 3400);
 }
 async function api(url, opts = {}) {
   const res = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}), ...(opts.headers || {}) } });
@@ -284,7 +328,559 @@ function getSchoolLogo() {
   if (S.schoolInfo?.logoUrl) return S.schoolInfo.logoUrl;
   return '/logo.svg';
 }
+function getPrincipalSig() {
+  const sigs = S.data?.branding?.signatures || [];
+  return sigs.find(x => x.role_key === 'principal' || x.role_key === 'head') || null;
+}
+function getCurrentSession() {
+  const cur = (S.data?.sessions || []).find(x => Number(x.is_current) === 1);
+  return cur?.session_name || '2026';
+}
 window.EC = { S, api, esc, refreshData, renderApp, toast: showToast };
+
+/* ============================================================================
+   10 CR80 STUDENT ID CARD TEMPLATES (85.6mm x 54mm & 54mm x 85.6mm)
+   ============================================================================ */
+const ID_TEMPLATES = [
+  { id: 1, name: '1. Durham Plum Classic', orient: 'land', color: '#68246D' },
+  { id: 2, name: '2. Oxford Crest Navy', orient: 'land', color: '#002147' },
+  { id: 3, name: '3. BD Govt Emerald', orient: 'land', color: '#065F46' },
+  { id: 4, name: '4. Royal Gold Trim', orient: 'land', color: '#78350F' },
+  { id: 5, name: '5. Modern Slate Tech', orient: 'land', color: '#1E293B' },
+  { id: 6, name: '6. Portrait Plum Scholar', orient: 'port', color: '#68246D' },
+  { id: 7, name: '7. Portrait Crimson Crest', orient: 'port', color: '#881337' },
+  { id: 8, name: '8. Portrait Teal Academic', orient: 'port', color: '#0F766E' },
+  { id: 9, name: '9. Portrait Ivory Minimal', orient: 'port', color: '#334155' },
+  { id: 10, name: '10. Portrait Obsidian VIP', orient: 'port', color: '#111827' }
+];
+
+function renderSingleIdCardHtml(s, tplId) {
+  const t = S.data.tenant, logo = getSchoolLogo(), sig = getPrincipalSig();
+  const sess = s.session_year || getCurrentSession();
+  const qr = `https://api.qrserver.com/v1/create-qr-code/?size=72x72&data=${encodeURIComponent(t.subdomain + '|' + s.student_uid + '|' + s.name)}`;
+  const photo = s.photo_url ? `<img src="${esc(s.photo_url)}" style="width:100%;height:100%;object-fit:cover">` : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#F3EEF6;color:#68246D;font-weight:800;font-size:18px">${esc((s.name||'S').charAt(0).toUpperCase())}</div>`;
+  const sigImg = sig?.sig_data ? `<img src="${esc(sig.sig_data)}" style="max-height:17px;max-width:58px;object-fit:contain;display:block;margin:0 auto">` : `<div style="height:14px"></div>`;
+  const tpl = ID_TEMPLATES.find(x => x.id === Number(tplId)) || ID_TEMPLATES[0];
+  const c = tpl.color;
+
+  if (tpl.orient === 'land') {
+    const isGold = tpl.id === 4, isSlate = tpl.id === 5;
+    const hdrBg = isGold ? `linear-gradient(120deg,#451A03,#92400E)` : (isSlate ? `linear-gradient(120deg,#0F172A,#334155)` : `linear-gradient(120deg,${c},#1C0A20)`);
+    return `
+      <div class="cr80-land" style="border:1px solid ${c};font-family:'Plus Jakarta Sans','Hind Siliguri',sans-serif;display:flex;flex-direction:column;justify-content:space-between">
+        <div style="background:${hdrBg};color:#FFF;padding:2.2mm 3.5mm;display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:2px solid ${isGold?'#FBBF24':'rgba(255,255,255,.3)'}">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0">
+            <img src="${esc(logo)}" onerror="this.style.display='none'" style="width:7.5mm;height:7.5mm;background:#FFF;padding:1.5px;border-radius:1.5px;object-fit:contain;flex-shrink:0">
+            <div style="min-width:0">
+              <div style="font-size:8.8px;font-weight:800;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.name)}</div>
+              <div style="font-size:6.5px;opacity:.88">${t.eiin?'EIIN: '+esc(t.eiin)+' • ':''}Session: ${esc(sess)}</div>
+            </div>
+          </div>
+          <span style="font-size:6.5px;font-weight:800;background:rgba(255,255,255,.18);padding:1.5px 5px;border-radius:0 0 6px 0;flex-shrink:0">STUDENT ID</span>
+        </div>
+
+        <div style="padding:2.2mm 3.5mm;display:grid;grid-template-columns:16.5mm 1fr 13.5mm;gap:2.5mm;align-items:center;flex:1">
+          <div style="width:16.5mm;height:20mm;border:1.5px solid ${c};border-radius:2px;overflow:hidden">${photo}</div>
+          <div style="font-size:7.6px;line-height:1.38;min-width:0">
+            <div style="font-size:9.5px;font-weight:800;color:${c};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.name)}</div>
+            <div><b>ID No:</b> <span style="color:${c};font-weight:800">${esc(s.student_uid)}</span></div>
+            <div><b>Class:</b> ${esc(s.class_name)} (${esc(s.section||'A')}) • <b>Roll:</b> ${s.roll}</div>
+            <div><b>Father:</b> ${esc(s.father_name||'-')}</div>
+            <div><b>Blood:</b> ${esc(s.blood_group||'N/A')} • <b>Mob:</b> ${esc(s.guardian_phone)}</div>
+          </div>
+          <div style="text-align:center">
+            <img src="${qr}" style="width:13mm;height:13mm;border:1px solid #E5DFEA;padding:1px;display:block;margin:0 auto">
+            <div style="font-size:5.5px;color:#64748B;margin-top:1px">VERIFY QR</div>
+          </div>
+        </div>
+
+        <div style="padding:1mm 3.5mm 1.8mm;background:#FAF8FB;border-top:1px solid #E5DFEA;display:flex;justify-content:space-between;align-items:flex-end;font-size:6.3px;color:#475569">
+          <span style="max-width:48mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.address||t.phone||'Valid for Academic Session '+sess)}</span>
+          <div style="text-align:center;min-width:20mm">
+            ${sigImg}
+            <div style="border-top:1px solid #334155;padding-top:1px;font-weight:700;color:#0F172A">Principal</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // Portrait 54mm x 85.6mm Templates (6-10)
+  const isIvory = tpl.id === 9, isObs = tpl.id === 10;
+  const topBg = isIvory ? '#F8F7FA' : (isObs ? '#111827' : `linear-gradient(155deg,${c},#1E0A24)`);
+  const topTxt = isIvory ? '#1E1921' : '#FFFFFF';
+  return `
+    <div class="cr80-port" style="border:1px solid ${c};font-family:'Plus Jakarta Sans','Hind Siliguri',sans-serif;display:flex;flex-direction:column;justify-content:space-between;background:${isObs?'#FAFAFC':'#FFF'}">
+      <div style="background:${topBg};color:${topTxt};padding:3mm 2.5mm 4.5mm;text-align:center;border-bottom:2.5px solid ${isIvory?c:'#D4A13E'}">
+        <img src="${esc(logo)}" onerror="this.style.display='none'" style="width:9mm;height:9mm;background:#FFF;padding:1.5px;border-radius:2px;object-fit:contain;margin:0 auto 2px;display:block">
+        <div style="font-size:8.2px;font-weight:800;line-height:1.15">${esc(t.name)}</div>
+        <div style="font-size:6.3px;opacity:.85;margin-top:1px">STUDENT IDENTITY CARD • ${esc(sess)}</div>
+      </div>
+
+      <div style="text-align:center;margin-top:-3mm;padding:0 3mm">
+        <div style="width:18mm;height:21mm;margin:0 auto;border:2px solid ${c};border-radius:${tpl.id===6?'0 0 10px 0':'2px'};overflow:hidden;background:#FFF;box-shadow:0 2px 6px rgba(0,0,0,.12)">${photo}</div>
+        <div style="font-size:9.5px;font-weight:800;color:${c};margin-top:3px;line-height:1.15">${esc(s.name)}</div>
+        <div style="display:inline-block;background:${c};color:#FFF;font-size:7.2px;font-weight:700;padding:1px 7px;border-radius:0 0 6px 0;margin-top:2px">ID: ${esc(s.student_uid)}</div>
+      </div>
+
+      <div style="padding:1.5mm 3.5mm;font-size:7.3px;line-height:1.42;color:#1E293B">
+        <div style="display:flex;justify-content:space-between;border-bottom:1px dashed #E2E8F0"><span>Class:</span><b>${esc(s.class_name)} (${esc(s.section||'A')})</b></div>
+        <div style="display:flex;justify-content:space-between;border-bottom:1px dashed #E2E8F0"><span>Roll / Group:</span><b>${s.roll} / ${esc(s.group_name||'Gen')}</b></div>
+        <div style="display:flex;justify-content:space-between;border-bottom:1px dashed #E2E8F0"><span>Blood Group:</span><b style="color:#9F1239">${esc(s.blood_group||'N/A')}</b></div>
+        <div style="display:flex;justify-content:space-between"><span>Guardian:</span><b>${esc(s.guardian_phone)}</b></div>
+      </div>
+
+      <div style="padding:1.5mm 3mm 2.2mm;background:#F8F7FA;border-top:1px solid #E5DFEA;display:flex;justify-content:space-between;align-items:flex-end">
+        <img src="${qr}" style="width:11mm;height:11mm;border:1px solid #CBD5E1;padding:1px;background:#FFF">
+        <div style="text-align:center;min-width:19mm;font-size:6.2px">
+          ${sigImg}
+          <div style="border-top:1px solid #334155;padding-top:1px;font-weight:700">Principal</div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderIdStudioView() {
+  const d = S.data, st = S.idStudio;
+  const classes = Array.from(new Set(d.students.map(s => s.class_name)));
+  let list = d.students;
+  if (st.classFilter !== 'ALL') list = list.filter(s => s.class_name === st.classFilter);
+  if (st.studentId !== 'ALL') list = list.filter(s => s.id === st.studentId);
+  const previewList = list.slice(0, 24);
+  return `
+    <div class="ec-card no-print">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+        <div>
+          <h3>Student ID Card Studio (10 CR80 Designs • 85.6mm × 54mm)</h3>
+          <small style="color:var(--ec-muted)">Exact international CR80 card dimensions with Year-First ID, QR Code &amp; Auto-Cleaned Principal Signature.</small>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-outline btn-sm" onclick="goTab('sig_studio')">Upload/Clean Signature</button>
+          <button class="btn btn-primary btn-sm" onclick="window.print()">Print Cards (${previewList.length}) →</button>
+        </div>
+      </div>
+      <div class="id-tpl-grid">
+        ${ID_TEMPLATES.map(tp => `
+          <button class="id-tpl-btn ${st.tpl===tp.id?'active':''}" onclick="S.idStudio.tpl=${tp.id};renderApp()">
+            <span style="display:inline-block;width:10px;height:10px;background:${tp.color};margin-right:5px;border-radius:1px"></span>${esc(tp.name)}
+            <div style="font-size:10px;color:var(--ec-muted);margin-top:2px">${tp.orient==='land'?'85.6 × 54 mm (Landscape)':'54 × 85.6 mm (Portrait)'}</div>
+          </button>`).join('')}
+      </div>
+      <div class="ec-grid">
+        <div><label>Filter by Class</label><select onchange="S.idStudio.classFilter=this.value;S.idStudio.studentId='ALL';renderApp()"><option value="ALL">All Classes (${d.students.length})</option>${classes.map(c=>`<option value="${esc(c)}" ${st.classFilter===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+        <div><label>Specific Student</label><select onchange="S.idStudio.studentId=this.value;renderApp()"><option value="ALL">All Filtered Students (Max 24)</option>${d.students.filter(s=>st.classFilter==='ALL'||s.class_name===st.classFilter).map(s=>`<option value="${s.id}" ${st.studentId===s.id?'selected':''}>${esc(s.student_uid)} — ${esc(s.name)} (Roll ${s.roll})</option>`).join('')}</select></div>
+      </div>
+    </div>
+    <div id="printZone" class="id-stage">
+      ${previewList.map(s => renderSingleIdCardHtml(s, st.tpl)).join('') || '<div class="ec-card">No students found in this filter.</div>'}
+    </div>`;
+}
+
+/* ============================================================================
+   HALF-A4 ADMIT CARD GENERATOR (210mm x 148mm)
+   ============================================================================ */
+function renderSingleAdmitHtml(s, examTitle, examDate) {
+  const t = S.data.tenant, logo = getSchoolLogo(), sig = getPrincipalSig();
+  const sess = s.session_year || getCurrentSession();
+  const qr = `https://api.qrserver.com/v1/create-qr-code/?size=74x74&data=${encodeURIComponent(t.subdomain + '|ADMIT|' + s.student_uid + '|' + examTitle)}`;
+  const photo = s.photo_url ? `<img src="${esc(s.photo_url)}" style="width:100%;height:100%;object-fit:cover">` : `<div style="font-size:9px;color:#64748B;text-align:center">STUDENT<br>PHOTO</div>`;
+  const sigImg = sig?.sig_data ? `<img src="${esc(sig.sig_data)}" style="max-height:28px;max-width:110px;object-fit:contain;display:block;margin:0 auto">` : `<div style="height:24px"></div>`;
+  const clsSubjects = (S.data.subjects || []).filter(x => x.class_name === s.class_name).slice(0, 8);
+  const clsRoutines = (S.data.routines || []).filter(x => x.class_name === s.class_name).slice(0, 6);
+
+  return `
+    <div class="admit-half-a4">
+      <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #68246D;padding-bottom:6px;margin-bottom:8px">
+        <div style="display:flex;align-items:center;gap:10px">
+          <img src="${esc(logo)}" onerror="this.style.display='none'" style="width:42px;height:42px;object-fit:contain;border:1px solid #E5DFEA;padding:2px">
+          <div>
+            <div style="font-family:'Newsreader','Noto Serif Bengali',serif;font-size:17px;font-weight:700;color:#240A27">${esc(t.name)}</div>
+            <div style="font-size:10.5px;color:#5C5561">${esc(t.address||'')} ${t.eiin?'• EIIN: '+esc(t.eiin):''}</div>
+          </div>
+        </div>
+        <div style="text-align:right">
+          <span style="background:#68246D;color:#FFF;padding:4px 12px;font-size:11.5px;font-weight:800;border-radius:0 0 12px 0;display:inline-block">ADMIT CARD • প্রবেশপত্র</span>
+          <div style="font-size:11px;font-weight:700;color:#240A27;margin-top:3px">${esc(examTitle)} (${esc(sess)})</div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 24mm;gap:10px;align-items:start">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px 14px;font-size:11.5px;background:#FAF8FB;border:1px solid #E5DFEA;padding:8px 10px">
+          <div><b>Student Name:</b> ${esc(s.name)}</div>
+          <div><b>Student ID:</b> <span style="color:#68246D;font-weight:800">${esc(s.student_uid)}</span></div>
+          <div><b>Class &amp; Section:</b> ${esc(s.class_name)} (${esc(s.section||'A')})</div>
+          <div><b>Roll Number:</b> <b style="font-size:13px;color:#240A27">${s.roll}</b></div>
+          <div><b>Father's Name:</b> ${esc(s.father_name||'-')}</div>
+          <div><b>Group:</b> ${esc(s.group_name||'General')}</div>
+          <div><b>Mother's Name:</b> ${esc(s.mother_name||'-')}</div>
+          <div><b>Exam Start Date:</b> ${esc(examDate)}</div>
+        </div>
+        <div style="width:24mm;height:28mm;border:1.5px solid #68246D;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#FFF">${photo}</div>
+      </div>
+
+      <div style="margin-top:7px;font-size:10.5px">
+        ${clsRoutines.length ? `
+          <table style="width:100%;border-collapse:collapse;font-size:10px">
+            <thead><tr><th style="padding:3px 6px;background:#F6F1F7">Day</th><th style="padding:3px 6px;background:#F6F1F7">Time</th><th style="padding:3px 6px;background:#F6F1F7">Subject</th></tr></thead>
+            <tbody>${clsRoutines.map(r=>`<tr><td style="padding:2.5px 6px">${esc(r.day_name)}</td><td style="padding:2.5px 6px">${esc(r.time_slot)}</td><td style="padding:2.5px 6px"><b>${esc(r.subject)}</b></td></tr>`).join('')}</tbody>
+          </table>
+        ` : (clsSubjects.length ? `
+          <div style="border:1px solid #E5DFEA;padding:5px 8px"><b>Registered Subjects:</b> ${clsSubjects.map(sb=>esc(sb.subject_name)).join(' • ')}</div>
+        ` : `<div style="border:1px solid #E5DFEA;padding:5px 8px;color:#475569"><b>Instructions:</b> Candidate must bring this Admit Card to the exam hall and arrive 15 minutes before exam time.</div>`)}
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:10px;padding-top:6px">
+        <div style="display:flex;align-items:center;gap:8px">
+          <img src="${qr}" style="width:14mm;height:14mm;border:1px solid #D1C9D5;padding:1px">
+          <div style="font-size:9px;color:#5C5561;max-width:65mm">1. Electronic devices are prohibited.<br>2. Verify authenticity via QR code.</div>
+        </div>
+        <div style="display:flex;gap:24px;align-items:flex-end;font-size:10.5px;text-align:center">
+          <div><div style="height:22px"></div><div style="border-top:1px solid #334155;padding:2px 10px 0">Exam Controller</div></div>
+          <div>${sigImg}<div style="border-top:1px solid #334155;padding:2px 10px 0;font-weight:700">Principal</div></div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderAdmitStudioView() {
+  const d = S.data, st = S.admitStudio;
+  const classes = Array.from(new Set(d.students.map(s => s.class_name)));
+  let list = d.students;
+  if (st.classFilter !== 'ALL') list = list.filter(s => s.class_name === st.classFilter);
+  if (st.studentId !== 'ALL') list = list.filter(s => s.id === st.studentId);
+  const cards = list.slice(0, 20);
+  return `
+    <div class="ec-card no-print">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+        <div>
+          <h3>Half-A4 Admit Card Studio (210mm × 148mm • 2 Cards per A4 Page)</h3>
+          <small style="color:var(--ec-muted)">Exact half-A4 institutional admit cards with subjects, QR verification &amp; Principal signature.</small>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="window.print()">Print Admit Cards (${cards.length}) →</button>
+      </div>
+      <div class="ec-grid">
+        <div><label>Exam Title</label><input value="${esc(st.examTitle)}" oninput="S.admitStudio.examTitle=this.value"></div>
+        <div><label>Exam Start Date</label><input type="date" value="${esc(st.examDate)}" onchange="S.admitStudio.examDate=this.value;renderApp()"></div>
+        <div><label>Filter Class</label><select onchange="S.admitStudio.classFilter=this.value;S.admitStudio.studentId='ALL';renderApp()"><option value="ALL">All Classes</option>${classes.map(c=>`<option value="${esc(c)}" ${st.classFilter===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+        <div><label>Specific Student</label><select onchange="S.admitStudio.studentId=this.value;renderApp()"><option value="ALL">All Filtered Students (Max 20)</option>${d.students.filter(s=>st.classFilter==='ALL'||s.class_name===st.classFilter).map(s=>`<option value="${s.id}" ${st.studentId===s.id?'selected':''}>${esc(s.student_uid)} — ${esc(s.name)}</option>`).join('')}</select></div>
+      </div>
+      <button class="btn btn-outline btn-sm" onclick="renderApp()">Refresh Preview</button>
+    </div>
+    <div id="printZone" style="overflow-x:auto">
+      ${cards.map(s => renderSingleAdmitHtml(s, st.examTitle, st.examDate)).join('') || '<div class="ec-card">No students available.</div>'}
+    </div>`;
+}
+
+/* ============================================================================
+   PRINCIPAL SIGNATURE AUTO-SCANNER & BACKGROUND REMOVER
+   ============================================================================ */
+function handleSigUpload(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    S.sigTool.rawDataUrl = String(ev.target.result || '');
+    processSignatureClean();
+  };
+  reader.readAsDataURL(file);
+}
+
+function processSignatureClean() {
+  if (!S.sigTool.rawDataUrl) return;
+  const img = new Image();
+  img.onload = () => {
+    const maxW = 720;
+    const scale = img.width > maxW ? maxW / img.width : 1;
+    const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+    const thr = Number(S.sigTool.threshold || 205);
+
+    let minX = w, minY = h, maxX = 0, maxY = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+        if (a < 20) { data[i + 3] = 0; continue; }
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+        const sat = maxC - minC;
+        if (lum > thr && sat < 45) {
+          data[i + 3] = 0;
+        } else if (lum > thr - 35 && sat < 35) {
+          const alpha = Math.max(0, Math.min(255, Math.round(((thr - lum) / 35) * 255)));
+          data[i + 3] = Math.min(a, alpha);
+        } else {
+          // Crisp ink boost
+          data[i] = Math.max(0, Math.round(r * 0.72));
+          data[i + 1] = Math.max(0, Math.round(g * 0.72));
+          data[i + 2] = Math.max(0, Math.round(b * 0.78));
+          data[i + 3] = 255;
+        }
+        if (data[i + 3] > 25) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+        }
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+
+    // Auto-crop whitespace around signature
+    if (maxX > minX && maxY > minY) {
+      const pad = 10;
+      const sx = Math.max(0, minX - pad), sy = Math.max(0, minY - pad);
+      const sw = Math.min(w - sx, (maxX - minX) + pad * 2), sh = Math.min(h - sy, (maxY - minY) + pad * 2);
+      const out = document.createElement('canvas');
+      out.width = sw; out.height = sh;
+      out.getContext('2d').drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+      S.sigTool.cleanDataUrl = out.toDataURL('image/png');
+    } else {
+      S.sigTool.cleanDataUrl = canvas.toDataURL('image/png');
+    }
+    renderApp();
+  };
+  img.src = S.sigTool.rawDataUrl;
+}
+
+async function savePrincipalSignature() {
+  if (!S.sigTool.cleanDataUrl) return showToast('Please upload a signature image first', 'err');
+  const signerName = (document.getElementById('sigSignerName')?.value || S.data?.tenant?.principal_name || 'Principal').trim();
+  try {
+    await api('/api/school/principal-signature', { method: 'POST', body: JSON.stringify({ signerName, sigData: S.sigTool.cleanDataUrl }) });
+    showToast('Transparent signature saved! Applied to ID Cards, Admit Cards & Public Site.');
+    await refreshData();
+  } catch (err) { showToast(err.message, 'err'); }
+}
+
+function renderSigStudioView() {
+  const existing = getPrincipalSig(), st = S.sigTool;
+  const defName = st.signerName || existing?.signer_name || S.data?.tenant?.principal_name || '';
+  return `
+    <div class="ec-card">
+      <h3>Principal Signature Auto-Scanner &amp; Background Remover</h3>
+      <p style="font-size:12.5px;color:var(--ec-muted);margin:4px 0 14px">Upload a photo or scan of the Principal's signature on white paper. The system automatically scans the ink, removes the paper background, crops whitespace, and saves a crisp transparent PNG.</p>
+      <div class="ec-grid">
+        <div><label>Signer Name (Principal)</label><input id="sigSignerName" value="${esc(defName)}" oninput="S.sigTool.signerName=this.value" placeholder="Dr. / Prof. Principal Name"></div>
+        <div><label>Select Signature Image File</label><input type="file" accept="image/*" onchange="handleSigUpload(this)"></div>
+        <div><label>Paper Background Threshold (${st.threshold})</label><input type="range" min="140" max="245" value="${st.threshold}" oninput="S.sigTool.threshold=Number(this.value)" onchange="processSignatureClean()"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:12px">
+        <div>
+          <label>Original Uploaded Scan</label>
+          <div class="sig-checker" style="background:#FFF">${st.rawDataUrl?`<img src="${esc(st.rawDataUrl)}" style="max-height:110px;max-width:100%;object-fit:contain">`:'<span style="color:var(--ec-muted)">No new file uploaded yet</span>'}</div>
+        </div>
+        <div>
+          <label>Auto-Cleaned Transparent Output (Checkerboard = 100% Transparent)</label>
+          <div class="sig-checker">${(st.cleanDataUrl||existing?.sig_data)?`<img src="${esc(st.cleanDataUrl||existing.sig_data)}" style="max-height:110px;max-width:100%;object-fit:contain">`:'<span style="color:var(--ec-muted)">Transparent preview will appear here</span>'}</div>
+        </div>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-primary" onclick="savePrincipalSignature()">Save Transparent Signature →</button>
+        <button class="btn btn-outline" onclick="goTab('id_studio')">Preview on ID Cards</button>
+        <button class="btn btn-outline" onclick="goTab('admit_studio')">Preview on Admit Cards</button>
+      </div>
+    </div>`;
+}
+
+/* ============================================================================
+   ADMISSION FORM GENERATOR & HANDWRITTEN FORM SCANNER (OCR + AI VISION)
+   ============================================================================ */
+function loadTesseractCdn() {
+  return new Promise((resolve, reject) => {
+    if (window.Tesseract) return resolve(window.Tesseract);
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    sc.onload = () => resolve(window.Tesseract);
+    sc.onerror = () => reject(new Error('OCR engine failed to load'));
+    document.head.appendChild(sc);
+  });
+}
+
+function preprocessScanImage(dataUrl) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      const maxW = 1600, scale = img.width > maxW ? maxW / img.width : 1;
+      const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, w, h);
+      const id = ctx.getImageData(0, 0, w, h), d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        const v = g > 175 ? 255 : (g < 85 ? 0 : Math.min(255, Math.max(0, (g - 85) * 2.8)));
+        d[i] = d[i + 1] = d[i + 2] = v;
+      }
+      ctx.putImageData(id, 0, 0);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.src = dataUrl;
+  });
+}
+
+function parseOcrFormText(txt) {
+  const lines = String(txt || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const full = lines.join('\n');
+  const pick = (re) => { const m = full.match(re); return m && m[1] ? m[1].replace(/[:|_\[\]]+/g, ' ').trim() : ''; };
+  const phoneMatch = full.match(/(01[3-9]\d{8})/);
+  const sessMatch = full.match(/\b(202[4-9](?:-202[5-9])?)\b/);
+  const bloodMatch = full.match(/\b(A\+|A-|B\+|B-|O\+|O-|AB\+|AB-)\b/i);
+  const clsMatch = full.match(/\b(Play|Nursery|KG|SIX|SEVEN|EIGHT|NINE|TEN|Class\s*\d{1,2})\b/i);
+  return {
+    name: pick(/(?:Student(?:'s)?\s*Name|Applicant\s*Name|Name)\s*[:\-]\s*([^\n]+)/i),
+    fatherName: pick(/(?:Father(?:'s)?\s*Name)\s*[:\-]\s*([^\n]+)/i),
+    motherName: pick(/(?:Mother(?:'s)?\s*Name)\s*[:\-]\s*([^\n]+)/i),
+    className: clsMatch ? clsMatch[1].toUpperCase() : 'SIX',
+    section: pick(/Section\s*[:\-]\s*([A-Z])/i) || 'A',
+    groupName: pick(/Group\s*[:\-]\s*(Science|Humanities|Business|General)/i) || 'General',
+    roll: pick(/Roll(?:\s*No)?\s*[:\-]\s*(\d+)/i) || '1',
+    sessionYear: sessMatch ? sessMatch[1] : getCurrentSession(),
+    gender: /\bFemale\b/i.test(full) ? 'Female' : 'Male',
+    bloodGroup: bloodMatch ? bloodMatch[1].toUpperCase() : 'O+',
+    guardianPhone: phoneMatch ? phoneMatch[1] : pick(/(?:Phone|Mobile|Guardian\s*Phone)\s*[:\-]\s*([0-9+\-\s]+)/i),
+    presentAddress: pick(/(?:Present\s*Address|Address)\s*[:\-]\s*([^\n]+)/i)
+  };
+}
+
+async function handleFormScanUpload(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async ev => {
+    const raw = String(ev.target.result || '');
+    S.scanner.imgUrl = raw;
+    S.scanner.scanning = true;
+    S.scanner.statusMsg = 'Scanning admission form (handwriting & printed text)...';
+    renderApp();
+    try {
+      const resp = await api('/api/school/scan-admission-form', { method: 'POST', body: JSON.stringify({ imageDataUrl: raw }) });
+      if (resp.aiAvailable && resp.extracted) {
+        S.scanner.form = { ...S.scanner.form, ...resp.extracted };
+        S.scanner.statusMsg = '✓ AI Vision extracted handwritten & printed fields. Verify and click Add Student.';
+      } else {
+        S.scanner.statusMsg = 'Running built-in OCR engine on scanned form...';
+        renderApp();
+        const Tess = await loadTesseractCdn();
+        const cleanImg = await preprocessScanImage(raw);
+        const { data: { text } } = await Tess.recognize(cleanImg, 'eng+ben');
+        const parsed = parseOcrFormText(text);
+        S.scanner.form = { ...S.scanner.form, ...Object.fromEntries(Object.entries(parsed).filter(([, v]) => v)) };
+        S.scanner.statusMsg = '✓ Form scanned via OCR. Please review fields below and click Add Student.';
+      }
+    } catch (err) {
+      S.scanner.statusMsg = 'Scan warning: ' + err.message + ' — You can complete fields manually below.';
+    } finally {
+      S.scanner.scanning = false;
+      renderApp();
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function submitScannedStudent(e) {
+  e.preventDefault();
+  const payload = Object.fromEntries(new FormData(e.target));
+  try {
+    const res = await api('/api/school/students', { method: 'POST', body: JSON.stringify(payload) });
+    showToast('Student added with Year-ID: ' + res.uid);
+    S.scanner.imgUrl = ''; S.scanner.statusMsg = '';
+    await refreshData();
+  } catch (err) { showToast(err.message, 'err'); }
+}
+
+function renderFormScannerView() {
+  const d = S.data, tnt = d.tenant, logo = getSchoolLogo(), sig = getPrincipalSig(), sc = S.scanner, f = sc.form;
+  const sessions = (d.sessions || []).map(x => x.session_name);
+  return `
+    <div class="ec-card no-print">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+        <div>
+          <h3>Admission Form Generator &amp; Handwritten Form Scanner</h3>
+          <small style="color:var(--ec-muted)">Generate printable A4 admission forms or scan filled handwritten forms to auto-create Year-ID students.</small>
+        </div>
+        <div class="tabs-bar" style="border:none;margin:0;padding:0">
+          <button class="btn ${sc.mode==='scan'?'btn-primary':'btn-outline'} btn-sm" onclick="S.scanner.mode='scan';renderApp()">Scan Filled Form (OCR)</button>
+          <button class="btn ${sc.mode==='blank'?'btn-primary':'btn-outline'} btn-sm" onclick="S.scanner.mode='blank';renderApp()">Printable Blank A4 Form</button>
+        </div>
+      </div>
+
+      ${sc.mode === 'scan' ? `
+        <div style="background:#F8F6FA;border:1px dashed var(--ec-navy);padding:16px;margin-bottom:14px">
+          <label>Upload or Capture Photo of Filled Handwritten Admission Form</label>
+          <input type="file" accept="image/*" capture="environment" onchange="handleFormScanUpload(this)">
+          ${sc.statusMsg ? `<div style="margin-top:8px;font-weight:700;color:${sc.scanning?'#B45309':'#047857'}">${esc(sc.statusMsg)}</div>` : ''}
+        </div>
+        <div style="display:grid;grid-template-columns:${sc.imgUrl?'320px 1fr':'1fr'};gap:18px;align-items:start">
+          ${sc.imgUrl ? `<div><label>Scanned Form Preview</label><img src="${esc(sc.imgUrl)}" style="width:100%;border:1px solid var(--ec-border);border-radius:2px"></div>` : ''}
+          <form onsubmit="submitScannedStudent(event)">
+            <div class="ec-grid">
+              <div><label>Session (Year-ID Prefix)</label><select name="sessionYear">${sessions.map(s=>`<option value="${esc(s)}" ${f.sessionYear===s?'selected':''}>${esc(s)}</option>`).join('')}</select></div>
+              <div><label>Student Full Name *</label><input name="name" required value="${esc(f.name)}"></div>
+              <div><label>Class *</label><input name="className" required value="${esc(f.className)}"></div>
+              <div><label>Section</label><input name="section" value="${esc(f.section)}"></div>
+              <div><label>Group</label><select name="groupName"><option ${f.groupName==='General'?'selected':''}>General</option><option ${f.groupName==='Science'?'selected':''}>Science</option><option ${f.groupName==='Humanities'?'selected':''}>Humanities</option><option ${f.groupName==='Business'?'selected':''}>Business</option></select></div>
+              <div><label>Roll</label><input name="roll" type="number" value="${esc(f.roll)}"></div>
+              <div><label>Father's Name</label><input name="fatherName" value="${esc(f.fatherName)}"></div>
+              <div><label>Mother's Name</label><input name="motherName" value="${esc(f.motherName)}"></div>
+              <div><label>Gender</label><select name="gender"><option ${f.gender==='Male'?'selected':''}>Male</option><option ${f.gender==='Female'?'selected':''}>Female</option></select></div>
+              <div><label>Blood Group</label><input name="bloodGroup" value="${esc(f.bloodGroup)}"></div>
+              <div><label>Guardian Phone *</label><input name="guardianPhone" required value="${esc(f.guardianPhone)}"></div>
+              <div><label>Present Address</label><input name="presentAddress" value="${esc(f.presentAddress)}"></div>
+            </div>
+            <button class="btn btn-primary">Confirm &amp; Add Student (Auto Year-ID) →</button>
+          </form>
+        </div>
+      ` : `
+        <div style="margin-bottom:12px"><button class="btn btn-primary btn-sm" onclick="window.print()">Print Blank A4 Admission Form →</button></div>
+      `}
+    </div>
+
+    ${sc.mode === 'blank' ? `
+      <div id="printZone">
+        <div class="adm-a4-form">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2.5px solid #68246D;padding-bottom:8px;margin-bottom:14px">
+            <div style="display:flex;align-items:center;gap:12px">
+              <img src="${esc(logo)}" onerror="this.style.display='none'" style="width:54px;height:54px;object-fit:contain">
+              <div>
+                <h2 style="font-size:21px;color:#240A27">${esc(tnt.name)}</h2>
+                <div style="font-size:11.5px;color:#5C5561">${esc(tnt.address||'')} ${tnt.eiin?'• EIIN: '+esc(tnt.eiin):''} ${tnt.phone?'• '+esc(tnt.phone):''}</div>
+              </div>
+            </div>
+            <div style="width:30mm;height:36mm;border:1.5px dashed #334155;display:flex;align-items:center;justify-content:center;font-size:10px;text-align:center;color:#475569">PASSPORT<br>PHOTO</div>
+          </div>
+
+          <div style="text-align:center;margin-bottom:14px">
+            <span style="background:#68246D;color:#FFF;padding:5px 20px;font-size:13px;font-weight:800;border-radius:0 0 14px 0;display:inline-block">OFFICIAL ADMISSION FORM • ভর্তি ফরম</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;font-size:12px">
+            <div style="grid-column:span 2"><b>Student's Full Name:</b><div class="adm-box-field"></div></div>
+            <div><b>Father's Name:</b><div class="adm-box-field"></div></div>
+            <div><b>Mother's Name:</b><div class="adm-box-field"></div></div>
+            <div><b>Session (e.g. 2027):</b><div class="adm-box-field"></div></div>
+            <div><b>Class (e.g. SIX / NINE):</b><div class="adm-box-field"></div></div>
+            <div><b>Section:</b><div class="adm-box-field"></div></div>
+            <div><b>Group (General/Science/Humanities/Business):</b><div class="adm-box-field"></div></div>
+            <div><b>Class Roll:</b><div class="adm-box-field"></div></div>
+            <div><b>Gender (Male / Female):</b><div class="adm-box-field"></div></div>
+            <div><b>Blood Group (e.g. O+):</b><div class="adm-box-field"></div></div>
+            <div><b>Guardian Mobile (01XXXXXXXXX):</b><div class="adm-box-field"></div></div>
+            <div style="grid-column:span 2"><b>Present Address:</b><div class="adm-box-field" style="height:16mm"></div></div>
+            <div style="grid-column:span 2"><b>Previous School (if any):</b><div class="adm-box-field"></div></div>
+          </div>
+
+          <div style="margin-top:18mm;display:flex;justify-content:space-between;align-items:flex-end;font-size:11.5px;text-align:center">
+            <div><div style="height:26px"></div><div style="border-top:1px solid #1E1921;padding:3px 16px 0">Guardian Signature &amp; Date</div></div>
+            <div><div style="height:26px"></div><div style="border-top:1px solid #1E1921;padding:3px 16px 0">Admission Officer</div></div>
+            <div>${sig?.sig_data?`<img src="${esc(sig.sig_data)}" style="max-height:30px;display:block;margin:0 auto">`:'<div style="height:26px"></div>'}<div style="border-top:1px solid #1E1921;padding:3px 16px 0;font-weight:700">Principal</div></div>
+          </div>
+        </div>
+      </div>
+    ` : ''}
+  `;
+}
 
 const BDExam = {
   subTab: 'structures', cfg: null, testReport: null,
@@ -293,7 +889,7 @@ const BDExam = {
   render() {
     if (!this.cfg) { this.ensureConfig().then(() => renderApp()); return '<div class="ec-card">Loading Board Rules...</div>'; }
     const tr = this.testReport;
-    return `<div class="ec-card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div><h3>Board Rules, Custom Grading & 10-Case Verification</h3><small style="color:var(--ec-muted)">Configure Two-Paper & Component Pass Rules or verify calculation engine.</small></div><button class="btn btn-primary btn-sm" onclick="BDExam.runTests()">Run All 10 Board Tests</button></div>
+    return `<div class="ec-card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div><h3>Board Rules, Custom Grading &amp; 10-Case Verification</h3><small style="color:var(--ec-muted)">Configure Two-Paper &amp; Component Pass Rules or verify calculation engine.</small></div><button class="btn btn-primary btn-sm" onclick="BDExam.runTests()">Run All 10 Board Tests</button></div>
       ${tr ? `<div class="ec-table-wrap" style="margin-top:12px"><table><thead><tr><th>Test</th><th>Expected</th><th>Actual</th><th>Status</th></tr></thead><tbody>${tr.tests.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.expected)}</td><td>${esc(x.actual)}</td><td><span class="badge ${x.ok?'badge-ok':'badge-err'}">${x.ok?'PASS':'FAIL'}</span></td></tr>`).join('')}</tbody></table></div>` : ''}</div>
       <div class="ec-card"><h3>Subject Mark Structure Builder</h3><div class="ec-grid" style="margin-top:10px"><div><label>Class</label><select id="stCls"><option>SIX</option><option>SEVEN</option><option>EIGHT</option><option>NINE</option><option>TEN</option><option>Class 6</option><option>Class 9</option></select></div><div><label>Subject</label><input id="stName" placeholder="Bangla 1st Paper"></div><div><label>Code</label><input id="stCode" value="101"></div><div><label>Role</label><select id="stRole"><option value="compulsory">Compulsory</option><option value="fourth">Fourth / Optional</option></select></div><div><label>Paper Mode</label><select id="stTwoPaper" onchange="BDExam.draftStruct.isTwoPaper=this.value==='1';renderApp()"><option value="0" ${!this.draftStruct.isTwoPaper?'selected':''}>Single Paper</option><option value="1" ${this.draftStruct.isTwoPaper?'selected':''}>Two-Paper Subject</option></select></div></div>
       <button class="btn btn-primary btn-sm" onclick="BDExam.saveStructure()">Save Subject Structure</button></div>`;
@@ -315,12 +911,12 @@ function logout(){localStorage.clear();S.token='';S.user=null;S.superToken='';lo
 function toggleLang(){S.lang=S.lang==='en'?'bn':'en';localStorage.setItem('ec_lang',S.lang);renderApp();}
 function toggleSide(open){const s=document.getElementById('side'),b=document.getElementById('sideBackdrop');if(!s||!b)return;const nxt=open!==undefined?open:!s.classList.contains('open');s.classList.toggle('open',nxt);b.classList.toggle('open',nxt);}
 function goTab(k){S.tab=k;S.printHtml='';toggleSide(false);renderApp();}
-function topSearchJump(e){if(e.key!=='Enter')return;const q=e.target.value.trim();if(!q)return;if(window.EduCoreStudentSuite){EduCoreStudentSuite.profSearch=q;EduCoreStudentSuite.profMode='list';}goTab('ss_profile');}
+function topSearchJump(e){if(e.key!=='Enter')return;const q=e.target.value.trim();if(!q)return;S.searchQuery=q;goTab('students');}
 
 function renderAuth(init){
   const title=S.schoolInfo?esc(S.schoolInfo.name):'EduCore',sub=S.schoolInfo?(S.schoolInfo.motto||'Official Academic & Administration Portal'):(init?'Collegiate Education Management System':'First-Time Super Admin Setup');
   const authLogo=S.schoolInfo?.logoUrl||'/logo.svg';
-  document.getElementById('root').innerHTML=`<div class="auth-wrap"><div class="auth-box"><div class="auth-left"><svg class="auth-arch" viewBox="0 0 240 240" fill="none"><path d="M40 235V110C40 58 76 22 120 22C164 22 200 58 200 110V235" stroke="#FFF" stroke-width="5"/><circle cx="120" cy="110" r="28" stroke="#FFF" stroke-width="3"/></svg><div style="position:relative;z-index:2"><span class="auth-pill">${S.schoolInfo?'Institution Portal':'Collegiate Suite'}</span><div style="display:flex;align-items:center;gap:14px;margin-bottom:18px"><img src="${esc(authLogo)}" onerror="this.src='/logo.svg'" style="width:52px;height:52px;background:#FFF;padding:5px;border-radius:2px;object-fit:contain"><div><h2 style="color:#FFFFFF;font-size:22px;line-height:1.2">${title}</h2><small style="color:#E9D5F0;font-size:12px">${esc(sub)}</small></div></div><div style="height:1px;background:rgba(255,255,255,.32);margin-bottom:14px"></div><p style="font-size:13.5px;color:#EDE7F0;line-height:1.65">Unified institutional portal for Academic Records, Board-Standard Results, Accounts, Attendance, Library, Transport &amp; Role-Based Workspaces.</p></div><div style="position:relative;z-index:2;border-top:1px solid rgba(255,255,255,.16);padding-top:14px;margin-top:24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:11.5px;color:#E2D4EC"><span>Admin • Principal • Teacher • Student</span>${S.schoolInfo?`<a href="/s/${esc(S.schoolInfo.subdomain)}" style="color:#FFF;text-decoration:underline;font-weight:600">Public Website ↗</a>`:`<a href="/" style="color:#FFF;text-decoration:underline;font-weight:600">Directory ↗</a>`}</div></div><div class="auth-right"><h3 style="font-size:22px;margin-bottom:4px">${init?'Sign in to your account':'Create Master Account'}</h3><p style="font-size:13px;color:var(--ec-muted);margin-bottom:20px">${init?'Enter your institutional email and password to continue.':'Initialize the primary system administrator account.'}</p><form onsubmit="${init?'doLogin(event)':'doSetup(event)'}">${!init?'<div style="margin-bottom:13px"><label>Full Name</label><input name="name" required placeholder="Administrator Name"></div>':''}<div style="margin-bottom:13px"><label>Email Address</label><input name="email" type="email" required placeholder="name@institution.edu"></div><div style="margin-bottom:20px"><label>Password</label><input name="password" type="password" required minlength="6" placeholder="••••••••"></div><button class="btn btn-primary" style="width:100%;padding:11px 16px;font-size:14px">${init?'Sign In →':'Create Master Account →'}</button></form>${S.user&&S.user.role==='super_admin'?`<button class="btn btn-outline" style="width:100%;margin-top:10px" onclick="refreshData()">Return to Super Admin</button>`:''}</div></div></div>`;
+  document.getElementById('root').innerHTML=`<div class="auth-wrap"><div class="auth-box"><div class="auth-left"><svg class="auth-arch" viewBox="0 0 240 240" fill="none"><path d="M40 235V110C40 58 76 22 120 22C164 22 200 58 200 110V235" stroke="#FFF" stroke-width="5"/><circle cx="120" cy="110" r="28" stroke="#FFF" stroke-width="3"/></svg><div style="position:relative;z-index:2"><span class="auth-pill">${S.schoolInfo?'Institution Portal':'Collegiate Suite'}</span><div style="display:flex;align-items:center;gap:14px;margin-bottom:18px"><img src="${esc(authLogo)}" onerror="this.src='/logo.svg'" style="width:52px;height:52px;background:#FFF;padding:5px;border-radius:2px;object-fit:contain"><div><h2 style="color:#FFFFFF;font-size:22px;line-height:1.2">${title}</h2><small style="color:#E9D5F0;font-size:12px">${esc(sub)}</small></div></div><div style="height:1px;background:rgba(255,255,255,.32);margin-bottom:14px"></div><p style="font-size:13.5px;color:#EDE7F0;line-height:1.65">Unified institutional portal for Academic Records, 10-Design ID Cards, Half-A4 Admit Cards, Handwritten Form OCR, Results &amp; Role Workspaces.</p></div><div style="position:relative;z-index:2;border-top:1px solid rgba(255,255,255,.16);padding-top:14px;margin-top:24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:11.5px;color:#E2D4EC"><span>Admin • Principal • Teacher • Student</span>${S.schoolInfo?`<a href="/s/${esc(S.schoolInfo.subdomain)}" style="color:#FFF;text-decoration:underline;font-weight:600">Public Website ↗</a>`:`<a href="/" style="color:#FFF;text-decoration:underline;font-weight:600">Directory ↗</a>`}</div></div><div class="auth-right"><h3 style="font-size:22px;margin-bottom:4px">${init?'Sign in to your account':'Create Master Account'}</h3><p style="font-size:13px;color:var(--ec-muted);margin-bottom:20px">${init?'Enter your institutional email and password to continue.':'Initialize the primary system administrator account.'}</p><form onsubmit="${init?'doLogin(event)':'doSetup(event)'}">${!init?'<div style="margin-bottom:13px"><label>Full Name</label><input name="name" required placeholder="Administrator Name"></div>':''}<div style="margin-bottom:13px"><label>Email Address</label><input name="email" type="email" required placeholder="name@institution.edu"></div><div style="margin-bottom:20px"><label>Password</label><input name="password" type="password" required minlength="6" placeholder="••••••••"></div><button class="btn btn-primary" style="width:100%;padding:11px 16px;font-size:14px">${init?'Sign In →':'Create Master Account →'}</button></form>${S.user&&S.user.role==='super_admin'?`<button class="btn btn-outline" style="width:100%;margin-top:10px" onclick="refreshData()">Return to Super Admin</button>`:''}</div></div></div>`;
 }
 async function doSetup(e){e.preventDefault();const f=e.target;try{await api('/api/auth/setup',{method:'POST',body:JSON.stringify({name:f.name.value,email:f.email.value,password:f.password.value})});showToast('Master account created! Please sign in.');boot();}catch(err){showToast(err.message,'err');}}
 async function doLogin(e){e.preventDefault();const f=e.target;try{const r=await api('/api/auth/login',{method:'POST',body:JSON.stringify({email:f.email.value,password:f.password.value})});S.token=r.token;S.user=r.user;S.superToken='';S.tab=['student','parent','teacher'].includes(r.user.role)?'portal':'dashboard';localStorage.setItem('ec_token',r.token);localStorage.setItem('ec_user',JSON.stringify(r.user));localStorage.removeItem('ec_super_token');await refreshData();}catch(err){showToast(err.message,'err');}}
@@ -366,7 +962,7 @@ function renderStudentMenuHtml() {
 function renderExamMenuHtml() {
   const m = S.menu;
   return `
-    <button class="ec-nav-item" onclick="S.menu.exam=!S.menu.exam;renderApp()"><span class="ec-nav-lhs">${ico('award')}<span>Exam & Result</span></span><span class="ec-chev">${m.exam?'▾':'▸'}</span></button>
+    <button class="ec-nav-item" onclick="S.menu.exam=!S.menu.exam;renderApp()"><span class="ec-nav-lhs">${ico('award')}<span>Exam &amp; Result</span></span><span class="ec-chev">${m.exam?'▾':'▸'}</span></button>
     ${m.exam ? `<div class="ec-subnav">
       ${navLeaf('suite_marks', 'Marks Input')}
       ${navLeaf('suite_delete', 'Exam Delete By Subject')}
@@ -384,7 +980,7 @@ function renderExamMenuHtml() {
         ${navLeaf('suite_grand_tab', 'Grand Tabulation Sheet')}
         ${navLeaf('suite_grand_sms', 'Grand Exam SMS Send')}
       </div>` : ''}
-      <button class="ec-nav-item" onclick="S.menu.reports=!S.menu.reports;renderApp()"><span class="ec-nav-lhs">${ico('book')}<span>Reports (Exam & Result)</span></span><span class="ec-chev">${m.reports?'▾':'▸'}</span></button>
+      <button class="ec-nav-item" onclick="S.menu.reports=!S.menu.reports;renderApp()"><span class="ec-nav-lhs">${ico('book')}<span>Reports (Exam &amp; Result)</span></span><span class="ec-chev">${m.reports?'▾':'▸'}</span></button>
       ${m.reports ? `<div class="ec-subnav-2">
         ${navLeaf('suite_rep_single', 'Single Mark Sheet')}
         ${navLeaf('suite_rep_tab1', 'Tabulation [Format-1]')}
@@ -450,6 +1046,9 @@ function buildSidebarNav(role, f) {
       <div class="ec-nav-grp">ACADEMIC</div>
       ${renderStudentMenuHtml()}
       ${navLeaf('students', t('std'), 'users')}
+      ${navLeaf('id_studio', t('id10'), 'card')}
+      ${navLeaf('admit_studio', t('admHalf'), 'award')}
+      ${navLeaf('form_scanner', t('formScan'), 'scan')}
       ${navLeaf('academic_pro', t('apro'), 'grad')}
       ${f.attendance ? navLeaf('attendance', t('att'), 'check') : ''}
       ${f.diary ? navLeaf('diary', t('dry'), 'book') : ''}
@@ -467,6 +1066,12 @@ function buildSidebarNav(role, f) {
     <div class="ec-nav-grp">OVERVIEW</div>
     ${navLeaf('dashboard', t('dash'), 'dash')}
     ${navLeaf('ai', t('ai'), 'ai')}
+
+    <div class="ec-nav-grp">PRINT &amp; SCAN STUDIOS</div>
+    ${navLeaf('id_studio', t('id10'), 'card')}
+    ${navLeaf('admit_studio', t('admHalf'), 'award')}
+    ${navLeaf('form_scanner', t('formScan'), 'scan')}
+    ${navLeaf('sig_studio', t('sigTool'), 'pen')}
 
     <div class="ec-nav-grp">ACADEMIC</div>
     ${renderStudentMenuHtml()}
@@ -511,7 +1116,7 @@ function renderApp(){
   const smsBal = S.data?.tenant?.sms_balance ?? 0;
   const brandLogo = isSuper ? '/logo.svg' : getSchoolLogo();
 
-  document.getElementById('root').innerHTML=`<div class="ec-backdrop" id="sideBackdrop" onclick="toggleSide(false)"></div><div class="ec-shell"><aside class="ec-sidebar" id="side"><div class="ec-brand"><img class="ec-brand-logo" src="${esc(brandLogo)}" onerror="this.src='/logo.svg'" alt=""><div><span class="ec-brand-title">${isSuper?'EduCore':esc(S.data?.tenant?.name||'EduCore')}</span><span class="ec-brand-sub">${isSuper?'Master SaaS Control':(S.data?.tenant?.eiin?'EIIN: '+esc(S.data.tenant.eiin):'Collegiate Ecosystem')}</span></div></div><div class="ec-nav-scroll">${buildSidebarNav(role,f)}</div><div class="ec-side-foot"><div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b style="color:var(--ec-plum-ink);display:block">${esc(S.user?.name||'')}</b><small style="color:var(--ec-muted)">${esc(role)}</small></div><button class="btn btn-outline btn-sm" onclick="logout()">Exit</button></div></aside><div class="ec-main"><header class="ec-topbar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn btn-outline btn-sm ec-mobile-btn" onclick="toggleSide()">☰ Menu</button><b style="font-family:'Newsreader','Noto Serif Bengali',serif;color:var(--ec-plum-ink);font-size:16.5px">${esc(schoolName)}</b>${!isSuper&&subDomain?`<input class="ec-top-search" placeholder="Search student & Enter..." onkeydown="topSearchJump(event)"><a class="btn btn-outline btn-sm" target="_blank" href="/s/${esc(subDomain)}">Website ↗</a><button class="btn btn-primary btn-sm" onclick="goTab('ai')">AI Copilot</button>`:''}${S.superToken?`<button class="btn btn-primary btn-sm" onclick="backToSuper()">← Super Admin</button>`:''}</div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${!isSuper?`<button class="btn btn-outline btn-sm" onclick="goTab('cfg_messaging')">SMS: ${smsBal}</button>`:''}<button class="btn btn-outline btn-sm" onclick="toggleLang()">${S.lang==='en'?'বাংলা':'EN'}</button><span style="font-size:12px;color:var(--ec-muted);font-weight:600">${esc(S.user?.name||'')}</span><button class="btn btn-danger btn-sm" onclick="logout()">Logout</button></div></header><div class="ec-content">${S.printHtml?`<div class="ec-card" style="border-top:3px solid var(--ec-navy)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>Print Preview</b><div><button class="btn btn-primary btn-sm" onclick="window.print()">Print / PDF</button> <button class="btn btn-outline btn-sm" onclick="S.printHtml='';renderApp()">Close</button></div></div>${S.printHtml}</div>`:''}${isSuper?viewSuper():viewSchool()}</div></div></div>`;
+  document.getElementById('root').innerHTML=`<div class="ec-backdrop" id="sideBackdrop" onclick="toggleSide(false)"></div><div class="ec-shell"><aside class="ec-sidebar" id="side"><div class="ec-brand"><img class="ec-brand-logo" src="${esc(brandLogo)}" onerror="this.src='/logo.svg'" alt=""><div><span class="ec-brand-title">${isSuper?'EduCore':esc(S.data?.tenant?.name||'EduCore')}</span><span class="ec-brand-sub">${isSuper?'Master SaaS Control':(S.data?.tenant?.eiin?'EIIN: '+esc(S.data.tenant.eiin):'Collegiate Ecosystem')}</span></div></div><div class="ec-nav-scroll">${buildSidebarNav(role,f)}</div><div class="ec-side-foot"><div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b style="color:var(--ec-plum-ink);display:block">${esc(S.user?.name||'')}</b><small style="color:var(--ec-muted)">${esc(role)}</small></div><button class="btn btn-outline btn-sm" onclick="logout()">Exit</button></div></aside><div class="ec-main"><header class="ec-topbar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn btn-outline btn-sm ec-mobile-btn" onclick="toggleSide()">☰ Menu</button><b style="font-family:'Newsreader','Noto Serif Bengali',serif;color:var(--ec-plum-ink);font-size:16.5px">${esc(schoolName)}</b>${!isSuper&&subDomain?`<input class="ec-top-search" placeholder="Search student & Enter..." onkeydown="topSearchJump(event)"><a class="btn btn-outline btn-sm" target="_blank" href="/s/${esc(subDomain)}">Website ↗</a><button class="btn btn-primary btn-sm" onclick="goTab('ai')">AI Copilot</button>`:''}${S.superToken?`<button class="btn btn-primary btn-sm" onclick="backToSuper()">← Super Admin</button>`:''}</div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${!isSuper?`<button class="btn btn-outline btn-sm" onclick="goTab('cfg_messaging')">SMS: ${smsBal}</button>`:''}<button class="btn btn-outline btn-sm" onclick="toggleLang()">${S.lang==='en'?'বাংলা':'EN'}</button><span style="font-size:12px;color:var(--ec-muted);font-weight:600">${esc(S.user?.name||'')}</span><button class="btn btn-danger btn-sm" onclick="logout()">Logout</button></div></header><div class="ec-content">${S.printHtml?`<div class="ec-card no-print" style="border-top:3px solid var(--ec-navy)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>Print Preview</b><div><button class="btn btn-primary btn-sm" onclick="window.print()">Print / PDF</button> <button class="btn btn-outline btn-sm" onclick="S.printHtml='';renderApp()">Close</button></div></div></div>${S.printHtml}`:''}${isSuper?viewSuper():viewSchool()}</div></div></div>`;
 }
 
 function viewSuper(){
@@ -526,6 +1131,10 @@ function viewSuper(){
 function viewSchool(){
   const d=S.data;
   if(!d) return '<div class="ec-card">Loading dashboard...</div>';
+  if(S.tab==='id_studio')return renderIdStudioView();
+  if(S.tab==='admit_studio')return renderAdmitStudioView();
+  if(S.tab==='sig_studio')return renderSigStudioView();
+  if(S.tab==='form_scanner')return renderFormScannerView();
   if(S.tab.startsWith('cfg_'))return window.EduCoreSettingsPro?EduCoreSettingsPro.render(S.tab):'<div class="ec-card">Module script (/mod_settings_pro.js) not loaded.</div>';
   if(S.tab.startsWith('ss_'))return window.EduCoreStudentSuite?EduCoreStudentSuite.render(S.tab):'<div class="ec-card">Module script (/mod_student_suite.js) not loaded.</div>';
   if(S.tab.startsWith('suite_'))return window.EduCoreExamSuite?EduCoreExamSuite.render(S.tab):'<div class="ec-card">Module script (/mod_exam_suite.js) not loaded.</div>';
@@ -535,23 +1144,27 @@ function viewSchool(){
   if(S.tab==='exams')return BDExam.render();
   if(['qbank','online_exam','lms','certificates'].includes(S.tab))return window.EduCoreAcademics?EduCoreAcademics.render(S.tab):'<div class="ec-card">Module script (/mod_academics.js) not loaded.</div>';
   if(['library','transport','hostel'].includes(S.tab))return window.EduCoreCampus?EduCoreCampus.render(S.tab):'<div class="ec-card">Module script (/mod_campus.js) not loaded.</div>';
-  if(S.tab==='dashboard'){const inc=d.ledger.filter(x=>x.entry_type==='Income').reduce((a,b)=>a+b.amount,0),exp=d.ledger.filter(x=>x.entry_type==='Expense').reduce((a,b)=>a+b.amount,0),net=inc-exp,boys=d.students.filter(s=>s.gender==='Male').length,girls=d.students.filter(s=>s.gender==='Female').length,cm={};d.students.forEach(s=>{cm[s.class_name]=(cm[s.class_name]||0)+1;});return `<div class="ec-card" style="background:linear-gradient(125deg,#1C0A20 0%,#3D1241 58%,#68246D 100%);color:#FFF;border:none;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px"><div><div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#E9D5F0">Institutional Executive Overview</div><h2 style="color:#FFF;font-size:22px;margin-top:2px">${esc(d.tenant.name)}</h2><div style="font-size:12.5px;color:#E2D4EC;margin-top:2px">${esc(d.tenant.motto||'Collegiate Management System')}</div></div><div class="ec-quick-bar"><button class="btn btn-sm" style="background:#FFF;color:var(--ec-navy)" onclick="goTab('ss_add')">+ Add Student</button><button class="btn btn-sm" style="background:rgba(255,255,255,.14);color:#FFF;border-color:rgba(255,255,255,.35)" onclick="goTab('suite_marks')">Marks Input</button><button class="btn btn-sm" style="background:rgba(255,255,255,.14);color:#FFF;border-color:rgba(255,255,255,.35)" onclick="goTab('accounts')">Collect Fee</button><a class="btn btn-sm" style="background:rgba(255,255,255,.14);color:#FFF;border-color:rgba(255,255,255,.35)" target="_blank" href="/s/${esc(d.tenant.subdomain)}">Public Site ↗</a></div></div><div class="ec-card" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Workspace Filters:</b><select style="width:auto" onchange="S.branchFilter=this.value;refreshData()"><option value="all">All Branches</option>${d.branches.map(b=>`<option value="${b.id}" ${S.branchFilter===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select><select style="width:auto" onchange="S.sessionFilter=this.value;refreshData()"><option value="all">All Sessions</option>${d.sessions.map(ss=>`<option value="${ss.session_name}" ${S.sessionFilter===ss.session_name?'selected':''}>${esc(ss.session_name)}</option>`).join('')}</select></div><div class="ec-quick-bar"><button class="btn btn-outline btn-sm" onclick="goTab('ss_profile')">Student Profiles</button><button class="btn btn-outline btn-sm" onclick="goTab('suite_subj_setup')">Subject Setup</button><button class="btn btn-outline btn-sm" onclick="goTab('cms')">Website CMS</button></div></div><div class="ec-kpi-grid"><div class="ec-card"><div class="ec-kpi-label">Active Students</div><div class="ec-kpi-val">${d.students.length}</div><div class="ec-kpi-sub">Boys: ${boys} | Girls: ${girls}</div></div><div class="ec-card"><div class="ec-kpi-label">Present / Absent</div><div class="ec-kpi-val">${d.stats.presentToday} / ${d.stats.absentToday}</div><div class="ec-kpi-sub">Today Attendance</div></div><div class="ec-card"><div class="ec-kpi-label">Pending Admissions</div><div class="ec-kpi-val">${d.admissions.filter(a=>a.status==='pending').length}</div><div class="ec-kpi-sub">Online Applications</div></div><div class="ec-card"><div class="ec-kpi-label">Income / Net</div><div class="ec-kpi-val">৳${inc.toLocaleString()}</div><div class="ec-kpi-sub">Exp: ৳${exp.toLocaleString()} • Net: ৳${net.toLocaleString()}</div></div><div class="ec-card"><div class="ec-kpi-label">Faculty &amp; Staff</div><div class="ec-kpi-val">${d.staff.length}</div><div class="ec-kpi-sub">Registered Members</div></div><div class="ec-card"><div class="ec-kpi-label">SMS Balance</div><div class="ec-kpi-val">${d.tenant.sms_balance}</div><div class="ec-kpi-sub">Gateway Credits</div></div></div><div class="ec-grid"><div class="ec-card"><h4>Class Distribution</h4><div style="margin-top:12px">${Object.entries(cm).map(([c,n])=>`<div style="margin-bottom:9px"><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span>${esc(c)}</span><b>${n}</b></div><div style="height:6px;background:#EFEAF2;border-radius:2px"><div style="height:6px;background:var(--ec-navy);border-radius:2px;width:${Math.min(100,(n/Math.max(1,d.students.length))*100)}%"></div></div></div>`).join('')||'No students.'}</div></div><div class="ec-card"><h4>Recent Audit Logs</h4><div style="margin-top:10px;font-size:12px">${d.auditLogs.slice(0,8).map(l=>`<div style="padding:7px 0;border-bottom:1px solid #F1EDF4"><b style="color:var(--ec-navy)">${esc(l.action)}</b> — ${esc(l.details)}</div>`).join('')||'No logs.'}</div></div></div>`;}
-  if(S.tab==='students'){const q=S.searchQuery.toLowerCase(),list=d.students.filter(s=>!q||s.name.toLowerCase().includes(q)||String(s.roll).includes(q)||s.student_uid.toLowerCase().includes(q)||s.guardian_phone.includes(q));return `<div class="ec-card" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><input style="max-width:270px" placeholder="Quick Search..." value="${esc(S.searchQuery)}" oninput="S.searchQuery=this.value;renderApp()"><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="goTab('ss_add')">+ Add Full Student</button><button class="btn btn-outline btn-sm" onclick="exportStudentsCsv()">Export CSV</button></div></div><div class="ec-table-wrap"><table><thead><tr><th>ID</th><th>Name</th><th>Class/Roll</th><th>Group</th><th>Phone</th><th>Actions</th></tr></thead><tbody>${list.map(s=>`<tr><td><b>${esc(s.student_uid)}</b></td><td>${esc(s.name)}</td><td>${esc(s.class_name)} (${esc(s.section)}) #${s.roll}</td><td>${esc(s.group_name)}</td><td>${esc(s.guardian_phone)}</td><td style="display:flex;gap:4px"><button class="btn btn-outline btn-sm" onclick="printIdCard('${s.id}')">ID</button><button class="btn btn-outline btn-sm" onclick="printProfile('${s.id}')">Profile</button><button class="btn btn-danger btn-sm" onclick="delStudent('${s.id}')">Del</button></td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;color:var(--ec-muted)">No matching students.</td></tr>'}</tbody></table></div>`;}
-  if(S.tab==='admissions')return `<div class="ec-table-wrap"><table><thead><tr><th>Applicant</th><th>Class</th><th>Phone</th><th>Previous School</th><th>Status</th><th>Action</th></tr></thead><tbody>${d.admissions.map(a=>`<tr><td><b>${esc(a.applicant_name)}</b></td><td>${esc(a.target_class)}</td><td>${esc(a.guardian_phone)}</td><td>${esc(a.previous_school||'-')}</td><td><span class="badge ${a.status==='approved'?'badge-ok':(a.status==='rejected'?'badge-err':'badge-warn')}">${esc(a.status)}</span></td><td>${a.status==='pending'?`<button class="btn btn-success btn-sm" onclick="approveApp('${a.id}')">Approve</button> <button class="btn btn-danger btn-sm" onclick="rejectApp('${a.id}')">Reject</button>`:'-'}</td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;color:var(--ec-muted)">No applications yet.</td></tr>'}</tbody></table></div>`;
+  if(S.tab==='dashboard'){const inc=d.ledger.filter(x=>x.entry_type==='Income').reduce((a,b)=>a+b.amount,0),exp=d.ledger.filter(x=>x.entry_type==='Expense').reduce((a,b)=>a+b.amount,0),net=inc-exp,boys=d.students.filter(s=>s.gender==='Male').length,girls=d.students.filter(s=>s.gender==='Female').length,cm={};d.students.forEach(s=>{cm[s.class_name]=(cm[s.class_name]||0)+1;});return `<div class="ec-card" style="background:linear-gradient(125deg,#1C0A20 0%,#3D1241 58%,#68246D 100%);color:#FFF;border:none;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px"><div><div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#E9D5F0">Institutional Executive Overview • Active Session: ${esc(getCurrentSession())}</div><h2 style="color:#FFF;font-size:22px;margin-top:2px">${esc(d.tenant.name)}</h2><div style="font-size:12.5px;color:#E2D4EC;margin-top:2px">${esc(d.tenant.motto||'Collegiate Management System')}</div></div><div class="ec-quick-bar"><button class="btn btn-sm" style="background:#FFF;color:var(--ec-navy)" onclick="goTab('form_scanner')">Scan Form / Add</button><button class="btn btn-sm" style="background:rgba(255,255,255,.14);color:#FFF;border-color:rgba(255,255,255,.35)" onclick="goTab('id_studio')">10 ID Cards</button><button class="btn btn-sm" style="background:rgba(255,255,255,.14);color:#FFF;border-color:rgba(255,255,255,.35)" onclick="goTab('admit_studio')">Half-A4 Admit</button><button class="btn btn-sm" style="background:rgba(255,255,255,.14);color:#FFF;border-color:rgba(255,255,255,.35)" onclick="goTab('sig_studio')">Signature Scan</button><a class="btn btn-sm" style="background:rgba(255,255,255,.14);color:#FFF;border-color:rgba(255,255,255,.35)" target="_blank" href="/s/${esc(d.tenant.subdomain)}">Public Site ↗</a></div></div><div class="ec-card" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Workspace Filters:</b><select style="width:auto" onchange="S.branchFilter=this.value;refreshData()"><option value="all">All Branches</option>${d.branches.map(b=>`<option value="${b.id}" ${S.branchFilter===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select><select style="width:auto" onchange="S.sessionFilter=this.value;refreshData()"><option value="all">All Sessions</option>${d.sessions.map(ss=>`<option value="${ss.session_name}" ${S.sessionFilter===ss.session_name?'selected':''}>${esc(ss.session_name)} ${ss.is_current?'(Current)':''}</option>`).join('')}</select></div><div class="ec-quick-bar"><button class="btn btn-outline btn-sm" onclick="goTab('students')">Quick Add Student</button><button class="btn btn-outline btn-sm" onclick="goTab('suite_marks')">Marks Input</button><button class="btn btn-outline btn-sm" onclick="goTab('accounts')">Collect Fee</button><button class="btn btn-outline btn-sm" onclick="goTab('cms')">Website CMS</button></div></div><div class="ec-kpi-grid"><div class="ec-card"><div class="ec-kpi-label">Active Students</div><div class="ec-kpi-val">${d.students.length}</div><div class="ec-kpi-sub">Boys: ${boys} | Girls: ${girls}</div></div><div class="ec-card"><div class="ec-kpi-label">Present / Absent</div><div class="ec-kpi-val">${d.stats.presentToday} / ${d.stats.absentToday}</div><div class="ec-kpi-sub">Today Attendance</div></div><div class="ec-card"><div class="ec-kpi-label">Pending Admissions</div><div class="ec-kpi-val">${d.admissions.filter(a=>a.status==='pending').length}</div><div class="ec-kpi-sub">Online Applications</div></div><div class="ec-card"><div class="ec-kpi-label">Income / Net</div><div class="ec-kpi-val">৳${inc.toLocaleString()}</div><div class="ec-kpi-sub">Exp: ৳${exp.toLocaleString()} • Net: ৳${net.toLocaleString()}</div></div><div class="ec-card"><div class="ec-kpi-label">Faculty &amp; Staff</div><div class="ec-kpi-val">${d.staff.length}</div><div class="ec-kpi-sub">Registered Members</div></div><div class="ec-card"><div class="ec-kpi-label">SMS Balance</div><div class="ec-kpi-val">${d.tenant.sms_balance}</div><div class="ec-kpi-sub">Gateway Credits</div></div></div><div class="ec-grid"><div class="ec-card"><h4>Class Distribution</h4><div style="margin-top:12px">${Object.entries(cm).map(([c,n])=>`<div style="margin-bottom:9px"><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span>${esc(c)}</span><b>${n}</b></div><div style="height:6px;background:#EFEAF2;border-radius:2px"><div style="height:6px;background:var(--ec-navy);border-radius:2px;width:${Math.min(100,(n/Math.max(1,d.students.length))*100)}%"></div></div></div>`).join('')||'No students.'}</div></div><div class="ec-card"><h4>Academic Sessions (Active &amp; Upcoming)</h4><div style="margin-top:10px">${d.sessions.map(ss=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #F1EDF4"><b>${esc(ss.session_name)}</b>${ss.is_current?`<span class="badge badge-ok">Current</span>`:`<button class="btn btn-outline btn-sm" onclick="activateSession('${ss.id}')">Set Active</button>`}</div>`).join('')}</div></div></div>`;}
+  if(S.tab==='students'){const q=S.searchQuery.toLowerCase(),list=d.students.filter(s=>!q||s.name.toLowerCase().includes(q)||String(s.roll).includes(q)||s.student_uid.toLowerCase().includes(q)||s.guardian_phone.includes(q));return `<div class="ec-card"><h4 style="margin-bottom:10px">Quick Add Student (Auto Year-First ID, e.g. 2027-0001)</h4><form onsubmit="quickAddStudent(event)"><div class="ec-grid"><div><label>Session *</label><select name="sessionYear">${d.sessions.map(ss=>`<option value="${esc(ss.session_name)}" ${ss.is_current?'selected':''}>${esc(ss.session_name)}</option>`).join('')}</select></div><div><label>Student Name *</label><input name="name" required></div><div><label>Class *</label><input name="className" value="SIX" required></div><div><label>Section</label><input name="section" value="A"></div><div><label>Roll *</label><input name="roll" type="number" value="1" required></div><div><label>Guardian Phone *</label><input name="guardianPhone" required></div></div><button class="btn btn-primary btn-sm">Add Student (Year-ID) →</button> <button type="button" class="btn btn-outline btn-sm" onclick="goTab('form_scanner')">Scan Handwritten Form</button></form></div><div class="ec-card" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><input style="max-width:270px" placeholder="Quick Search..." value="${esc(S.searchQuery)}" oninput="S.searchQuery=this.value;renderApp()"><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="goTab('id_studio')">10-Design ID Cards</button><button class="btn btn-outline btn-sm" onclick="goTab('admit_studio')">Half-A4 Admit Cards</button><button class="btn btn-outline btn-sm" onclick="exportStudentsCsv()">Export CSV</button></div></div><div class="ec-table-wrap"><table><thead><tr><th>Year-ID</th><th>Name</th><th>Class/Roll</th><th>Session</th><th>Phone</th><th>Actions</th></tr></thead><tbody>${list.map(s=>`<tr><td><b style="color:var(--ec-navy)">${esc(s.student_uid)}</b></td><td>${esc(s.name)}</td><td>${esc(s.class_name)} (${esc(s.section)}) #${s.roll}</td><td>${esc(s.session_year||'-')}</td><td>${esc(s.guardian_phone)}</td><td style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="openIdFor('${s.id}')">ID</button><button class="btn btn-outline btn-sm" onclick="openAdmitFor('${s.id}')">Admit</button><button class="btn btn-outline btn-sm" onclick="printProfile('${s.id}')">Profile</button><button class="btn btn-danger btn-sm" onclick="delStudent('${s.id}')">Del</button></td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;color:var(--ec-muted)">No matching students.</td></tr>'}</tbody></table></div>`;}
+  if(S.tab==='admissions')return `<div class="ec-table-wrap"><table><thead><tr><th>Applicant</th><th>Class</th><th>Phone</th><th>Previous School</th><th>Status</th><th>Action</th></tr></thead><tbody>${d.admissions.map(a=>`<tr><td><b>${esc(a.applicant_name)}</b></td><td>${esc(a.target_class)}</td><td>${esc(a.guardian_phone)}</td><td>${esc(a.previous_school||'-')}</td><td><span class="badge ${a.status==='approved'?'badge-ok':(a.status==='rejected'?'badge-err':'badge-warn')}">${esc(a.status)}</span></td><td>${a.status==='pending'?`<button class="btn btn-success btn-sm" onclick="approveApp('${a.id}')">Approve (Year-ID)</button> <button class="btn btn-danger btn-sm" onclick="rejectApp('${a.id}')">Reject</button>`:'-'}</td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;color:var(--ec-muted)">No applications yet.</td></tr>'}</tbody></table></div>`;
   if(S.tab==='attendance')return `<div class="ec-card"><h3 style="margin-bottom:10px">Daily Attendance (${new Date().toISOString().slice(0,10)})</h3><div class="ec-table-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Roll</th><th>Mark</th></tr></thead><tbody>${d.students.map(s=>`<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.class_name)}</td><td>${s.roll}</td><td><button class="btn btn-success btn-sm" onclick="markAttById('${s.id}','Present')">Present</button> <button class="btn btn-danger btn-sm" onclick="markAttById('${s.id}','Absent')">Absent</button></td></tr>`).join('')}</tbody></table></div></div>`;
   if(S.tab==='diary')return `<div class="ec-card"><h3 style="margin-bottom:10px">Digital Diary</h3><form onsubmit="addDiary(event)"><div class="ec-grid"><div><label>Class</label><input name="className" value="Class 9" required></div><div><label>Subject</label><input name="subject" required></div><div><label>Date</label><input name="diaryDate" type="date" value="${new Date().toISOString().slice(0,10)}" required></div></div><label>Homework</label><textarea name="homework" required rows="3"></textarea><button class="btn btn-primary" style="margin-top:8px">Publish →</button></form></div><div class="ec-card">${d.diaries.map(x=>`<div style="padding:8px 0;border-bottom:1px solid var(--ec-border)"><b>[${esc(x.diary_date)}] ${esc(x.class_name)} — ${esc(x.subject)}:</b> ${esc(x.homework)}</div>`).join('')||'<span style="color:var(--ec-muted)">No diary entries yet.</span>'}</div>`;
   if(S.tab==='accounts')return `<div class="ec-card"><h3 style="margin-bottom:10px">Collect Fee</h3><form onsubmit="collectFee(event)"><div class="ec-grid"><div><label>Student</label><input name="studentName" required></div><div><label>ID</label><input name="studentUid"></div><div><label>Purpose</label><input name="feeMonth" value="Monthly Tuition" required></div><div><label>Amount</label><input name="amount" type="number" required></div><div><label>Method</label><select name="paymentMethod"><option>Cash</option><option>bKash</option><option>Nagad</option><option>Rocket</option><option>Bank</option></select></div></div><button class="btn btn-primary">Collect &amp; Receipt →</button></form></div><div class="ec-card"><h3 style="margin-bottom:10px">General Ledger</h3><form onsubmit="addLedger(event)"><div class="ec-grid"><div><label>Type</label><select name="entryType"><option>Expense</option><option>Income</option></select></div><div><label>Category</label><input name="category" required></div><div><label>Description</label><input name="description" required></div><div><label>Amount</label><input name="amount" type="number" required></div><div><label>Date</label><input name="entryDate" type="date" value="${new Date().toISOString().slice(0,10)}" required></div></div><button class="btn btn-outline">Add Entry</button></form></div><div class="ec-table-wrap"><table><thead><tr><th>Receipt</th><th>Student</th><th>Purpose</th><th>Amount</th><th>Method</th><th>Print</th></tr></thead><tbody>${d.fees.map(f=>`<tr><td><b>${esc(f.receipt_no)}</b></td><td>${esc(f.student_name)}</td><td>${esc(f.fee_month)}</td><td>৳${f.amount}</td><td>${esc(f.payment_method)}</td><td><button class="btn btn-outline btn-sm" onclick="printReceipt('${f.id}')">Print</button></td></tr>`).join('')}</tbody></table></div>`;
   if(S.tab==='hr')return `<div class="ec-card"><h3 style="margin-bottom:10px">Routine Builder</h3><form onsubmit="addRoutine(event)"><div class="ec-grid"><div><label>Class</label><input name="className" value="Class 9" required></div><div><label>Day</label><input name="dayName" value="Sunday" required></div><div><label>Time</label><input name="timeSlot" value="10:00 AM" required></div><div><label>Subject</label><input name="subject" required></div><div><label>Teacher</label><input name="teacherName" required></div></div><button class="btn btn-outline">Add</button></form></div><div class="ec-card"><h3 style="margin-bottom:10px">Staff &amp; Payroll</h3><form onsubmit="addStaff(event)"><div class="ec-grid"><div><label>Name</label><input name="name" required></div><div><label>Designation</label><input name="designation" value="Teacher" required></div><div><label>Phone</label><input name="phone"></div><div><label>Salary</label><input name="basicSalary" type="number" required></div></div><button class="btn btn-primary">Add Staff →</button></form></div><div class="ec-table-wrap"><table><thead><tr><th>Name</th><th>Designation</th><th>Salary</th><th>Last Paid</th><th>Pay</th></tr></thead><tbody>${d.staff.map(st=>`<tr><td><b>${esc(st.name)}</b></td><td>${esc(st.designation)}</td><td>৳${st.basic_salary}</td><td>${esc(st.last_paid_month||'Never')}</td><td><button class="btn btn-success btn-sm" onclick="payStaff('${st.id}')">Pay</button></td></tr>`).join('')}</tbody></table></div>`;
-  if(S.tab==='cms')return `<div class="ec-card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px"><h3>Website Notice &amp; Profile</h3><a class="btn btn-outline btn-sm" target="_blank" href="/s/${esc(d.tenant.subdomain)}">Preview Public Site ↗</a></div><form onsubmit="addNotice(event)" style="display:flex;gap:8px;margin-bottom:14px"><input name="title" required placeholder="Write new official notice..."><button class="btn btn-primary">Publish Notice →</button></form><form onsubmit="saveCms(event)"><div class="ec-grid"><div><label>Motto</label><input name="motto" value="${esc(d.tenant.motto)}"></div><div><label>Principal Name</label><input name="principalName" value="${esc(d.tenant.principal_name||'')}"></div><div><label>Phone</label><input name="phone" value="${esc(d.tenant.phone||'')}"></div><div><label>Brand Color</label><input name="brandColor" type="color" value="${safeHex(d.tenant.brand_color,'#68246D')}"></div><div><label>Public Result Status</label><select name="resultPublished"><option value="1" ${Number(d.tenant.result_published)!==0?'selected':''}>Published (Visible)</option><option value="0" ${Number(d.tenant.result_published)===0?'selected':''}>Locked (Hidden)</option></select></div></div><label>Principal Message</label><textarea name="principalMsg" rows="3">${esc(d.tenant.principal_msg||'')}</textarea><button class="btn btn-primary" style="margin-top:10px">Update Website Settings →</button></form></div><div class="ec-card"><h3 style="margin-bottom:10px">Add Custom Section to Public Website</h3><form onsubmit="addSchoolWebBlock(event)"><div style="margin-bottom:10px"><label>Section Title</label><input name="title" required placeholder="Section Title"></div><label>Content</label><textarea name="content" required rows="3" placeholder="বিস্তারিত লিখুন..."></textarea><button class="btn btn-outline" style="margin-top:8px">Publish Website Section</button></form></div><div class="ec-card"><h3 style="margin-bottom:10px">Create Role User</h3><form onsubmit="addUser(event)"><div class="ec-grid"><div><label>Name</label><input name="name" required></div><div><label>Email</label><input name="email" type="email" required></div><div><label>Password</label><input name="password" type="password" required></div><div><label>Role</label><select name="role"><option value="teacher">Teacher</option><option value="exam_controller">Exam Controller</option><option value="accountant">Accountant</option><option value="principal">Principal</option><option value="student">Student</option><option value="parent">Parent</option></select></div></div><button class="btn btn-primary">Create User →</button></form></div>`;
+  if(S.tab==='cms')return `<div class="ec-card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px"><h3>Website Notice, Profile &amp; Signature</h3><div style="display:flex;gap:8px"><button class="btn btn-outline btn-sm" onclick="goTab('sig_studio')">Signature Auto-Clean</button><a class="btn btn-outline btn-sm" target="_blank" href="/s/${esc(d.tenant.subdomain)}">Preview Public Site ↗</a></div></div><form onsubmit="addNotice(event)" style="display:flex;gap:8px;margin-bottom:14px"><input name="title" required placeholder="Write new official notice..."><button class="btn btn-primary">Publish Notice →</button></form><form onsubmit="saveCms(event)"><div class="ec-grid"><div><label>Motto</label><input name="motto" value="${esc(d.tenant.motto)}"></div><div><label>Principal Name</label><input name="principalName" value="${esc(d.tenant.principal_name||'')}"></div><div><label>Phone</label><input name="phone" value="${esc(d.tenant.phone||'')}"></div><div><label>Brand Color</label><input name="brandColor" type="color" value="${safeHex(d.tenant.brand_color,'#68246D')}"></div><div><label>Public Result Status</label><select name="resultPublished"><option value="1" ${Number(d.tenant.result_published)!==0?'selected':''}>Published (Visible)</option><option value="0" ${Number(d.tenant.result_published)===0?'selected':''}>Locked (Hidden)</option></select></div></div><label>Principal Message</label><textarea name="principalMsg" rows="3">${esc(d.tenant.principal_msg||'')}</textarea><button class="btn btn-primary" style="margin-top:10px">Update Website Settings →</button></form></div><div class="ec-card"><h3 style="margin-bottom:10px">Add Custom Section to Public Website</h3><form onsubmit="addSchoolWebBlock(event)"><div style="margin-bottom:10px"><label>Section Title</label><input name="title" required placeholder="Section Title"></div><label>Content</label><textarea name="content" required rows="3" placeholder="বিস্তারিত লিখুন..."></textarea><button class="btn btn-outline" style="margin-top:8px">Publish Website Section</button></form></div><div class="ec-card"><h3 style="margin-bottom:10px">Create Role User</h3><form onsubmit="addUser(event)"><div class="ec-grid"><div><label>Name</label><input name="name" required></div><div><label>Email</label><input name="email" type="email" required></div><div><label>Password</label><input name="password" type="password" required></div><div><label>Role</label><select name="role"><option value="teacher">Teacher</option><option value="exam_controller">Exam Controller</option><option value="accountant">Accountant</option><option value="principal">Principal</option><option value="student">Student</option><option value="parent">Parent</option></select></div></div><button class="btn btn-primary">Create User →</button></form></div>`;
   if(S.tab.startsWith('cm_')){const modId=S.tab.slice(3),mod=d.customModules.find(m=>m.id===modId);if(!mod)return '';const fields=mod.fields_csv.split(',').map(x=>x.trim()).filter(Boolean),recs=d.customRecords.filter(r=>r.module_id===modId);return `<div class="ec-card"><h3 style="margin-bottom:10px">${esc(mod.module_name)}</h3><form onsubmit="saveCustomRec(event,'${mod.id}')"><div class="ec-grid">${fields.map(f=>`<div><label>${esc(f)}</label><input name="${esc(f)}" required></div>`).join('')}</div><button class="btn btn-primary">Save →</button></form></div><div class="ec-table-wrap"><table><thead><tr>${fields.map(f=>`<th>${esc(f)}</th>`).join('')}<th>Del</th></tr></thead><tbody>${recs.map(r=>{const o=JSON.parse(r.data_json||'{}');return `<tr>${fields.map(f=>`<td>${esc(o[f])}</td>`).join('')}<td><button class="btn btn-danger btn-sm" onclick="delCustomRec('${r.id}')">Del</button></td></tr>`;}).join('')}</tbody></table></div>`;}
-  return `<div class="ec-card"><h3 style="margin-bottom:10px">Backup, Branches &amp; Support</h3><button class="btn btn-primary" style="margin-bottom:14px" onclick="dlSchoolBackup(event)">Download JSON Backup</button><form onsubmit="addBranch(event)" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap"><input name="name" placeholder="Branch Name" required style="flex:1;min-width:160px"><input name="code" placeholder="Code" required style="width:140px"><button class="btn btn-outline">Add Branch</button></form><div style="margin-bottom:14px;font-size:12.5px;color:var(--ec-muted)"><b>Active Branches:</b> ${(d.branches||[]).map(b=>esc(b.name)).join(', ')||'Main'} &nbsp;|&nbsp; <b>Sessions:</b> ${(d.sessions||[]).map(ss=>esc(ss.session_name)).join(', ')||'2026'}</div><form onsubmit="sendTicket(event)"><input name="subject" placeholder="Ticket Subject" required style="margin-bottom:8px"><textarea name="message" required rows="3" placeholder="Message..."></textarea><button class="btn btn-primary" style="margin-top:8px">Send Ticket →</button></form></div>`;
+  return `<div class="ec-card"><h3 style="margin-bottom:10px">Backup, Branches, Sessions &amp; Support</h3><button class="btn btn-primary" style="margin-bottom:14px" onclick="dlSchoolBackup(event)">Download JSON Backup</button><form onsubmit="addBranch(event)" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap"><input name="name" placeholder="Branch Name" required style="flex:1;min-width:160px"><input name="code" placeholder="Code" required style="width:140px"><button class="btn btn-outline">Add Branch</button></form><form onsubmit="addSession(event)" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap"><input name="sessionName" placeholder="Add Session (e.g. 2028 or 2027-2028)" required style="flex:1;min-width:200px"><label class="chk" style="width:auto;margin:0"><input type="checkbox" name="makeCurrent"> Make Active</label><button class="btn btn-outline">Add Session</button></form><div style="margin-bottom:14px;font-size:12.5px;color:var(--ec-muted)"><b>Active Branches:</b> ${(d.branches||[]).map(b=>esc(b.name)).join(', ')||'Main'} &nbsp;|&nbsp; <b>Sessions:</b> ${(d.sessions||[]).map(ss=>esc(ss.session_name)).join(', ')}</div><form onsubmit="sendTicket(event)"><input name="subject" placeholder="Ticket Subject" required style="margin-bottom:8px"><textarea name="message" required rows="3" placeholder="Message..."></textarea><button class="btn btn-primary" style="margin-top:8px">Send Ticket →</button></form></div>`;
 }
 
-function printIdCard(id){const s=S.data.students.find(x=>x.id===id);if(!s)return;const t=S.data.tenant,logo=getSchoolLogo(),qr=`https://api.qrserver.com/v1/create-qr-code/?size=85x85&data=${encodeURIComponent(t.subdomain+'|'+s.student_uid)}`;S.printHtml=`<div id="printZone" class="print-sheet" style="max-width:340px;text-align:center"><div style="background:#68246D;color:#fff;padding:12px;border-radius:0 0 16px 0;display:flex;align-items:center;justify-content:center;gap:10px"><img src="${esc(logo)}" onerror="this.style.display='none'" style="width:34px;height:34px;background:#FFF;padding:3px;object-fit:contain"><div><b>${esc(t.name)}</b><div style="font-size:10.5px;letter-spacing:.06em">STUDENT ID CARD</div></div></div><div style="padding:16px 8px"><h3 style="margin-bottom:4px">${esc(s.name)}</h3><div>ID: <b>${esc(s.student_uid)}</b></div><div>${esc(s.class_name)} (${esc(s.section)}) • Roll ${s.roll}</div><div>Blood: ${esc(s.blood_group)} • ${esc(s.guardian_phone)}</div><img src="${qr}" style="margin-top:10px;border:1px solid #E5DFEA;padding:4px"></div></div>`;renderApp();}
-function printProfile(id){const s=S.data.students.find(x=>x.id===id);if(!s)return;const logo=getSchoolLogo();S.printHtml=`<div id="printZone" class="print-sheet"><div style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #68246D;padding-bottom:10px;margin-bottom:12px"><img src="${esc(logo)}" onerror="this.style.display='none'" style="width:44px;height:44px;object-fit:contain"><h2>${esc(S.data.tenant.name)} — Student Profile</h2></div><p style="margin-bottom:6px"><b>ID:</b> ${esc(s.student_uid)} | <b>Name:</b> ${esc(s.name)} | <b>Class:</b> ${esc(s.class_name)} Roll ${s.roll}</p><p style="margin-bottom:6px"><b>Father:</b> ${esc(s.father_name)} | <b>Mother:</b> ${esc(s.mother_name)}</p><p><b>Mobile:</b> ${esc(s.guardian_phone)} | <b>Address:</b> ${esc(s.present_address)}</p></div>`;renderApp();}
+function openIdFor(id){S.idStudio.studentId=id;S.idStudio.classFilter='ALL';goTab('id_studio');}
+function openAdmitFor(id){S.admitStudio.studentId=id;S.admitStudio.classFilter='ALL';goTab('admit_studio');}
+function printProfile(id){const s=S.data.students.find(x=>x.id===id);if(!s)return;const logo=getSchoolLogo(),sig=getPrincipalSig();S.printHtml=`<div id="printZone" class="print-sheet"><div style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #68246D;padding-bottom:10px;margin-bottom:12px"><img src="${esc(logo)}" onerror="this.style.display='none'" style="width:44px;height:44px;object-fit:contain"><h2>${esc(S.data.tenant.name)} — Student Profile</h2></div><p style="margin-bottom:6px"><b>Year-ID:</b> ${esc(s.student_uid)} | <b>Name:</b> ${esc(s.name)} | <b>Class:</b> ${esc(s.class_name)} Roll ${s.roll}</p><p style="margin-bottom:6px"><b>Father:</b> ${esc(s.father_name)} | <b>Mother:</b> ${esc(s.mother_name)}</p><p><b>Mobile:</b> ${esc(s.guardian_phone)} | <b>Address:</b> ${esc(s.present_address)}</p>${sig?.sig_data?`<div style="margin-top:20px;text-align:right"><img src="${esc(sig.sig_data)}" style="max-height:36px"><div style="font-size:12px;font-weight:700">Principal</div></div>`:''}</div>`;renderApp();}
 function printReceipt(id){const f=S.data.fees.find(x=>x.id===id);if(!f)return;const logo=getSchoolLogo();S.printHtml=`<div id="printZone" class="print-sheet" style="max-width:480px"><div style="display:flex;align-items:center;justify-content:center;gap:10px"><img src="${esc(logo)}" onerror="this.style.display='none'" style="width:36px;height:36px;object-fit:contain"><h3>${esc(S.data.tenant.name)} — RECEIPT</h3></div><hr style="margin:10px 0;border:none;border-top:1px solid #E5DFEA"><p style="margin-bottom:6px"><b>No:</b> ${esc(f.receipt_no)} | <b>Student:</b> ${esc(f.student_name)}</p><p style="margin-bottom:10px"><b>Purpose:</b> ${esc(f.fee_month)} | <b>Method:</b> ${esc(f.payment_method)}</p><h2 style="color:#68246D">Paid: ৳ ${f.amount}</h2></div>`;renderApp();}
-function exportStudentsCsv(){const csvCell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const l=['ID,Name,Class,Section,Roll,Gender,Phone',...S.data.students.map(s=>[s.student_uid,s.name,s.class_name,s.section,s.roll,s.gender||'',s.guardian_phone].map(csvCell).join(','))];const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+l.join('\n')],{type:'text/csv;charset=utf-8;'}));a.download='students.csv';a.click();}
+function exportStudentsCsv(){const csvCell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const l=['ID,Name,Class,Section,Roll,Session,Gender,Phone',...S.data.students.map(s=>[s.student_uid,s.name,s.class_name,s.section,s.roll,s.session_year||'',s.gender||'',s.guardian_phone].map(csvCell).join(','))];const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+l.join('\n')],{type:'text/csv;charset=utf-8;'}));a.download='students.csv';a.click();}
 
+async function quickAddStudent(e){e.preventDefault();try{const res=await api('/api/school/students',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});showToast('Student added! Year-ID: '+res.uid);e.target.reset();refreshData();}catch(err){showToast(err.message,'err');}}
+async function activateSession(id){try{await api('/api/school/sessions/'+id+'/activate',{method:'PATCH'});showToast('Active session updated!');refreshData();}catch(err){showToast(err.message,'err');}}
+async function addSession(e){e.preventDefault();const fd=new FormData(e.target);try{await api('/api/school/sessions',{method:'POST',body:JSON.stringify({sessionName:fd.get('sessionName'),makeCurrent:fd.has('makeCurrent')})});showToast('Session added!');e.target.reset();refreshData();}catch(err){showToast(err.message,'err');}}
 async function addTenant(e){e.preventDefault();try{await api('/api/super/tenants',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});showToast('Institution created!');refreshData();}catch(err){showToast(err.message,'err');}}
 async function patchTenant(id,body){try{await api('/api/super/tenants/'+id,{method:'PATCH',body:JSON.stringify(body)});showToast('Updated!');refreshData();}catch(err){showToast(err.message,'err');}}
 async function saveFeatures(e,id){e.preventDefault();const fd=new FormData(e.target),features={};['admissions','attendance','diary','accounts','exams','lms','hr','cms'].forEach(k=>{features[k]=fd.has(k)?1:0;});try{await api('/api/super/tenants/'+id,{method:'PATCH',body:JSON.stringify({features})});S.editFeaturesFor=null;showToast('Permissions saved!');refreshData();}catch(err){showToast(err.message,'err');}}
@@ -564,7 +1177,7 @@ async function runSnapshot(){try{await api('/api/super/vault/snapshot-now',{meth
 async function dlSnap(id){try{const data=await api('/api/super/vault/download-snapshot/'+id);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)]));a.download='snapshot-'+id+'.json';a.click();}catch(err){showToast(err.message,'err');}}
 async function replyTicket(id){const reply=prompt('Reply:');if(!reply)return;try{await api('/api/super/tickets/'+id,{method:'PATCH',body:JSON.stringify({reply})});showToast('Reply sent!');refreshData();}catch(err){showToast(err.message,'err');}}
 async function delStudent(id){if(!confirm('Move student to Safe Archive?'))return;try{await api('/api/school/students/'+id,{method:'DELETE'});showToast('Student moved to Recovery Vault');refreshData();}catch(err){showToast(err.message,'err');}}
-async function approveApp(id){try{await api('/api/school/admissions/'+id+'/approve',{method:'POST'});showToast('Admission approved!');refreshData();}catch(err){showToast(err.message,'err');}}
+async function approveApp(id){try{const r=await api('/api/school/admissions/'+id+'/approve',{method:'POST'});showToast('Admission approved! Year-ID: '+(r.uid||''));refreshData();}catch(err){showToast(err.message,'err');}}
 async function rejectApp(id){try{await api('/api/school/admissions/'+id+'/reject',{method:'POST'});showToast('Admission rejected');refreshData();}catch(err){showToast(err.message,'err');}}
 async function markAttById(id,status){const s=S.data?.students?.find(x=>x.id===id);if(!s)return;return markAtt(s.student_uid,s.name,s.class_name,status);}
 async function markAtt(studentUid,studentName,className,status){try{await api('/api/school/attendance',{method:'POST',body:JSON.stringify({records:[{studentUid,studentName,className,date:new Date().toISOString().slice(0,10),status}]})});showToast(`${studentName}: ${status}`);refreshData();}catch(err){showToast(err.message,'err');}}
