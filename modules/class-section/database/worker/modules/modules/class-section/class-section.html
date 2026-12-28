@@ -1,0 +1,40 @@
+<section class="cs-container">
+
+  <div class="cs-header">
+    <h2>Class & Section Management</h2>
+    <p>Manage your academic classes and sections.</p>
+  </div>
+
+  <!-- Add Class -->
+  <div class="cs-card">
+    <h3>Add New Class</h3>
+
+    <form id="classForm" class="cs-form">
+
+      <input
+        id="className"
+        type="text"
+        placeholder="Enter class name"
+        required
+        maxlength="60"
+      />
+
+      <button type="submit">
+        Add Class
+      </button>
+
+    </form>
+  </div>
+
+  <!-- Class List -->
+  <div class="cs-card">
+
+    <h3>Class List</h3>
+
+    <div id="classList">
+      Loading classes...
+    </div>
+
+  </div>
+
+</section>
