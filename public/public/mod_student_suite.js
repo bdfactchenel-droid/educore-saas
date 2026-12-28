@@ -83,17 +83,22 @@ window.EduCoreStudentSuite = {
     return window.pdfjsLib;
   },
 
+  isDashOrEmpty(v) {
+    const s = String(v ?? '').trim();
+    return !s || /^[-—–_.\s]+$/.test(s) || /^(n\/a|na|null|none|undefined)$/i.test(s);
+  },
+
   normalizePhone(raw) {
     let s = String(raw || '').trim().replace(/[^\d+]/g, '');
     if (s.startsWith('+88')) s = s.slice(3);
     else if (s.startsWith('880') && s.length >= 13) s = s.slice(2);
     if (/^1[3-9]\d{8}$/.test(s)) s = '0' + s;
-    return s;
+    return s.length >= 10 && s.length <= 14 ? s : '';
   },
 
   normalizeDateStr(val) {
     const s = String(val || '').trim();
-    if (!s) return '';
+    if (!s || this.isDashOrEmpty(s)) return '';
     if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
     const m = s.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/);
     if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
@@ -102,7 +107,7 @@ window.EduCoreStudentSuite = {
     return '';
   },
 
-  // Strict header mapper (never confuses SID with Father NID or Student Name with Father Name)
+  // Strict header mapper + Type-Sanitizer (prevents Name/ID swaps & dash IDs)
   mapExcelRow(raw) {
     const entries = Object.keys(raw || {}).map(k => ({
       norm: k.toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]/g, ''),
@@ -111,27 +116,57 @@ window.EduCoreStudentSuite = {
 
     const pick = (exactKeys, partialKeys = []) => {
       for (const ek of exactKeys) {
-        const hit = entries.find(e => e.norm === ek && e.val);
+        const hit = entries.find(e => e.norm === ek && !this.isDashOrEmpty(e.val));
         if (hit) return hit.val;
       }
       for (const pk of partialKeys) {
-        const hit = entries.find(e => e.norm.includes(pk) && e.val);
+        const hit = entries.find(e => e.norm.includes(pk) && !this.isDashOrEmpty(e.val));
         if (hit) return hit.val;
       }
       return '';
     };
 
+    let sid = pick(['sid', 'studentid', 'studentuid', 'uid', 'id', 'আইডি']);
+    let name = pick(['name', 'studentname', 'nameen', 'fullname', 'শিক্ষার্থীরনাম', 'নাম']);
+    let nameBn = pick(['namebn', 'banglaname', 'studentnamebn', 'শিক্ষার্থীরনামবাংলা']);
+
+    // Type Guard 1: If SID contains "2026687 HOBIBUR RAHMAN", split ID and Name cleanly
+    const mergedIdName = sid.match(/^(\d{4,12}|STD-?\d+)\s+([A-Za-z.\u0980-\u09ff][\w\s.\u0980-\u09ff]{1,})$/i);
+    if (mergedIdName) {
+      sid = mergedIdName[1].trim();
+      name = (mergedIdName[2].trim() + ' ' + name).trim();
+    }
+
+    // Type Guard 2: If SID has NO digits (it's a person's name!) while Name is digits or empty
+    if (sid && !/\d/.test(sid)) {
+      if (/^[\d-]{4,}$/.test(name)) {
+        const tmp = sid;
+        sid = name;
+        name = tmp;
+      } else {
+        name = (sid + ' ' + name).trim();
+        sid = '';
+      }
+    }
+
+    // Type Guard 3: If Name starts with a 6+ digit ID followed by name
+    const nameWithId = name.match(/^(\d{6,12})\s+([A-Za-z.\u0980-\u09ff].+)$/);
+    if (nameWithId && !sid) {
+      sid = nameWithId[1].trim();
+      name = nameWithId[2].trim();
+    }
+
     const rawSec = pick(['section', 'sec', 'শাখা']);
-    const cleanSec = rawSec && rawSec !== '-' && rawSec !== '—' ? rawSec : 'A';
+    const cleanSec = !this.isDashOrEmpty(rawSec) && rawSec.length <= 12 && !/^\d{6,}$/.test(rawSec) ? rawSec : 'A';
     const rawPhone = pick(['mobile', 'phone', 'guardianphone', 'guardianmobile', 'contact', 'cell', 'মোবাইল'], ['guardianphone', 'mobile']);
     const rawFatherPhone = pick(['fatherphone', 'fathermobile', 'পিতারমোবাইল']);
     const rawMotherPhone = pick(['motherphone', 'mothermobile', 'মাতারমোবাইল']);
 
     return {
-      studentUid: pick(['sid', 'studentid', 'studentuid', 'uid', 'id', 'আইডি']),
+      studentUid: this.isDashOrEmpty(sid) ? '' : sid,
       regNo: pick(['regno', 'registrationno', 'registration', 'রেজিস্ট্রেশন']),
-      name: pick(['name', 'studentname', 'nameen', 'fullname', 'শিক্ষার্থীরনাম', 'নাম']),
-      nameBn: pick(['namebn', 'banglaname', 'studentnamebn', 'শিক্ষার্থীরনামবাংলা']),
+      name: this.isDashOrEmpty(name) ? '' : name,
+      nameBn: this.isDashOrEmpty(nameBn) ? '' : nameBn,
       className: pick(['class', 'classname', 'শ্রেণি', 'ক্লাস']) || this.importDefClass,
       section: cleanSec,
       shift: pick(['shift', 'শিফট']) || 'Day',
@@ -162,12 +197,45 @@ window.EduCoreStudentSuite = {
     };
   },
 
+  // Pre-fill empty student IDs sequentially right in preview so user sees exact Auto IDs
+  assignPreviewAutoIds(rows) {
+    const existingSet = new Set((this.data?.students || []).map(s => String(s.student_uid || '').trim()).filter(Boolean));
+    for (const r of rows) {
+      if (r.studentUid) existingSet.add(r.studentUid);
+    }
+    for (const r of rows) {
+      if (!r.studentUid) {
+        const m = String(r.sessionYear || this.importDefSession || new Date().getFullYear()).match(/\d{4}/);
+        const prefix = m ? m[0] : String(new Date().getFullYear());
+        let maxSeq = 0;
+        for (const uid of existingSet) {
+          if (!uid.startsWith(prefix)) continue;
+          const tail = uid.slice(prefix.length);
+          if (/^\d{1,3}$/.test(tail)) {
+            const n = Number(tail);
+            if (n > maxSeq) maxSeq = n;
+          }
+        }
+        let seq = maxSeq + 1;
+        let cand = `${prefix}${String(seq).padStart(3, '0')}`;
+        while (existingSet.has(cand)) {
+          seq++;
+          cand = `${prefix}${String(seq).padStart(3, '0')}`;
+        }
+        existingSet.add(cand);
+        r.studentUid = cand;
+        r.__autoId = true;
+      }
+    }
+    return rows;
+  },
+
   cropPhotoFromCanvas(srcCanvas, x1, y1, x2, y2) {
     const sx = Math.max(0, Math.floor(x1));
     const sy = Math.max(0, Math.floor(y1));
     const sw = Math.min(srcCanvas.width - sx, Math.floor(x2 - x1));
     const sh = Math.min(srcCanvas.height - sy, Math.floor(y2 - y1));
-    if (sw < 16 || sh < 16) return '';
+    if (sw < 14 || sh < 14) return '';
 
     const ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
     const imgData = ctx.getImageData(sx, sy, sw, sh);
@@ -188,7 +256,7 @@ window.EduCoreStudentSuite = {
       }
     }
     const ratio = nonWhite / (sw * sh);
-    if (ratio < 0.08 || maxX - minX < 14 || maxY - minY < 14) return '';
+    if (ratio < 0.06 || maxX - minX < 14 || maxY - minY < 14) return '';
 
     const cw = maxX - minX + 1, ch = maxY - minY + 1;
     const out = document.createElement('canvas');
@@ -199,7 +267,86 @@ window.EduCoreStudentSuite = {
     return out.toDataURL('image/jpeg', 0.8);
   },
 
-  // Coordinate-Accurate PDF Table & Photo Extractor
+  // Find actual image bounding boxes drawn on a PDF page via pdf.js OperatorList
+  async extractPageImageBoxes(page, vp, pdfjsLib) {
+    const boxes = [];
+    try {
+      const ops = await page.getOperatorList();
+      const OPS = pdfjsLib.OPS;
+      const stack = [];
+      let ctm = [1, 0, 0, 1, 0, 0];
+
+      for (let i = 0; i < ops.fnArray.length; i++) {
+        const fn = ops.fnArray[i];
+        const args = ops.argsArray[i];
+        if (fn === OPS.save) {
+          stack.push([...ctm]);
+        } else if (fn === OPS.restore) {
+          if (stack.length) ctm = stack.pop();
+        } else if (fn === OPS.transform && Array.isArray(args) && args.length >= 6) {
+          ctm = pdfjsLib.Util.transform(ctm, args);
+        } else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintImageXObjectRepeat) {
+          const full = pdfjsLib.Util.transform(vp.transform, ctm);
+          const pts = [
+            pdfjsLib.Util.applyTransform([0, 0], full),
+            pdfjsLib.Util.applyTransform([1, 0], full),
+            pdfjsLib.Util.applyTransform([0, 1], full),
+            pdfjsLib.Util.applyTransform([1, 1], full)
+          ];
+          const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+          const x1 = Math.min(...xs), x2 = Math.max(...xs);
+          const y1 = Math.min(...ys), y2 = Math.max(...ys);
+          const w = x2 - x1, h = y2 - y1;
+          // Portrait / square / passport photo size range (at 2x canvas scale)
+          if (w >= 20 && w <= 260 && h >= 20 && h <= 280) {
+            boxes.push({ x1, y1, x2, y2, cy: (y1 + y2) / 2, cx: (x1 + x2) / 2 });
+          }
+        }
+      }
+    } catch {}
+    return boxes;
+  },
+
+  // Find true vertical whitespace gap between columns from actual data text boxes
+  computeSmartColumnBounds(hdrItems, dataRows, pageWidth) {
+    const spans = [];
+    for (const r of dataRows.slice(0, 30)) {
+      for (const it of r.items) {
+        spans.push({ x1: it.px, x2: it.px + it.pw });
+      }
+    }
+
+    const bounds = [];
+    for (let j = 0; j < hdrItems.length; j++) {
+      const curr = hdrItems[j];
+      const prev = hdrItems[j - 1];
+      let minX = 0;
+      if (j > 0) {
+        const searchStart = prev.px + 6;
+        const searchEnd = Math.max(searchStart + 4, curr.px + curr.pw - 2);
+        let bestX = (prev.center + curr.center) / 2;
+        let minHits = 99999;
+        // Scan every 2px for the vertical gap where fewest data items cross
+        for (let x = searchStart; x <= searchEnd; x += 2) {
+          let hits = 0;
+          for (const sp of spans) {
+            if (x > sp.x1 + 1 && x < sp.x2 - 1) hits++;
+          }
+          if (hits < minHits) {
+            minHits = hits;
+            bestX = x;
+          }
+        }
+        minX = bestX;
+      }
+      bounds.push({ name: curr.txt, left: curr.px, center: curr.center, minX, maxX: pageWidth });
+    }
+    for (let j = 0; j < bounds.length - 1; j++) {
+      bounds[j].maxX = bounds[j + 1].minX;
+    }
+    return bounds;
+  },
+
   async extractPdfStructured(file, renderPagesForTable = true) {
     const pdfjsLib = await this.ensurePDFJS();
     const buf = await file.arrayBuffer();
@@ -219,15 +366,16 @@ window.EduCoreStudentSuite = {
       const tc = await page.getTextContent();
 
       let pageCanvas = null;
+      let imageBoxes = [];
       if (renderPagesForTable) {
         pageCanvas = document.createElement('canvas');
         pageCanvas.width = Math.round(vp.width);
         pageCanvas.height = Math.round(vp.height);
         await page.render({ canvasContext: pageCanvas.getContext('2d', { willReadFrequently: true }), viewport: vp }).promise;
         if (p === 1) firstPageImg = pageCanvas.toDataURL('image/jpeg', 0.85);
+        imageBoxes = await this.extractPageImageBoxes(page, vp, pdfjsLib);
       }
 
-      // Map items to top-left viewport coordinates
       const items = [];
       for (const it of tc.items) {
         const txt = String(it.str || '').trim();
@@ -239,7 +387,6 @@ window.EduCoreStudentSuite = {
         items.push({ px, py, pw, center: px + pw / 2, txt });
       }
 
-      // Group items into horizontal rows (within 9px vertically at 2x scale)
       items.sort((a, b) => a.py - b.py || a.px - b.px);
       const rows = [];
       for (const it of items) {
@@ -256,21 +403,25 @@ window.EduCoreStudentSuite = {
 
       if (!renderPagesForTable) continue;
 
-      // Detect header row on page
       let startRowIdx = 0;
       for (let i = 0; i < Math.min(rows.length, 15); i++) {
         const rTxt = rows[i].items.map(x => x.txt).join(' ').toLowerCase();
         const hits = hdrWords.filter(w => rTxt.includes(w)).length;
         if (hits >= 3 && rows[i].items.length >= 3) {
-          // Build exact column X-boundaries from header items
-          const hdrItems = rows[i].items;
-          const cols = hdrItems.map((h, idx) => {
-            const prev = hdrItems[idx - 1], next = hdrItems[idx + 1];
-            const minX = idx === 0 ? 0 : (prev.center + h.center) / 2;
-            const maxX = idx === hdrItems.length - 1 ? vp.width : (h.center + next.center) / 2;
-            return { name: h.txt, left: h.px, center: h.center, minX, maxX };
-          });
-          learnedCols = cols;
+          // Merge close multi-word headers (e.g. "Student" + "ID")
+          const mergedHdr = [];
+          for (const h of rows[i].items) {
+            const prev = mergedHdr[mergedHdr.length - 1];
+            const gap = prev ? (h.px - (prev.px + prev.pw)) : 999;
+            if (prev && gap >= 0 && gap < 10 && /^(id|name|no|phone|mobile|group)$/i.test(h.txt)) {
+              prev.txt = `${prev.txt} ${h.txt}`;
+              prev.pw = (h.px + h.pw) - prev.px;
+              prev.center = prev.px + prev.pw / 2;
+            } else {
+              mergedHdr.push({ ...h });
+            }
+          }
+          learnedCols = this.computeSmartColumnBounds(mergedHdr, rows.slice(i + 1), vp.width);
           startRowIdx = i + 1;
           break;
         }
@@ -278,7 +429,6 @@ window.EduCoreStudentSuite = {
 
       if (!learnedCols || !learnedCols.length) continue;
 
-      // Compute average vertical spacing between data rows for clean photo cropping
       const dataRows = rows.slice(startRowIdx);
       let gaps = [];
       for (let i = 1; i < dataRows.length; i++) {
@@ -291,13 +441,13 @@ window.EduCoreStudentSuite = {
       for (let i = 0; i < dataRows.length; i++) {
         const r = dataRows[i];
         const rowCheckTxt = r.items.map(x => x.txt).join(' ').toLowerCase();
-        if (hdrWords.filter(w => rowCheckTxt.includes(w)).length >= 4) continue; // skip repeated page header
+        if (hdrWords.filter(w => rowCheckTxt.includes(w)).length >= 4) continue;
 
         const rec = {};
         for (const col of learnedCols) rec[col.name] = [];
         for (const it of r.items) {
-          // Assign text item to column containing its left-weighted anchor
-          const anchor = it.px + Math.min(it.pw, 28) * 0.35;
+          // Use left edge + tiny offset so wide left-aligned names match their column reliably
+          const anchor = it.px + Math.min(it.pw, 16) * 0.25;
           let target = learnedCols.find(c => anchor >= c.minX && anchor < c.maxX);
           if (!target) {
             target = learnedCols.reduce((best, c) => Math.abs(anchor - c.center) < Math.abs(anchor - best.center) ? c : best, learnedCols[0]);
@@ -308,13 +458,26 @@ window.EduCoreStudentSuite = {
         const flat = {};
         for (const col of learnedCols) flat[col.name] = rec[col.name].join(' ').trim();
 
-        // Crop Photo directly from Photo column if available
-        if (photoCol && pageCanvas) {
-          const prevY = i > 0 ? dataRows[i - 1].py : r.py - avgRowH;
-          const nextY = i < dataRows.length - 1 ? dataRows[i + 1].py : r.py + avgRowH;
-          const topY = Math.max(0, r.py - Math.min(avgRowH * 0.58, (r.py - prevY) * 0.52));
-          const botY = Math.min(pageCanvas.height, r.py + Math.min(avgRowH * 0.48, (nextY - r.py) * 0.48));
-          const cropped = this.cropPhotoFromCanvas(pageCanvas, photoCol.minX + 2, topY, photoCol.maxX - 2, botY);
+        // Photo Extraction: 1) Exact OperatorList Image Box closest to row Y; 2) Column Box fallback
+        if (pageCanvas) {
+          let cropped = '';
+          if (imageBoxes.length) {
+            const tol = Math.max(26, avgRowH * 0.65);
+            const matchedBox = imageBoxes.find(bx =>
+              Math.abs(bx.cy - r.py) <= tol &&
+              (!photoCol || (bx.cx >= photoCol.minX - 35 && bx.cx <= photoCol.maxX + 35))
+            ) || imageBoxes.find(bx => Math.abs(bx.cy - r.py) <= tol);
+            if (matchedBox) {
+              cropped = this.cropPhotoFromCanvas(pageCanvas, matchedBox.x1, matchedBox.y1, matchedBox.x2, matchedBox.y2);
+            }
+          }
+          if (!cropped && photoCol) {
+            const prevY = i > 0 ? dataRows[i - 1].py : r.py - avgRowH;
+            const nextY = i < dataRows.length - 1 ? dataRows[i + 1].py : r.py + avgRowH;
+            const topY = Math.max(0, r.py - Math.min(avgRowH * 0.58, (r.py - prevY) * 0.52));
+            const botY = Math.min(pageCanvas.height, r.py + Math.min(avgRowH * 0.48, (nextY - r.py) * 0.48));
+            cropped = this.cropPhotoFromCanvas(pageCanvas, photoCol.minX + 1, topY, photoCol.maxX - 1, botY);
+          }
           if (cropped) flat.__photoUrl = cropped;
         }
 
@@ -823,10 +986,10 @@ window.EduCoreStudentSuite = {
             </div>
           </div>
           <div class="ec-table-wrap" style="margin-bottom:10px"><table><thead><tr><th>SL</th><th>Photo</th><th>SID</th><th>Name</th><th>Class</th><th>Sec</th><th>Roll</th><th>Mobile</th><th>Father</th><th>Mother</th></tr></thead><tbody>
-            ${this.csvPreview.slice(0, 80).map((r, i) => `<tr>
+            ${this.csvPreview.slice(0, 120).map((r, i) => `<tr>
               <td>${i + 1}</td>
               <td><img src="${r.photoUrl || '/logo.svg'}" style="width:32px;height:36px;object-fit:cover;border-radius:4px;border:1px solid #CBD5E1"></td>
-              <td><input style="width:95px" value="${esc(r.studentUid)}" onchange="EduCoreStudentSuite.csvPreview[${i}].studentUid=this.value"></td>
+              <td><input style="width:100px;font-weight:700" value="${esc(r.studentUid)}" onchange="EduCoreStudentSuite.csvPreview[${i}].studentUid=this.value"></td>
               <td><input style="min-width:140px" value="${esc(r.name)}" onchange="EduCoreStudentSuite.csvPreview[${i}].name=this.value"></td>
               <td><input style="width:80px" value="${esc(r.className)}" onchange="EduCoreStudentSuite.csvPreview[${i}].className=this.value"></td>
               <td><input style="width:48px" value="${esc(r.section)}" onchange="EduCoreStudentSuite.csvPreview[${i}].section=this.value"></td>
@@ -1024,7 +1187,7 @@ window.EduCoreStudentSuite = {
         let filled = 0;
         for (const [k, rawVal] of Object.entries(st)) {
           const val = String(rawVal ?? '').trim();
-          if (!val) continue;
+          if (!val || this.isDashOrEmpty(val)) continue;
           const el = form.querySelector(`[name="${k}"]`);
           if (!el) continue;
           if (el.tagName === 'SELECT') {
@@ -1077,14 +1240,7 @@ window.EduCoreStudentSuite = {
             method: 'POST',
             body: JSON.stringify({ mode: 'bulk', rawText: pdfRes.rawText, imageDataUrl: pdfRes.imageDataUrl, pdfBase64: pdfRes.pdfBase64, fileName: file.name })
           });
-          rows = (aiRes.students || []).map(r => ({
-            ...r,
-            className: r.className || this.importDefClass,
-            sessionYear: r.sessionYear || this.importDefSession,
-            section: r.section || 'A',
-            guardianPhone: this.normalizePhone(r.guardianPhone),
-            dob: this.normalizeDateStr(r.dob)
-          }));
+          rows = (aiRes.students || []).map(r => this.mapExcelRow(r));
         }
       } else if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
         const XLSX = await this.ensureXLSX();
@@ -1110,6 +1266,9 @@ window.EduCoreStudentSuite = {
       if (!rows.length) {
         throw new Error('ফাইল থেকে কোনো শিক্ষার্থীর তথ্য পাওয়া যায়নি।');
       }
+
+      // Generate exact Auto Student IDs for rows missing SID so user sees them in preview
+      this.assignPreviewAutoIds(rows);
 
       if (this.importAutoSave) {
         const res = await window.EC.api('/api/student-suite/upload-excel', {
