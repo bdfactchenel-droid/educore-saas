@@ -13,8 +13,10 @@
       .id-stage{display:flex;flex-wrap:wrap;gap:14px;padding:8px 0}
       .cr80-land{width:85.6mm;height:54mm;position:relative;overflow:hidden;background:#FFF;box-shadow:0 6px 18px rgba(0,0,0,.1);page-break-inside:avoid;flex-shrink:0}
       .cr80-port{width:54mm;height:85.6mm;position:relative;overflow:hidden;background:#FFF;box-shadow:0 6px 18px rgba(0,0,0,.1);page-break-inside:avoid;flex-shrink:0}
-      .admit-sheet-card{width:206mm;height:142mm;background:#FFF;border:1.8px solid #240A27;padding:7.5mm 9.5mm;position:relative;page-break-inside:avoid;margin:0 auto 5mm;box-shadow:0 6px 20px rgba(36,10,39,.08);overflow:hidden;display:flex;flex-direction:column;justify-content:space-between}
-      .admit-cut-line{width:206mm;margin:0 auto 5mm;border-top:1.5px dashed #94A3B8;text-align:center;font-size:9px;color:#64748B;line-height:0.1}
+      .admit-sheet-card{width:206mm;height:142mm;background:#FFF;border:1.8px solid #240A27;padding:5.5mm 8mm;position:relative;page-break-inside:avoid;margin:0 auto 4mm;box-shadow:0 6px 20px rgba(36,10,39,.08);overflow:hidden;display:flex;flex-direction:column;justify-content:space-between}
+      .admit-cut-line{width:206mm;margin:0 auto 4mm;border-top:1.5px dashed #94A3B8;text-align:center;font-size:9px;color:#64748B;line-height:0.1}
+      .admit-rules{background:#FAF8FB;border:1px solid #E5DFEA;border-left:3px solid #68246D;padding:4px 8px;font-size:8.6px;line-height:1.38;color:#1E1921}
+      .admit-rules ol{margin:2px 0 0 14px;padding:0}
       .sig-checker{background-image:linear-gradient(45deg,#ECE8F0 25%,transparent 25%),linear-gradient(-45deg,#ECE8F0 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#ECE8F0 75%),linear-gradient(-45deg,transparent 75%,#ECE8F0 75%);background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;border:1px solid #E5DFEA;min-height:110px;display:flex;align-items:center;justify-content:center;padding:10px}
       .adm-a4-form{width:210mm;min-height:282mm;background:#FFF;border:1.5px solid #1E1921;padding:12mm 14mm;margin:0 auto;box-shadow:0 8px 26px rgba(0,0,0,.08);color:#111}
       .adm-box-field{border:1px solid #334155;height:9.5mm;margin-top:2px;padding:1.5mm 2.5mm;font-size:12px;background:#FFF}
@@ -55,7 +57,7 @@
     const g = getEC().S?.data?.branding?.signatures || [];
     return g.find(x => ['principal', 'head', 'headmaster'].includes(x.role_key)) || g[0] || null;
   };
-  const getCurSess = () => (getEC().S?.data?.sessions || []).find(x => Number(x.is_current) === 1)?.session_name || '2026';
+  const getCurSess = () => (getEC().S?.data?.sessions || []).find(x => Number(x.is_current) === 1)?.session_name || '2027';
 
   function idCardHtml(s, tplId) {
     const { S, esc } = getEC(), t = S.data.tenant, logo = getLogo(), sig = getSig(), sess = s.session_year || getCurSess();
@@ -120,39 +122,66 @@
     </div>`;
   }
 
-  function admitHtml(s, title, date) {
+  function admitHtml(s, title, date, center) {
     const { S, esc } = getEC(), t = S.data.tenant, logo = getLogo(), sig = getSig(), sess = s.session_year || getCurSess();
-    const qr = `https://api.qrserver.com/v1/create-qr-code/?size=74x74&data=${encodeURIComponent(t.subdomain + '|ADMIT|' + s.student_uid + '|' + title)}`;
-    const photo = s.photo_url ? `<img src="${esc(s.photo_url)}" style="width:100%;height:100%;object-fit:cover">` : `<div style="font-size:9px;color:#64748B;text-align:center">STUDENT<br>PHOTO</div>`;
-    const sigImg = sig?.sig_data ? `<img src="${esc(sig.sig_data)}" style="max-height:28px;max-width:110px;object-fit:contain;display:block;margin:0 auto">` : `<div style="height:24px"></div>`;
-    const subs = (S.data.subjects || []).filter(x => x.class_name === s.class_name).slice(0, 8);
-    const rts = (S.data.routines || []).filter(x => x.class_name === s.class_name).slice(0, 5);
+    const qr = `https://api.qrserver.com/v1/create-qr-code/?size=70x70&data=${encodeURIComponent(t.subdomain + '|ADMIT|' + s.student_uid + '|' + title)}`;
+    const photo = s.photo_url ? `<img src="${esc(s.photo_url)}" style="width:100%;height:100%;object-fit:cover">` : `<div style="font-size:8.5px;color:#64748B;text-align:center">CANDIDATE<br>PHOTO</div>`;
+    const sigImg = sig?.sig_data ? `<img src="${esc(sig.sig_data)}" style="max-height:24px;max-width:105px;object-fit:contain;display:block;margin:0 auto">` : `<div style="height:20px"></div>`;
+    const subs = (S.data.subjects || []).filter(x => x.class_name === s.class_name && (!x.group_name || x.group_name === 'All' || x.group_name === 'General' || x.group_name === s.group_name)).slice(0, 10);
+    const rts = (S.data.routines || []).filter(x => x.class_name === s.class_name).slice(0, 4);
     return `<div class="admit-sheet-card">
-      <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #68246D;padding-bottom:6px">
-        <div style="display:flex;align-items:center;gap:10px">
-          <img src="${esc(logo)}" onerror="this.style.display='none'" style="width:42px;height:42px;object-fit:contain;border:1px solid #E5DFEA;padding:2px">
-          <div><div style="font-family:'Newsreader','Noto Serif Bengali',serif;font-size:17px;font-weight:700;color:#240A27">${esc(t.name)}</div><div style="font-size:10.5px;color:#5C5561">${esc(t.address||'')} ${t.eiin?'• EIIN: '+esc(t.eiin):''}</div></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #68246D;padding-bottom:4px">
+        <div style="display:flex;align-items:center;gap:9px">
+          <img src="${esc(logo)}" onerror="this.style.display='none'" style="width:38px;height:38px;object-fit:contain;border:1px solid #E5DFEA;padding:2px">
+          <div>
+            <div style="font-family:'Newsreader','Noto Serif Bengali',serif;font-size:16px;font-weight:700;color:#240A27;line-height:1.15">${esc(t.name)}</div>
+            <div style="font-size:9.8px;color:#5C5561">${esc(t.address||'')} ${t.eiin?'• EIIN: '+esc(t.eiin):''} ${center?'• Center: '+esc(center):''}</div>
+          </div>
         </div>
-        <div style="text-align:right"><span style="background:#68246D;color:#FFF;padding:4px 12px;font-size:11.5px;font-weight:800;border-radius:0 0 12px 0;display:inline-block">ADMIT CARD • প্রবেশপত্র</span><div style="font-size:11px;font-weight:700;margin-top:3px">${esc(title)} (${esc(sess)})</div></div>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 24mm;gap:10px;align-items:start;margin-top:6px">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;font-size:11.5px;background:#FAF8FB;border:1px solid #E5DFEA;padding:7px 10px">
-          <div><b>Student Name:</b> ${esc(s.name)}</div><div><b>Student ID:</b> <span style="color:#68246D;font-weight:800">${esc(s.student_uid)}</span></div>
-          <div><b>Class &amp; Section:</b> ${esc(s.class_name)} (${esc(s.section||'A')})</div><div><b>Roll Number:</b> <b style="font-size:13px">${s.roll}</b></div>
-          <div><b>Father's Name:</b> ${esc(s.father_name||'-')}</div><div><b>Group:</b> ${esc(s.group_name||'General')}</div>
-          <div><b>Mother's Name:</b> ${esc(s.mother_name||'-')}</div><div><b>Exam Starts:</b> ${esc(date)}</div>
+        <div style="text-align:right">
+          <span style="background:#68246D;color:#FFF;padding:3px 11px;font-size:10.5px;font-weight:800;border-radius:0 0 10px 0;display:inline-block">ADMIT CARD • প্রবেশপত্র</span>
+          <div style="font-size:10.5px;font-weight:700;margin-top:2px;color:#240A27">${esc(title)} • Session ${esc(sess)}</div>
         </div>
-        <div style="width:24mm;height:28mm;border:1.5px solid #68246D;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#FFF">${photo}</div>
       </div>
-      <div style="margin-top:6px;font-size:10px">
-        ${rts.length ? `<table style="width:100%;border-collapse:collapse;font-size:10px"><thead><tr><th style="padding:3px 6px;background:#F6F1F7">Day</th><th style="padding:3px 6px;background:#F6F1F7">Time</th><th style="padding:3px 6px;background:#F6F1F7">Subject</th></tr></thead><tbody>${rts.map(r=>`<tr><td style="padding:2px 6px">${esc(r.day_name)}</td><td style="padding:2px 6px">${esc(r.time_slot)}</td><td style="padding:2px 6px"><b>${esc(r.subject)}</b></td></tr>`).join('')}</tbody></table>`
-        : (subs.length ? `<div style="border:1px solid #E5DFEA;padding:5px 8px"><b>Subjects:</b> ${subs.map(sb=>esc(sb.subject_name)).join(' • ')}</div>` : `<div style="border:1px solid #E5DFEA;padding:5px 8px;color:#475569"><b>Examination Rules:</b> Candidate must carry this Admit Card to every examination session.</div>`)}
+
+      <div style="display:grid;grid-template-columns:1fr 22mm 23mm;gap:8px;align-items:stretch;margin-top:4px">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;font-size:10.5px;background:#FAF8FB;border:1px solid #E5DFEA;padding:5px 8px">
+          <div><b>Candidate:</b> ${esc(s.name)}</div><div><b>Student ID:</b> <span style="color:#68246D;font-weight:800">${esc(s.student_uid)}</span></div>
+          <div><b>Father:</b> ${esc(s.father_name||'-')}</div><div><b>Class / Sec:</b> ${esc(s.class_name)} (${esc(s.section||'A')})</div>
+          <div><b>Mother:</b> ${esc(s.mother_name||'-')}</div><div><b>Group:</b> ${esc(s.group_name||'General')}</div>
+          <div><b>Guardian Mob:</b> ${esc(s.guardian_phone||'-')}</div><div><b>Exam Starts:</b> ${esc(date)}</div>
+        </div>
+        <div style="border:1.5px solid #68246D;background:#F6F1F7;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:4px">
+          <span style="font-size:8.5px;font-weight:800;color:#68246D;text-transform:uppercase">Roll No</span>
+          <b style="font-size:21px;line-height:1.1;color:#240A27">${s.roll}</b>
+        </div>
+        <div style="width:23mm;height:25mm;border:1.5px solid #68246D;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#FFF">${photo}</div>
       </div>
-      <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px">
-        <div style="display:flex;align-items:center;gap:8px"><img src="${qr}" style="width:13.5mm;height:13.5mm;border:1px solid #D1C9D5;padding:1px"><div style="font-size:8.8px;color:#5C5561">Arrive 15 minutes early.<br>Scan QR for verification.</div></div>
-        <div style="display:flex;gap:24px;align-items:flex-end;font-size:10.5px;text-align:center">
-          <div><div style="height:22px"></div><div style="border-top:1px solid #334155;padding:2px 10px 0">Exam Controller</div></div>
-          <div>${sigImg}<div style="border-top:1px solid #334155;padding:2px 10px 0;font-weight:700">Principal</div></div>
+
+      <div style="margin-top:4px;font-size:9.5px">
+        ${rts.length ? `<table style="width:100%;border-collapse:collapse;font-size:9.2px"><thead><tr><th style="padding:2px 5px;background:#F6F1F7">Day</th><th style="padding:2px 5px;background:#F6F1F7">Time</th><th style="padding:2px 5px;background:#F6F1F7">Subject</th></tr></thead><tbody>${rts.map(r=>`<tr><td style="padding:1.5px 5px">${esc(r.day_name)}</td><td style="padding:1.5px 5px">${esc(r.time_slot)}</td><td style="padding:1.5px 5px"><b>${esc(r.subject)}</b></td></tr>`).join('')}</tbody></table>`
+        : (subs.length ? `<div style="border:1px solid #E5DFEA;padding:3.5px 7px"><b>Examination Subjects:</b> ${subs.map(sb=>esc(sb.subject_name)).join(' &nbsp;|&nbsp; ')}</div>` : '')}
+      </div>
+
+      <div class="admit-rules">
+        <b>পরীক্ষার্থীদের জন্য গুরুত্বপূর্ণ নির্দেশাবলী ও শর্তাবলী (Rules &amp; Instructions):</b>
+        <ol>
+          <li>পরীক্ষা শুরুর অন্তত <b>৩০ মিনিট পূর্বে</b> মূল প্রবেশপত্রসহ পরীক্ষাকেন্দ্রে উপস্থিত থাকতে হবে; প্রবেশপত্র ছাড়া হলে প্রবেশ করা যাবে না।</li>
+          <li>পরীক্ষার হলে <b>মোবাইল ফোন, স্মার্টওয়াচ, প্রোগ্রামেবল ক্যালকুলেটর বা কোনো ইলেকট্রনিক ডিভাইস</b> বহন সম্পূর্ণ নিষিদ্ধ।</li>
+          <li>উত্তরপত্রে আইডি/রোল নম্বর ও বিষয় কোড নির্ভুলভাবে লিখতে হবে; কোনো প্রকার অসদুপায় অবলম্বন করলে পরীক্ষা বাতিল হবে।</li>
+          <li>পরীক্ষা চলাকালীন কক্ষ পরিদর্শকের নির্দেশনা মেনে চলতে হবে এবং পরীক্ষা শেষ হওয়ার পূর্বে অনুমতি ছাড়া আসন ত্যাগ করা যাবে না।</li>
+        </ol>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:4px">
+        <div style="display:flex;align-items:center;gap:7px">
+          <img src="${qr}" style="width:12mm;height:12mm;border:1px solid #D1C9D5;padding:1px">
+          <div style="font-size:8px;color:#5C5561">QR Verified Admit<br>Valid for ${esc(sess)}</div>
+        </div>
+        <div style="display:flex;gap:18px;align-items:flex-end;font-size:9.5px;text-align:center">
+          <div><div style="height:18px"></div><div style="border-top:1px solid #334155;padding:1.5px 8px 0">Candidate Signature</div></div>
+          <div><div style="height:18px"></div><div style="border-top:1px solid #334155;padding:1.5px 8px 0">Exam Controller</div></div>
+          <div>${sigImg}<div style="border-top:1px solid #334155;padding:1.5px 10px 0;font-weight:700">Principal</div></div>
         </div>
       </div>
     </div>`;
@@ -274,7 +303,6 @@
     } finally { S.scanner.scanning = false; renderApp(); }
   }
 
-  // Global Principal Signature Injector across Testimonials, Prottoyon Potro, TC, Mark Sheets & Certificates
   function syncSignatures() {
     const sig = getSig();
     if (!sig?.sig_data) return;
@@ -319,7 +347,7 @@
     recleanSig() { cleanSignature(); },
     async saveSig() {
       const { S, api, toast, refreshData } = getEC();
-      if (!S.sigTool.cleanDataUrl) return toast('Upload or draw a signature first', 'err');
+      if (!S.sigTool.cleanDataUrl) return toast('Upload a signature first', 'err');
       const signerName = (document.getElementById('sigSignerName')?.value || S.data?.tenant?.principal_name || 'Principal').trim();
       try {
         await api('/api/school/principal-signature', { method: 'POST', body: JSON.stringify({ signerName, sigData: S.sigTool.cleanDataUrl }) });
@@ -356,33 +384,21 @@
         await processScannedDataUrl(dataUrl);
       } catch (e) {
         S.scanner.scanning = false;
-        S.scanner.statusMsg = 'Scanner bridge not running on PC. Start the 1-Click Windows Scanner Bridge below or upload a file.';
-        toast('Start Local Scanner Bridge or select file', 'err');
+        S.scanner.statusMsg = 'Scanner bridge not running on PC. Start the Windows Scanner Helper or upload file.';
+        toast('Start Local Scanner Helper or upload file', 'err');
         renderApp();
       }
     },
     dlScannerBridge() {
-      const ps1 = [
-        '$ErrorActionPreference="Stop"',
-        'Write-Host "EduCore USB Scanner Bridge running on http://127.0.0.1:9753/scan (Ctrl+C to stop)" -ForegroundColor Green',
-        '$l=New-Object System.Net.HttpListener; $l.Prefixes.Add("http://127.0.0.1:9753/"); $l.Start()',
-        'while($l.IsListening){ $ctx=$l.GetContext(); $res=$ctx.Response; $res.Headers.Add("Access-Control-Allow-Origin","*")',
-        '  try { $dlg=New-Object -ComObject WIA.CommonDialog; $img=$dlg.ShowAcquireImage(1,1,131072,"{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}",$false,$true,$false)',
-        '    $bytes=$img.FileData.BinaryData; $b64=[Convert]::ToBase64String($bytes); $json="{`"imageDataUrl`":`"data:image/png;base64,$b64`"}"',
-        '    $buf=[Text.Encoding]::UTF8.GetBytes($json); $res.ContentType="application/json"; $res.OutputStream.Write($buf,0,$buf.Length)',
-        '  } catch { $res.StatusCode=500 } finally { $res.Close() } }'
-      ].join('\r\n');
+      const ps1 = '$l=New-Object System.Net.HttpListener;$l.Prefixes.Add("http://127.0.0.1:9753/");$l.Start();while($l.IsListening){$ctx=$l.GetContext();$res=$ctx.Response;$res.Headers.Add("Access-Control-Allow-Origin","*");try{$dlg=New-Object -ComObject WIA.CommonDialog;$img=$dlg.ShowAcquireImage(1,1,131072,"{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}",$false,$true,$false);$b64=[Convert]::ToBase64String($img.FileData.BinaryData);$buf=[Text.Encoding]::UTF8.GetBytes("{`"imageDataUrl`":`"data:image/png;base64,$b64`"}");$res.ContentType="application/json";$res.OutputStream.Write($buf,0,$buf.Length)}catch{$res.StatusCode=500}finally{$res.Close()}}';
       const bat = '@echo off\r\npowershell -ExecutionPolicy Bypass -Command "' + ps1.replace(/"/g, '\\"') + '"\r\npause';
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([bat], { type: 'text/plain' }));
-      a.download = 'EduCore_Scanner_Bridge.bat'; a.click();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bat], { type: 'text/plain' })); a.download = 'EduCore_Scanner_Bridge.bat'; a.click();
     },
     async startCamera() {
       try {
         camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1600 } } });
-        const v = document.getElementById('ecCamVideo');
-        if (v) { v.srcObject = camStream; v.play(); }
-      } catch (e) { getEC().toast('Camera access denied: ' + e.message, 'err'); }
+        const v = document.getElementById('ecCamVideo'); if (v) { v.srcObject = camStream; v.play(); }
+      } catch (e) { getEC().toast('Camera error: ' + e.message, 'err'); }
     },
     captureCamera() {
       const v = document.getElementById('ecCamVideo'); if (!v || !v.videoWidth) return;
@@ -436,18 +452,19 @@
         const cards = list.slice(0, 20);
         return `<div class="ec-card no-print">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
-            <div><h3>Admit Card</h3><small style="color:var(--ec-muted)">Automatically formatted 2 cards per A4 page with cut guides &amp; QR verification.</small></div>
+            <div><h3>Admit Card</h3><small style="color:var(--ec-muted)">Official examination admit cards with rules, roll box, QR verification &amp; 2-per-A4 print layout.</small></div>
             <button class="btn btn-primary btn-sm" onclick="window.print()">Print Admit Cards (${cards.length}) →</button>
           </div>
           <div class="ec-grid">
             ${exams.length?`<div><label>Select Exam</label><select onchange="if(this.value){EC.S.admitStudio.examTitle=this.value;EC.renderApp()}"><option value="">Custom Title</option>${exams.map(ex=>`<option value="${esc(ex.exam_name)}">${esc(ex.exam_name)} (${esc(ex.class_name)})</option>`).join('')}</select></div>`:''}
             <div><label>Exam Title</label><input value="${esc(st.examTitle)}" oninput="EC.S.admitStudio.examTitle=this.value"></div>
             <div><label>Start Date</label><input type="date" value="${esc(st.examDate)}" onchange="EC.S.admitStudio.examDate=this.value;EC.renderApp()"></div>
+            <div><label>Exam Center (Optional)</label><input value="${esc(st.center||'')}" oninput="EC.S.admitStudio.center=this.value" placeholder="Main Campus"></div>
             <div><label>Class</label><select onchange="EC.S.admitStudio.classFilter=this.value;EC.S.admitStudio.studentId='ALL';EC.renderApp()"><option value="ALL">All</option>${classes.map(c=>`<option value="${esc(c)}" ${st.classFilter===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
             <div><label>Student</label><select onchange="EC.S.admitStudio.studentId=this.value;EC.renderApp()"><option value="ALL">All Filtered (Max 20)</option>${d.students.filter(s=>st.classFilter==='ALL'||s.class_name===st.classFilter).map(s=>`<option value="${s.id}" ${st.studentId===s.id?'selected':''}>${esc(s.student_uid)} — ${esc(s.name)}</option>`).join('')}</select></div>
           </div>
           <button class="btn btn-outline btn-sm" onclick="EC.renderApp()">Update Preview</button>
-        </div><div id="printZone" style="overflow-x:auto">${cards.map((s, idx) => admitHtml(s, st.examTitle, st.examDate) + (idx % 2 === 0 && idx < cards.length - 1 ? '<div class="admit-cut-line">✂</div>' : '')).join('') || '<div class="ec-card">No students found.</div>'}</div>`;
+        </div><div id="printZone" style="overflow-x:auto">${cards.map((s, idx) => admitHtml(s, st.examTitle, st.examDate, st.center) + (idx % 2 === 0 && idx < cards.length - 1 ? '<div class="admit-cut-line">✂</div>' : '')).join('') || '<div class="ec-card">No students found.</div>'}</div>`;
       }
       if (tab === 'sig_studio') {
         const ex = getSig(), st = S.sigTool, defName = st.signerName || ex?.signer_name || d.tenant?.principal_name || '';
@@ -467,7 +484,6 @@
           <div style="margin-top:14px"><button class="btn btn-primary" onclick="EduCoreStudios.saveSig()">Save Transparent Signature →</button></div>
         </div>`;
       }
-      // form_scanner
       const sc = S.scanner, f = sc.form, tnt = d.tenant, logo = getLogo(), sig = getSig(), sessions = (d.sessions || []).map(x => x.session_name), srcMode = sc.srcMode || 'scanner';
       return `<div class="ec-card no-print">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
@@ -479,7 +495,7 @@
             <button class="btn ${srcMode==='scanner'?'btn-primary':'btn-outline'} btn-sm" onclick="EC.S.scanner.srcMode='scanner';EC.renderApp()">Scanner Machine</button>
             <button class="btn ${srcMode==='file'?'btn-primary':'btn-outline'} btn-sm" onclick="EC.S.scanner.srcMode='file';EC.renderApp()">Upload Image / PDF</button>
             <button class="btn ${srcMode==='camera'?'btn-primary':'btn-outline'} btn-sm" onclick="EC.S.scanner.srcMode='camera';EC.renderApp();setTimeout(()=>EduCoreStudios.startCamera(),120)">Live Camera</button>
-            <span style="font-size:11.5px;color:var(--ec-muted);align-self:center;margin-left:auto">Tip: Press <b>Ctrl+V</b> anywhere to paste scanned image</span>
+            <span style="font-size:11.5px;color:var(--ec-muted);align-self:center;margin-left:auto">Tip: Press <b>Ctrl+V</b> to paste scanned image</span>
           </div>
           <div style="background:#F8F6FA;border:1px dashed #68246D;padding:14px;margin-bottom:14px">
             ${srcMode === 'scanner' ? `
@@ -488,7 +504,6 @@
                 <button type="button" class="btn btn-primary btn-sm" onclick="EduCoreStudios.scanFromHardware()">Scan Now from Machine →</button>
                 <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudios.dlScannerBridge()">Download Windows USB Scanner Helper</button>
               </div>
-              <small style="display:block;color:var(--ec-muted);margin-top:6px">USB স্ক্যানার (Canon/HP/Epson/Brother) সরাসরি চালাতে <b>Windows USB Scanner Helper</b> ডাউনলোড করে ডাবল-ক্লিক করুন, তারপর <b>Scan Now</b> চাপুন।</small>
             ` : (srcMode === 'file' ? `
               <label>Select Scanned Form (JPG, PNG, or Scanned PDF)</label>
               <input type="file" accept="image/*,.pdf" onchange="EduCoreStudios.scanFromFile(this)">
