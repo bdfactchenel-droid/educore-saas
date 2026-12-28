@@ -1,530 +1,1150 @@
-import { Hono } from 'hono';
+window.EduCoreStudentSuite = {
+  data: null,
+  rep: null,
+  loading: false,
+  err: '',
+  addPhoto: '',
+  editPhoto: '',
+  removeEditPhoto: false,
+  editId: '',
+  profMode: 'list',
+  profSearch: '',
+  profLimit: 100,
+  basicSearch: '',
+  delTab: 'delete',
+  trashIds: [],
+  showYearBox: false,
+  draftUid: '',
+  selectedSession: '',
+  csvPreview: [],
+  importAutoSave: true,
+  importDefClass: 'SIX',
+  importDefSession: '2027',
+  importBusy: false,
+  importSummary: '',
+  scanBusy: false,
+  scanStatus: '',
+  pickedIds: [],
+  _libs: {},
+  f: { className: 'All', section: 'All', groupName: 'All', shift: 'All', session: 'All', status: 'Active' },
 
-type Bindings = { DB: D1Database; JWT_SECRET: string };
-type AuthUser = { userId: string; email: string; name: string; role: string; tenantId: string | null };
+  toast(msg, type = 'ok') {
+    if (window.EC && window.EC.toast) window.EC.toast(msg, type);
+    else alert(msg);
+  },
 
-export const studentSuiteApp = new Hono<{ Bindings: Bindings; Variables: { user: AuthUser } }>();
+  enDateToBn(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+    const [y, m, d] = iso.split('-');
+    const bnD = s => String(s).replace(/\d/g, x => '০১২৩৪৫৬৭৮৯'[x]);
+    const months = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+    return `${bnD(Number(d))} ${months[Number(m) - 1] || ''} ${bnD(y)}`;
+  },
 
-async function ensureStudentSchema(db: D1Database) {
-  await db.prepare(
-    `CREATE TABLE IF NOT EXISTS certificates (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, serial_no TEXT DEFAULT '', cert_code TEXT UNIQUE NOT NULL, cert_type TEXT NOT NULL, student_id TEXT NOT NULL, student_uid TEXT NOT NULL, student_name TEXT NOT NULL, class_name TEXT NOT NULL, roll INTEGER DEFAULT 0, issue_date TEXT NOT NULL, extra_json TEXT DEFAULT '{}', issued_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`
-  ).run();
-  await db.prepare(
-    `CREATE TABLE IF NOT EXISTS student_auto_backups (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, backup_date TEXT NOT NULL, trigger_type TEXT NOT NULL, student_count INTEGER DEFAULT 0, snapshot_json TEXT NOT NULL, created_by TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP)`
-  ).run();
+  loadScriptOnce(key, url) {
+    if (this._libs[key]) return this._libs[key];
+    this._libs[key] = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = url;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error(`Failed to load ${key} library`));
+      document.head.appendChild(s);
+    });
+    return this._libs[key];
+  },
 
-  const certCols = [
-    "serial_no TEXT DEFAULT ''", "cert_code TEXT DEFAULT ''", "cert_type TEXT DEFAULT ''", "student_id TEXT DEFAULT ''",
-    "student_uid TEXT DEFAULT ''", "student_name TEXT DEFAULT ''", "class_name TEXT DEFAULT ''",
-    "roll INTEGER DEFAULT 0", "issue_date TEXT DEFAULT ''", "extra_json TEXT DEFAULT '{}'", "issued_by TEXT DEFAULT ''"
-  ];
-  for (const col of certCols) {
-    await db.prepare(`ALTER TABLE certificates ADD COLUMN ${col}`).run().catch(() => {});
-  }
+  async ensureXLSX() {
+    if (window.XLSX) return window.XLSX;
+    await this.loadScriptOnce('xlsx', 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
+    return window.XLSX;
+  },
 
-  const stdCols = [
-    "branch_id TEXT DEFAULT 'main'", "admission_no TEXT DEFAULT ''", "reg_no TEXT DEFAULT ''",
-    "name_bn TEXT DEFAULT ''", "shift TEXT DEFAULT 'Day'", "gender TEXT DEFAULT 'Male'",
-    "dob TEXT DEFAULT ''", "admission_date TEXT DEFAULT ''", "religion TEXT DEFAULT 'Islam'",
-    "category TEXT DEFAULT 'General'", "nationality TEXT DEFAULT 'Bangladeshi'",
-    "birth_reg_no TEXT DEFAULT ''", "father_name TEXT DEFAULT ''", "father_name_bn TEXT DEFAULT ''",
-    "father_nid TEXT DEFAULT ''", "father_dob TEXT DEFAULT ''", "father_occupation TEXT DEFAULT ''",
-    "father_occupation_bn TEXT DEFAULT ''", "father_phone TEXT DEFAULT ''", "father_income INTEGER DEFAULT 0",
-    "mother_name TEXT DEFAULT ''", "mother_name_bn TEXT DEFAULT ''", "mother_nid TEXT DEFAULT ''",
-    "mother_dob TEXT DEFAULT ''", "mother_occupation TEXT DEFAULT ''", "mother_occupation_bn TEXT DEFAULT ''",
-    "mother_phone TEXT DEFAULT ''", "mother_income INTEGER DEFAULT 0", "guardian_name TEXT DEFAULT ''",
-    "emergency_phone TEXT DEFAULT ''", "guardian_income INTEGER DEFAULT 0",
-    "present_address TEXT DEFAULT ''", "permanent_address TEXT DEFAULT ''",
-    "village_bn TEXT DEFAULT ''", "post_office_bn TEXT DEFAULT ''", "upazila TEXT DEFAULT ''", "district TEXT DEFAULT ''",
-    "previous_institution TEXT DEFAULT ''", "photo_url TEXT DEFAULT ''",
-    "status TEXT DEFAULT 'Active'", "delete_reason TEXT DEFAULT ''"
-  ];
-  for (const col of stdCols) {
-    await db.prepare(`ALTER TABLE students ADD COLUMN ${col}`).run().catch(() => {});
-  }
-}
-
-function yearPrefixOf(sessionYear: string) {
-  const m = String(sessionYear || '').match(/\d{4}/);
-  return m ? m[0] : String(new Date().getFullYear());
-}
-
-function computeNextUidFromSet(existing: Set<string>, prefix: string) {
-  let maxSeq = 0;
-  for (const uid of existing) {
-    if (!uid.startsWith(prefix)) continue;
-    const tail = uid.slice(prefix.length);
-    if (/^\d{1,3}$/.test(tail)) {
-      const n = Number(tail);
-      if (n > maxSeq) maxSeq = n;
+  async ensurePDFJS() {
+    if (window.pdfjsLib) return window.pdfjsLib;
+    await this.loadScriptOnce('pdfjs', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js');
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
     }
-  }
-  let seq = maxSeq + 1;
-  let candidate = `${prefix}${String(seq).padStart(3, '0')}`;
-  while (existing.has(candidate)) {
-    seq++;
-    candidate = `${prefix}${String(seq).padStart(3, '0')}`;
-  }
-  existing.add(candidate);
-  return candidate;
-}
+    return window.pdfjsLib;
+  },
 
-async function generateNextStudentUid(db: D1Database, tid: string, sessionYear: string) {
-  const prefix = yearPrefixOf(sessionYear);
-  const { results } = await db
-    .prepare('SELECT student_uid FROM students WHERE tenant_id = ? AND student_uid LIKE ?')
-    .bind(tid, `${prefix}%`)
-    .all<any>()
-    .catch(() => ({ results: [] }));
-  const existing = new Set(results.map((r: any) => String(r.student_uid || '').trim()));
-  return computeNextUidFromSet(existing, prefix);
-}
-
-async function captureAutoBackup(db: D1Database, tid: string, triggerType: string, actorEmail: string, force = false) {
-  const today = new Date().toISOString().slice(0, 10);
-  if (!force) {
-    const exists = await db
-      .prepare('SELECT id FROM student_auto_backups WHERE tenant_id = ? AND backup_date = ? LIMIT 1')
-      .bind(tid, today)
-      .first();
-    if (exists) return;
-  }
-  const { results } = await db.prepare('SELECT * FROM students WHERE tenant_id = ?').bind(tid).all<any>().catch(() => ({ results: [] }));
-  if (!results.length && !force) return;
-  await db
-    .prepare('INSERT INTO student_auto_backups (id, tenant_id, backup_date, trigger_type, student_count, snapshot_json, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(crypto.randomUUID(), tid, today, triggerType, results.length, JSON.stringify({ backedUpAt: new Date().toISOString(), students: results }), actorEmail)
-    .run();
-  await db
-    .prepare('DELETE FROM student_auto_backups WHERE tenant_id = ? AND id NOT IN (SELECT id FROM student_auto_backups WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 20)')
-    .bind(tid, tid)
-    .run()
-    .catch(() => {});
-}
-
-function calcAge(dob: string) {
-  if (!dob) return null;
-  const d = new Date(dob);
-  if (Number.isNaN(d.getTime())) return null;
-  return Math.max(0, Math.floor((Date.now() - d.getTime()) / 31557600000));
-}
-
-studentSuiteApp.get('/list', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!;
-  const cls = c.req.query('class') || 'All';
-  const sec = c.req.query('section') || 'All';
-  const grp = c.req.query('group') || 'All';
-  const shf = c.req.query('shift') || 'All';
-  const ses = c.req.query('session') || 'All';
-  const status = c.req.query('status') || 'Active';
-
-  await ensureStudentSchema(c.env.DB);
-  await captureAutoBackup(c.env.DB, tid, 'Daily Auto', u.email, false).catch(() => {});
-
-  const safeAll = (sql: string) => c.env.DB.prepare(sql).bind(tid).all<any>().catch(() => ({ results: [] }));
-  const [tenant, stdsRes, delRes, docsRes, sessionsRes, mCls, mSec, mShf, mGrp, mCat, backupsRes] = await Promise.all([
-    c.env.DB.prepare('SELECT id, name, eiin, address, phone, motto FROM tenants WHERE id = ?').bind(tid).first(),
-    c.env.DB.prepare('SELECT * FROM students WHERE tenant_id = ? AND is_deleted = 0 ORDER BY class_name, roll ASC').bind(tid).all<any>(),
-    c.env.DB.prepare('SELECT id, student_uid, name, name_bn, class_name, section, roll, session_year, guardian_phone, delete_reason, deleted_at, deleted_by FROM students WHERE tenant_id = ? AND is_deleted = 1 ORDER BY deleted_at DESC LIMIT 100').bind(tid).all<any>().catch(() => ({ results: [] })),
-    safeAll('SELECT * FROM certificates WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 150'),
-    safeAll('SELECT * FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, session_name DESC'),
-    safeAll('SELECT class_name FROM master_classes WHERE tenant_id = ? ORDER BY sort_order ASC, class_name ASC'),
-    safeAll('SELECT section_name FROM master_sections WHERE tenant_id = ? ORDER BY section_name ASC'),
-    safeAll('SELECT shift_name FROM master_shifts WHERE tenant_id = ?'),
-    safeAll('SELECT group_name FROM master_groups WHERE tenant_id = ?'),
-    safeAll('SELECT category_name FROM master_categories WHERE tenant_id = ?'),
-    c.env.DB.prepare('SELECT id, backup_date, trigger_type, student_count, created_by, created_at FROM student_auto_backups WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 20').bind(tid).all<any>().catch(() => ({ results: [] }))
-  ]);
-
-  let rows = stdsRes.results;
-  if (status && status !== 'All') rows = rows.filter(r => (r.status || 'Active') === status);
-  if (cls && cls !== 'All') rows = rows.filter(r => r.class_name === cls);
-  if (sec && sec !== 'All') rows = rows.filter(r => (r.section || 'A') === sec);
-  if (grp && grp !== 'All') rows = rows.filter(r => (r.group_name || 'General') === grp);
-  if (shf && shf !== 'All') rows = rows.filter(r => (r.shift || 'Day') === shf);
-  if (ses && ses !== 'All') rows = rows.filter(r => (r.session_year || '2026') === ses);
-
-  const activeSes = sessionsRes.results.find((s: any) => Number(s.is_current) === 1)?.session_name || (ses !== 'All' ? ses : String(new Date().getFullYear()));
-  const nextId = await generateNextStudentUid(c.env.DB, tid, activeSes);
-  const distinctClasses = Array.from(new Set([...mCls.results.map((x: any) => x.class_name), ...stdsRes.results.map(s => s.class_name)].filter(Boolean)));
-
-  return c.json({
-    tenant,
-    students: rows,
-    deletedStudents: delRes.results,
-    autoBackups: backupsRes.results,
-    allCount: stdsRes.results.length,
-    nextSuggestedId: nextId,
-    activeSession: activeSes,
-    sessions: sessionsRes.results,
-    masterClasses: mCls.results.map((x: any) => x.class_name),
-    masterSections: mSec.results.map((x: any) => x.section_name),
-    masterShifts: mShf.results.map((x: any) => x.shift_name),
-    masterGroups: mGrp.results.map((x: any) => x.group_name),
-    masterCategories: mCat.results.map((x: any) => x.category_name),
-    distinctClasses,
-    issuedDocs: docsRes.results
-  });
-});
-
-studentSuiteApp.get('/next-id', async (c) => {
-  const tid = c.get('user').tenantId!;
-  const ses = c.req.query('session') || String(new Date().getFullYear());
-  const nextId = await generateNextStudentUid(c.env.DB, tid, ses);
-  return c.json({ nextId });
-});
-
-studentSuiteApp.post('/sessions', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!;
-  const { sessionName, makeCurrent } = await c.req.json();
-  const clean = String(sessionName || '').trim();
-  if (!clean) return c.json({ error: 'সেশনের নাম লিখুন (যেমন: 2027)' }, 400);
-  const dup = await c.env.DB.prepare('SELECT id FROM academic_sessions WHERE tenant_id = ? AND session_name = ?').bind(tid, clean).first();
-  if (dup) return c.json({ error: `"${clean}" সেশনটি আগেই যোগ করা আছে।` }, 409);
-  if (makeCurrent) {
-    await c.env.DB.prepare('UPDATE academic_sessions SET is_current = 0 WHERE tenant_id = ?').bind(tid).run();
-  }
-  await c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, ?)')
-    .bind(crypto.randomUUID(), tid, clean, makeCurrent ? 1 : 0)
-    .run();
-  const nextId = await generateNextStudentUid(c.env.DB, tid, clean);
-  return c.json({ success: true, sessionName: clean, nextId });
-});
-
-studentSuiteApp.post('/add', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, b = await c.req.json();
-  await ensureStudentSchema(c.env.DB);
-  if (!b.name || !b.className || !b.guardianPhone) return c.json({ error: 'নাম, শ্রেণি ও অভিভাবকের মোবাইল নম্বর আবশ্যক।' }, 400);
-
-  const sessionYear = String(b.sessionYear || new Date().getFullYear()).trim();
-  const uid = (b.studentUid || '').trim() || await generateNextStudentUid(c.env.DB, tid, sessionYear);
-  const dup = await c.env.DB.prepare('SELECT id FROM students WHERE tenant_id = ? AND student_uid = ? AND is_deleted = 0').bind(tid, uid).first();
-  if (dup) return c.json({ error: `Student ID "${uid}" আগেই ব্যবহৃত হয়েছে।` }, 409);
-
-  const admNo = (b.admissionNo || '').trim() || ('ADM-' + sessionYear.slice(-2) + '-' + Math.floor(10000 + Math.random() * 90000));
-  await c.env.DB.prepare(
-    `INSERT INTO students (
-      id, tenant_id, branch_id, student_uid, admission_no, reg_no, name, name_bn,
-      class_name, section, shift, group_name, roll, session_year, gender, dob, admission_date,
-      religion, category, nationality, blood_group, birth_reg_no,
-      father_name, father_name_bn, father_nid, father_dob, father_occupation, father_occupation_bn, father_phone, father_income,
-      mother_name, mother_name_bn, mother_nid, mother_dob, mother_occupation, mother_occupation_bn, mother_phone, mother_income,
-      guardian_name, guardian_phone, emergency_phone, guardian_income,
-      present_address, permanent_address, village_bn, post_office_bn, upazila, district,
-      previous_institution, photo_url, status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')`
-  ).bind(
-    crypto.randomUUID(), tid, b.branchId || 'main', uid, admNo, b.regNo || '', b.name.trim(), b.nameBn || '',
-    b.className, b.section || 'A', b.shift || 'Day', b.groupName || 'General', Number(b.roll || 1), sessionYear,
-    b.gender || 'Male', b.dob || '', b.admissionDate || new Date().toISOString().slice(0, 10),
-    b.religion || 'Islam', b.category || 'General', b.nationality || 'Bangladeshi', b.bloodGroup || 'N/A', b.birthRegNo || '',
-    b.fatherName || '', b.fatherNameBn || '', b.fatherNid || '', b.fatherDob || '', b.fatherOccupation || '', b.fatherOccupationBn || '', b.fatherPhone || '', Number(b.fatherIncome || 0),
-    b.motherName || '', b.motherNameBn || '', b.motherNid || '', b.motherDob || '', b.motherOccupation || '', b.motherOccupationBn || '', b.motherPhone || '', Number(b.motherIncome || 0),
-    b.guardianName || '', b.guardianPhone.trim(), b.emergencyPhone || '', Number(b.guardianIncome || b.fatherIncome || 0),
-    b.presentAddress || '', b.permanentAddress || '', b.villageBn || '', b.postOfficeBn || '', b.upazila || '', b.district || '',
-    b.previousInstitution || '', b.photoUrl || ''
-  ).run();
-
-  await c.env.DB.prepare("INSERT INTO audit_logs (id, tenant_id, actor_email, action, details) VALUES (?, ?, ?, 'ADD_STUDENT', ?)")
-    .bind(crypto.randomUUID(), tid, u.email, `${b.name} (${uid})`).run();
-  return c.json({ success: true, uid, admNo });
-});
-
-studentSuiteApp.post('/bulk-basic-update', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, { rows } = await c.req.json();
-  await captureAutoBackup(c.env.DB, tid, 'Pre-Bulk-Update', u.email, false).catch(() => {});
-  const stmts = (rows || []).map((r: any) =>
-    c.env.DB.prepare('UPDATE students SET student_uid = ?, name = ?, roll = ?, section = ?, shift = ?, group_name = ?, guardian_phone = ?, status = ? WHERE id = ? AND tenant_id = ?')
-      .bind(r.student_uid, r.name, Number(r.roll), r.section || 'A', r.shift || 'Day', r.group_name || 'General', r.guardian_phone || '', r.status || 'Active', r.id, tid)
-  );
-  if (stmts.length) await c.env.DB.batch(stmts);
-  return c.json({ success: true, updated: stmts.length });
-});
-
-studentSuiteApp.patch('/profile/:id', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, id = c.req.param('id'), b = await c.req.json();
-  await ensureStudentSchema(c.env.DB);
-  await c.env.DB.prepare(
-    `UPDATE students SET
-      student_uid = COALESCE(?, student_uid), name = ?, name_bn = ?, reg_no = ?,
-      class_name = ?, section = ?, shift = ?, group_name = ?, roll = ?, session_year = ?,
-      gender = ?, dob = ?, admission_date = ?, religion = ?, category = ?, nationality = ?, blood_group = ?, birth_reg_no = ?,
-      father_name = ?, father_name_bn = ?, father_nid = ?, father_dob = ?, father_occupation = ?, father_occupation_bn = ?, father_phone = ?, father_income = ?,
-      mother_name = ?, mother_name_bn = ?, mother_nid = ?, mother_dob = ?, mother_occupation = ?, mother_occupation_bn = ?, mother_phone = ?, mother_income = ?,
-      guardian_name = ?, guardian_phone = ?, emergency_phone = ?, guardian_income = ?,
-      present_address = ?, permanent_address = ?, village_bn = ?, post_office_bn = ?, upazila = ?, district = ?,
-      previous_institution = ?, photo_url = COALESCE(NULLIF(?, ''), photo_url), status = ?
-     WHERE id = ? AND tenant_id = ?`
-  ).bind(
-    b.studentUid || null, b.name, b.nameBn || '', b.regNo || '',
-    b.className, b.section || 'A', b.shift || 'Day', b.groupName || 'General', Number(b.roll), b.sessionYear || '2026',
-    b.gender || 'Male', b.dob || '', b.admissionDate || '', b.religion || 'Islam', b.category || 'General', b.nationality || 'Bangladeshi', b.bloodGroup || 'N/A', b.birthRegNo || '',
-    b.fatherName || '', b.fatherNameBn || '', b.fatherNid || '', b.fatherDob || '', b.fatherOccupation || '', b.fatherOccupationBn || '', b.fatherPhone || '', Number(b.fatherIncome || 0),
-    b.motherName || '', b.motherNameBn || '', b.motherNid || '', b.motherDob || '', b.motherOccupation || '', b.motherOccupationBn || '', b.motherPhone || '', Number(b.motherIncome || 0),
-    b.guardianName || '', b.guardianPhone || '', b.emergencyPhone || '', Number(b.guardianIncome || b.fatherIncome || 0),
-    b.presentAddress || '', b.permanentAddress || '', b.villageBn || '', b.postOfficeBn || '', b.upazila || '', b.district || '',
-    b.previousInstitution || '', b.photoUrl || '', b.status || 'Active', id, tid
-  ).run();
-  await c.env.DB.prepare("INSERT INTO audit_logs (id, tenant_id, actor_email, action, details) VALUES (?, ?, ?, 'UPDATE_PROFILE', ?)")
-    .bind(crypto.randomUUID(), tid, u.email, `${b.name} (${b.studentUid || id})`).run().catch(() => {});
-  return c.json({ success: true });
-});
-
-studentSuiteApp.patch('/photo/:id', async (c) => {
-  const tid = c.get('user').tenantId!, { photoUrl } = await c.req.json();
-  await c.env.DB.prepare('UPDATE students SET photo_url = ? WHERE id = ? AND tenant_id = ?').bind(photoUrl, c.req.param('id'), tid).run();
-  return c.json({ success: true });
-});
-
-// Smart Bulk Import (Excel / CSV / AI-Extracted PDF) with full profile fields & single-query UID generation
-studentSuiteApp.post('/upload-excel', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, { rows, source } = await c.req.json();
-  await ensureStudentSchema(c.env.DB);
-  await captureAutoBackup(c.env.DB, tid, source === 'pdf' ? 'Pre-PDF-Import' : 'Pre-Excel-Import', u.email, true).catch(() => {});
-
-  const { results: existingRows } = await c.env.DB
-    .prepare('SELECT student_uid FROM students WHERE tenant_id = ?')
-    .bind(tid)
-    .all<any>()
-    .catch(() => ({ results: [] }));
-  const existingUids = new Set(existingRows.map((x: any) => String(x.student_uid || '').trim()));
-
-  const list = (rows || []).slice(0, 300);
-  const stmts: D1PreparedStatement[] = [];
-  const createdIds: string[] = [];
-  let skipped = 0;
-
-  for (const r of list) {
-    const cleanName = String(r.name || r.nameBn || '').trim();
-    if (!cleanName) { skipped++; continue; }
-
-    const ses = String(r.sessionYear || new Date().getFullYear()).trim();
-    const prefix = yearPrefixOf(ses);
-    let uid = String(r.studentUid || '').trim();
-    if (!uid || existingUids.has(uid)) {
-      if (uid && existingUids.has(uid)) { skipped++; continue; }
-      uid = computeNextUidFromSet(existingUids, prefix);
-    } else {
-      existingUids.add(uid);
+  async extractPdfClient(file) {
+    const pdfjsLib = await this.ensurePDFJS();
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    let rawText = '';
+    const maxTextPages = Math.min(pdf.numPages, 12);
+    for (let p = 1; p <= maxTextPages; p++) {
+      const page = await pdf.getPage(p);
+      const tc = await page.getTextContent();
+      rawText += tc.items.map(it => it.str).join(' ') + '\n';
     }
+    let imageDataUrl = '';
+    if (rawText.trim().length < 50 && pdf.numPages >= 1) {
+      const page = await pdf.getPage(1);
+      const vp = page.getViewport({ scale: 1.8 });
+      const canvas = document.createElement('canvas');
+      canvas.width = vp.width;
+      canvas.height = vp.height;
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+      imageDataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    }
+    let pdfBase64 = '';
+    if (file.size <= 3.5 * 1024 * 1024) {
+      pdfBase64 = await new Promise((resolve) => {
+        const rd = new FileReader();
+        rd.onload = () => resolve(String(rd.result || ''));
+        rd.readAsDataURL(file);
+      });
+    }
+    return { rawText: rawText.trim(), imageDataUrl, pdfBase64 };
+  },
 
-    const admNo = 'ADM-' + prefix.slice(-2) + '-' + Math.floor(10000 + Math.random() * 90000);
-    const today = new Date().toISOString().slice(0, 10);
-    createdIds.push(uid);
+  compressScanImage(file) {
+    return new Promise((resolve) => {
+      const rd = new FileReader();
+      rd.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const scale = Math.min(1300 / img.width, 1300 / img.height, 1);
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.86));
+        };
+        img.src = rd.result;
+      };
+      rd.readAsDataURL(file);
+    });
+  },
 
-    stmts.push(
-      c.env.DB.prepare(
-        `INSERT INTO students (
-          id, tenant_id, branch_id, student_uid, admission_no, reg_no, name, name_bn,
-          class_name, section, shift, group_name, roll, session_year, gender, dob, admission_date,
-          religion, category, nationality, blood_group, birth_reg_no,
-          father_name, father_name_bn, father_nid, father_occupation, father_occupation_bn, father_phone, father_income,
-          mother_name, mother_name_bn, mother_nid, mother_occupation, mother_occupation_bn, mother_phone, mother_income,
-          guardian_name, guardian_phone, guardian_income,
-          present_address, permanent_address, village_bn, post_office_bn, upazila, district,
-          previous_institution, status
-        ) VALUES (?, ?, 'main', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Bangladeshi', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')`
-      ).bind(
-        crypto.randomUUID(), tid, uid, admNo, String(r.regNo || ''), cleanName, String(r.nameBn || ''),
-        String(r.className || 'SIX'), String(r.section || 'A'), String(r.shift || 'Day'), String(r.groupName || 'General'),
-        Number(r.roll || 1), ses, String(r.gender || 'Male'), String(r.dob || ''), String(r.admissionDate || today),
-        String(r.religion || 'Islam'), String(r.category || 'General'), String(r.bloodGroup || 'N/A'), String(r.birthRegNo || ''),
-        String(r.fatherName || ''), String(r.fatherNameBn || ''), String(r.fatherNid || ''), String(r.fatherOccupation || ''), String(r.fatherOccupationBn || ''), String(r.fatherPhone || ''), Number(r.fatherIncome || 0),
-        String(r.motherName || ''), String(r.motherNameBn || ''), String(r.motherNid || ''), String(r.motherOccupation || ''), String(r.motherOccupationBn || ''), String(r.motherPhone || ''), Number(r.motherIncome || 0),
-        String(r.guardianName || ''), String(r.guardianPhone || r.fatherPhone || '01700000000'), Number(r.guardianIncome || r.fatherIncome || 0),
-        String(r.presentAddress || ''), String(r.permanentAddress || r.presentAddress || ''), String(r.villageBn || ''), String(r.postOfficeBn || ''), String(r.upazila || ''), String(r.district || ''),
-        String(r.previousInstitution || '')
-      )
-    );
-  }
+  normalizeDateStr(val) {
+    const s = String(val || '').trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const m = s.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/);
+    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+    return '';
+  },
 
-  for (let i = 0; i < stmts.length; i += 50) {
-    await c.env.DB.batch(stmts.slice(i, i + 50));
-  }
-  await c.env.DB.prepare("INSERT INTO audit_logs (id, tenant_id, actor_email, action, details) VALUES (?, ?, ?, 'BULK_IMPORT_STUDENT', ?)")
-    .bind(crypto.randomUUID(), tid, u.email, `Imported ${stmts.length} students via ${source === 'pdf' ? 'PDF' : 'Excel'}`).run().catch(() => {});
-  return c.json({ success: true, imported: stmts.length, skipped, sampleIds: createdIds.slice(0, 10) });
-});
-
-studentSuiteApp.post('/migrate', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, { studentIds, toClass, toSection, toSession } = await c.req.json();
-  if (!Array.isArray(studentIds) || !studentIds.length) return c.json({ error: 'Select students to migrate' }, 400);
-  await captureAutoBackup(c.env.DB, tid, 'Pre-Migration', u.email, true).catch(() => {});
-  const stmts = studentIds.map((id: string) => c.env.DB.prepare('UPDATE students SET class_name = ?, section = COALESCE(?, section), session_year = ? WHERE id = ? AND tenant_id = ?').bind(toClass, toSection || null, toSession || '2027', id, tid));
-  await c.env.DB.batch(stmts);
-  return c.json({ success: true, migrated: studentIds.length });
-});
-
-studentSuiteApp.post('/delete-bulk', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, { studentIds, reason, confirmText } = await c.req.json();
-  if (!Array.isArray(studentIds) || !studentIds.length) return c.json({ error: 'কমপক্ষে একজন শিক্ষার্থী নির্বাচন করুন।' }, 400);
-  if (!String(reason || '').trim()) return c.json({ error: 'ডিলিট করার কারণ উল্লেখ করা বাধ্যতামূলক।' }, 400);
-  if (String(confirmText || '').trim().toUpperCase() !== 'DELETE') {
-    return c.json({ error: 'নিরাপত্তার জন্য কনফার্মেশন বক্সে "DELETE" লিখুন।' }, 400);
-  }
-  await ensureStudentSchema(c.env.DB);
-  await captureAutoBackup(c.env.DB, tid, 'Pre-Safe-Delete', u.email, true).catch(() => {});
-
-  const now = new Date().toISOString();
-  await c.env.DB.batch(
-    studentIds.map((id: string) =>
-      c.env.DB.prepare('UPDATE students SET is_deleted = 1, delete_reason = ?, deleted_at = ?, deleted_by = ? WHERE id = ? AND tenant_id = ?')
-        .bind(String(reason).trim(), now, u.email, id, tid)
-    )
-  );
-  await c.env.DB.prepare("INSERT INTO audit_logs (id, tenant_id, actor_email, action, details) VALUES (?, ?, ?, 'SAFE_DELETE_STUDENT', ?)")
-    .bind(crypto.randomUUID(), tid, u.email, `${studentIds.length} students archived (${String(reason).trim()})`).run().catch(() => {});
-  return c.json({ success: true, deleted: studentIds.length });
-});
-
-studentSuiteApp.post('/restore', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, { studentIds } = await c.req.json();
-  if (!Array.isArray(studentIds) || !studentIds.length) return c.json({ error: 'Select students to restore' }, 400);
-  await c.env.DB.batch(
-    studentIds.map((id: string) =>
-      c.env.DB.prepare("UPDATE students SET is_deleted = 0, delete_reason = '', deleted_at = NULL, deleted_by = NULL WHERE id = ? AND tenant_id = ?")
-        .bind(id, tid)
-    )
-  );
-  await c.env.DB.prepare("INSERT INTO audit_logs (id, tenant_id, actor_email, action, details) VALUES (?, ?, ?, 'RESTORE_STUDENT', ?)")
-    .bind(crypto.randomUUID(), tid, u.email, `${studentIds.length} students restored from Trash`).run().catch(() => {});
-  return c.json({ success: true, restored: studentIds.length });
-});
-
-studentSuiteApp.post('/backup-now', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!;
-  await ensureStudentSchema(c.env.DB);
-  await captureAutoBackup(c.env.DB, tid, 'Manual Snapshot', u.email, true);
-  return c.json({ success: true });
-});
-
-studentSuiteApp.get('/backup-download/:id', async (c) => {
-  const tid = c.get('user').tenantId!;
-  const row = await c.env.DB.prepare('SELECT snapshot_json FROM student_auto_backups WHERE id = ? AND tenant_id = ?')
-    .bind(c.req.param('id'), tid)
-    .first<any>();
-  return row ? new Response(row.snapshot_json, { headers: { 'Content-Type': 'application/json' } }) : c.json({ error: 'Backup not found' }, 404);
-});
-
-studentSuiteApp.post('/issue-doc', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, b = await c.req.json();
-  if (!b.studentId) return c.json({ error: 'Please select a student first' }, 400);
-  await ensureStudentSchema(c.env.DB);
-
-  const st = await c.env.DB.prepare('SELECT * FROM students WHERE id = ? AND tenant_id = ?').bind(b.studentId, tid).first<any>();
-  if (!st) return c.json({ error: 'Student not found' }, 404);
-
-  const code = 'CERT-' + new Date().getFullYear() + '-' + Math.floor(100000 + Math.random() * 900000);
-  const issueDate = new Date().toISOString().slice(0, 10);
-  const extra = {
-    reason: b.reason || '', boardRoll: b.boardRoll || '', boardReg: b.boardReg || '',
-    gpa: b.gpa || '', examName: b.examName || 'SSC Examination', passingYear: b.passingYear || '2026',
-    boardName: b.boardName || 'Dhaka', conduct: b.conduct || 'Good', duesCleared: b.duesCleared || 'Yes',
-    leavingDate: b.leavingDate || issueDate, lang: b.lang || 'bn',
-    fatherName: st.father_name, motherName: st.mother_name, nameBn: st.name_bn
-  };
-
-  const baseData: Record<string, any> = {
-    id: crypto.randomUUID(),
-    tenant_id: tid,
-    serial_no: code,
-    verification_code: code,
-    cert_code: code,
-    cert_type: b.docType,
-    doc_type: b.docType,
-    title: b.docType,
-    student_id: st.id,
-    student_uid: st.student_uid,
-    student_name: st.name,
-    class_name: st.class_name,
-    roll: Number(st.roll || 0),
-    issue_date: issueDate,
-    issued_at: issueDate,
-    extra_json: JSON.stringify(extra),
-    details_json: JSON.stringify(extra),
-    issued_by: u.email,
-    status: 'Issued'
-  };
-
-  const { results: tblCols } = await c.env.DB.prepare("SELECT name, \"notnull\", dflt_value, type FROM pragma_table_info('certificates')")
-    .all<any>()
-    .catch(() => ({ results: [] }));
-
-  if (tblCols.length) {
-    const cols: string[] = [];
-    const vals: any[] = [];
-    for (const col of tblCols) {
-      if (col.name in baseData) {
-        cols.push(col.name);
-        vals.push(baseData[col.name]);
-      } else if (Number(col.notnull) === 1 && col.dflt_value === null) {
-        cols.push(col.name);
-        const tp = String(col.type || '').toUpperCase();
-        vals.push(tp.includes('INT') || tp.includes('REAL') || tp.includes('NUM') ? 0 : '');
+  mapExcelRow(raw) {
+    const get = (keys) => {
+      for (const k of Object.keys(raw || {})) {
+        const nk = k.toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]/g, '');
+        if (keys.some(t => nk === t || nk.includes(t))) {
+          const v = String(raw[k] ?? '').trim();
+          if (v) return v;
+        }
       }
+      return '';
+    };
+    return {
+      studentUid: get(['studentid', 'studentuid', 'uid', 'আইডি']),
+      regNo: get(['regno', 'registration', 'রেজিস্ট্রেশন']),
+      name: get(['studentname', 'nameen', 'fullname', 'name', 'শিক্ষার্থীরনাম', 'নাম']),
+      nameBn: get(['namebn', 'banglaname', 'শিক্ষার্থীরনামবাংলা', 'বাংলা']),
+      className: get(['classname', 'class', 'শ্রেণি', 'ক্লাস']) || this.importDefClass,
+      section: get(['section', 'sec', 'শাখা']) || 'A',
+      shift: get(['shift', 'শিফট']) || 'Day',
+      groupName: get(['groupname', 'group', 'বিভাগ', 'গ্রুপ']) || 'General',
+      roll: Number(get(['rollno', 'roll', 'রোল']) || 1) || 1,
+      sessionYear: get(['sessionyear', 'session', 'academicyear', 'year', 'সেশন', 'সাল', 'বছর']) || this.importDefSession,
+      gender: get(['gender', 'sex', 'লিঙ্গ']) || 'Male',
+      religion: get(['religion', 'ধর্ম']) || 'Islam',
+      category: get(['category', 'quota', 'ক্যাটাগরি']) || 'General',
+      guardianPhone: get(['guardianphone', 'mobile', 'phone', 'contact', 'মোবাইল']) || '01700000000',
+      fatherName: get(['fathername', 'father', 'পিতারনাম']),
+      fatherNameBn: get(['fathernamebn', 'পিতারনামবাংলা']),
+      fatherNid: get(['fathernid', 'পিতারnid']),
+      motherName: get(['mothername', 'mother', 'মাতারনাম']),
+      motherNameBn: get(['mothernamebn', 'মাতারনামবাংলা']),
+      motherNid: get(['mothernid', 'মাতারnid']),
+      dob: this.normalizeDateStr(get(['dob', 'dateofbirth', 'birthdate', 'জন্মতারিখ'])),
+      bloodGroup: get(['bloodgroup', 'blood', 'রক্তেরগ্রুপ']) || 'N/A',
+      birthRegNo: get(['birthreg', 'nid', 'জন্মনিবন্ধন']),
+      villageBn: get(['village', 'গ্রাম']),
+      postOfficeBn: get(['postoffice', 'ডাকঘর', 'পোস্টঅফিস']),
+      upazila: get(['upazila', 'thana', 'উপজেলা']),
+      district: get(['district', 'জেলা']),
+      presentAddress: get(['presentaddress', 'address', 'ঠিকানা'])
+    };
+  },
+
+  async loadList() {
+    const f = this.f;
+    const qs = `class=${encodeURIComponent(f.className)}&section=${encodeURIComponent(f.section)}&group=${encodeURIComponent(f.groupName)}&shift=${encodeURIComponent(f.shift)}&session=${encodeURIComponent(f.session)}&status=${encodeURIComponent(f.status)}`;
+    this.data = await window.EC.api('/api/student-suite/list?' + qs);
+    if (!this.selectedSession) this.selectedSession = this.data.activeSession || String(new Date().getFullYear());
+    if (!this.draftUid) this.draftUid = this.data.nextSuggestedId || '';
+    if (this.data.activeSession) this.importDefSession = this.data.activeSession;
+  },
+
+  async loadReports() {
+    const f = this.f;
+    const qs = `class=${encodeURIComponent(f.className)}&section=${encodeURIComponent(f.section)}&session=${encodeURIComponent(f.session)}`;
+    this.rep = await window.EC.api('/api/student-suite/reports?' + qs);
+  },
+
+  optList(arr, fallback) {
+    return Array.from(new Set([...(arr || []), ...fallback].filter(Boolean)));
+  },
+
+  render(tab) {
+    if (this.err) {
+      return `<div class="ec-card" style="color:#B91C1C"><b>Error:</b> ${window.EC.esc(this.err)} <button class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.err='';EduCoreStudentSuite.data=null;window.EC.renderApp()">Retry</button></div>`;
     }
-    await c.env.DB.prepare(`INSERT INTO certificates (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
-      .bind(...vals)
-      .run();
-  } else {
-    await c.env.DB.prepare('INSERT INTO certificates (id, tenant_id, serial_no, cert_code, cert_type, student_id, student_uid, student_name, class_name, roll, issue_date, extra_json, issued_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(baseData.id, tid, code, code, b.docType, st.id, st.student_uid, st.name, st.class_name, Number(st.roll || 0), issueDate, baseData.extra_json, u.email).run();
+    if (tab.startsWith('ss_rep_') && !this.rep) {
+      if (!this.loading) {
+        this.loading = true;
+        this.loadReports().catch(e => this.err = e.message).finally(() => { this.loading = false; window.EC.renderApp(); });
+      }
+      return '<div class="ec-card">Loading Student Reports...</div>';
+    }
+    if (!tab.startsWith('ss_rep_') && !this.data) {
+      if (!this.loading) {
+        this.loading = true;
+        this.loadList().catch(e => this.err = e.message).finally(() => { this.loading = false; window.EC.renderApp(); });
+      }
+      return '<div class="ec-card">Loading Student Management Suite...</div>';
+    }
+    if (tab === 'ss_add') return this.renderAdd();
+    if (tab === 'ss_basic') return this.renderBasicUpdate();
+    if (tab === 'ss_profile') return this.renderProfileUpdate();
+    if (tab === 'ss_excel') return this.renderExcel();
+    if (tab === 'ss_photo') return this.renderPhotos();
+    if (tab === 'ss_migrate') return this.renderMigrate();
+    if (tab === 'ss_delete') return this.renderDelete();
+    if (tab.startsWith('ss_rep_')) return this.renderReportShell(tab);
+    return '';
+  },
+
+  banner(title, sub, rightHtml = '') {
+    const { esc } = window.EC;
+    return `<div class="ec-card" style="background:linear-gradient(120deg,#F3F8FF 0%,#EAF7F3 100%);border:1px solid #D6E4F0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:15px 20px">
+      <div>
+        <h3 style="margin:0;font-size:17px;color:#0B1F3A;font-weight:700">${esc(title)}</h3>
+        <small style="color:#475569">${esc(sub)}</small>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${rightHtml}</div>
+    </div>`;
+  },
+
+  secHead(num, title, sub = '') {
+    return `<div style="margin:20px 0 12px;padding-bottom:7px;border-bottom:2px solid #EEF2F6;display:flex;align-items:center;gap:9px">
+      <span style="width:24px;height:24px;border-radius:6px;background:#0B1F3A;color:#FFF;display:inline-grid;place-items:center;font-size:11.5px;font-weight:700">${num}</span>
+      <div><b style="color:#0B1F3A;font-size:14px">${title}</b> ${sub ? `<small style="color:#64748B;margin-left:6px">${sub}</small>` : ''}</div>
+    </div>`;
+  },
+
+  aiScanBox(formId, dobBnId) {
+    const { esc } = window.EC;
+    return `<div style="background:linear-gradient(120deg,#EEF2FF 0%,#ECFDF5 100%);border:1.5px dashed #6366F1;border-radius:8px;padding:14px 16px;margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+        <div>
+          <b style="color:#0B1F3A;font-size:14px">AI Smart Scan & Auto-Fill (জন্ম নিবন্ধন / NID / ভর্তি ফরম — ছবি বা PDF)</b>
+          <div style="font-size:12px;color:#475569">যেকোনো স্ক্যান করা ছবি বা PDF আপলোড করলেই AI স্বয়ংক্রিয়ভাবে প্রোফাইলের সব ঘর পূরণ করে দেবে।</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer">
+            ${this.scanBusy ? 'AI পড়ছে, অপেক্ষা করুন...' : '📄 Upload Scan / PDF to Auto-Fill'}
+            <input type="file" accept="image/*,.pdf,application/pdf" style="display:none" ${this.scanBusy ? 'disabled' : ''} onchange="EduCoreStudentSuite.scanAndAutoFill(event,'${formId}','${dobBnId}')">
+          </label>
+        </div>
+      </div>
+      ${this.scanStatus ? `<div style="margin-top:8px;font-size:12.5px;font-weight:600;color:#065F46">${esc(this.scanStatus)}</div>` : ''}
+    </div>`;
+  },
+
+  filterBar(onFind, showAllClass = true) {
+    const f = this.f, d = this.data || this.rep || {}, { esc } = window.EC;
+    const cls = [...(showAllClass ? ['All'] : []), ...this.optList(d.distinctClasses, ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR'])];
+    const secs = ['All', ...this.optList(d.masterSections, ['A', 'B', 'C'])];
+    const grps = ['All', ...this.optList(d.masterGroups, ['GENERAL', 'Science', 'Business', 'Humanities'])];
+    const shfs = ['All', ...this.optList(d.masterShifts, ['Day', 'Morning'])];
+    const sesList = ['All', ...this.optList((d.sessions || []).map(x => x.session_name), ['2026', '2027'])];
+
+    return `<div class="ec-card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;padding:14px 16px">
+      <div><label>Class</label><select onchange="EduCoreStudentSuite.f.className=this.value">${cls.map(c => `<option value="${esc(c)}" ${f.className===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+      <div><label>Group</label><select onchange="EduCoreStudentSuite.f.groupName=this.value">${grps.map(g => `<option value="${esc(g)}" ${f.groupName===g?'selected':''}>${esc(g)}</option>`).join('')}</select></div>
+      <div><label>Section</label><select onchange="EduCoreStudentSuite.f.section=this.value">${secs.map(s => `<option value="${esc(s)}" ${f.section===s?'selected':''}>${esc(s)}</option>`).join('')}</select></div>
+      <div><label>Shift</label><select onchange="EduCoreStudentSuite.f.shift=this.value">${shfs.map(sh => `<option value="${esc(sh)}" ${f.shift===sh?'selected':''}>${esc(sh)}</option>`).join('')}</select></div>
+      <div><label>Session</label><select onchange="EduCoreStudentSuite.f.session=this.value">${sesList.map(y => `<option value="${esc(y)}" ${f.session===y?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
+      <button class="btn btn-primary btn-sm" onclick="${onFind}">Find</button>
+      <button class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.resetFilters('${onFind}')">Reset</button>
+    </div>`;
+  },
+
+  resetFilters(cb) {
+    this.f = { className: 'All', section: 'All', groupName: 'All', shift: 'All', session: 'All', status: 'Active' };
+    this.profSearch = '';
+    if (cb.includes('reloadReports')) this.reloadReports();
+    else this.reloadList();
+  },
+
+  // 1. ADD NEW STUDENT (With AI Scan Auto-Fill + Year-based Auto ID)
+  renderAdd() {
+    const { esc } = window.EC, d = this.data;
+    const classes = this.optList(d.masterClasses, ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10']);
+    const sections = this.optList(d.masterSections, ['A', 'B', 'C']);
+    const shifts = this.optList(d.masterShifts, ['Day', 'Morning']);
+    const groups = this.optList(d.masterGroups, ['GENERAL', 'Science', 'Business', 'Humanities']);
+    const categories = this.optList(d.masterCategories, ['General', 'Stipend', 'Freedom Fighter', 'Orphan', 'Tribal']);
+    const sessions = this.optList((d.sessions || []).map(x => x.session_name), ['2026', '2027']);
+    const activeSes = this.selectedSession || d.activeSession || '2026';
+
+    return `
+      ${this.banner('Add New Student (নতুন শিক্ষার্থী ভর্তি)', 'স্ক্যান/PDF থেকে অটো-ফিল, অটো সালভিত্তিক ID (যেমন: 2027001) ও বাংলা+English প্রোফাইল', `<span class="badge badge-ok">${d.allCount} Active</span><button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.showYearBox=!EduCoreStudentSuite.showYearBox;window.EC.renderApp()">${this.showYearBox ? '✕ Close' : '+ নতুন ইয়ার যোগ করুন'}</button>`)}
+      <div class="ec-card">
+        ${this.showYearBox ? `
+          <form onsubmit="EduCoreStudentSuite.createNewYear(event)" style="background:#FAF7F1;border:1px solid #E5D9BF;border-radius:7px;padding:12px 14px;margin-bottom:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+            <div style="min-width:180px"><label>New Academic Year (নতুন সাল)</label><input name="sessionName" placeholder="e.g. 2027 or 2028" required></div>
+            <div><label class="chk" style="margin-bottom:8px"><input type="checkbox" name="makeCurrent" checked> Set Active Year</label></div>
+            <button type="submit" class="btn btn-primary btn-sm">Save New Year</button>
+          </form>` : ''}
+
+        ${this.aiScanBox('ssAddForm', 'addDobBn')}
+
+        <form id="ssAddForm" onsubmit="EduCoreStudentSuite.saveNewStudent(event)">
+          ${this.secHead('1', 'শিক্ষার্থীর ভর্তি বিবরণ (Student Admission Details)')}
+          <div class="ec-grid">
+            <div><label>শিক্ষার্থীর নাম * English</label><input name="name" required placeholder="Full Name in English"></div>
+            <div><label>শিক্ষার্থীর নাম বাংলা</label><input name="nameBn" placeholder="বাংলায় পূর্ণ নাম"></div>
+            <div>
+              <label>STUDENT ID (অটো) *</label>
+              <div style="display:flex;gap:6px">
+                <input id="ssAddUid" name="studentUid" value="${esc(this.draftUid || d.nextSuggestedId)}" required style="font-weight:700;color:#0B1F3A">
+                <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.refreshNextId()" title="নতুন অটো আইডি">↻ Auto</button>
+              </div>
+            </div>
+            <div><label>রেজিস্ট্রেশন নম্বর</label><input name="regNo" placeholder="Registration number"></div>
+            <div><label>মোবাইল * Mobile</label><input name="guardianPhone" type="tel" required placeholder="017XXXXXXXX"></div>
+            <div><label>ক্লাস * Class</label><select name="className">${classes.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>
+            <div><label>গ্রুপ * Group</label><select name="groupName">${groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></div>
+            <div><label>শাখা Section</label><select name="section">${sections.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select></div>
+            <div><label>শিফট * Shift</label><select name="shift">${shifts.map(sh => `<option value="${esc(sh)}">${esc(sh)}</option>`).join('')}</select></div>
+            <div><label>রোল Roll *</label><input name="roll" type="number" min="1" required value="1"></div>
+            <div><label>ক্যাটাগরি Category</label><select name="category">${categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>
+            <div>
+              <label>একাডেমিক বছর / Session *</label>
+              <select id="ssAddSession" name="sessionYear" onchange="EduCoreStudentSuite.onSessionChange(this.value)">
+                ${sessions.map(y => `<option value="${esc(y)}" ${activeSes===y?'selected':''}>${esc(y)}</option>`).join('')}
+              </select>
+            </div>
+            <div><label>জন্ম তারিখ English</label><input name="dob" type="date" onchange="document.getElementById('addDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
+            <div><label>জন্ম তারিখ বাংলা (অটো)</label><input id="addDobBn" placeholder="জন্ম তারিখ"></div>
+            <div><label>ভর্তির তারিখ Admission date</label><input name="admissionDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
+            <div><label>লিঙ্গ Gender</label><select name="gender"><option>Male</option><option>Female</option></select></div>
+            <div><label>রক্তের গ্রুপ Blood group</label><select name="bloodGroup"><option>N/A</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>O+</option><option>O-</option><option>AB+</option><option>AB-</option></select></div>
+            <div><label>ধর্ম Religion</label><select name="religion"><option>Islam</option><option>Hindu</option><option>Christian</option><option>Buddhist</option><option>Other</option></select></div>
+            <div><label>জাতীয়তা Nationality</label><input name="nationality" value="Bangladeshi"></div>
+            <div><label>জন্ম নিবন্ধন / NID</label><input name="birthRegNo" placeholder="Birth registration or NID"></div>
+          </div>
+
+          <div style="margin:12px 0;padding:12px;border:1.5px dashed #94A3B8;border-radius:8px;background:#F8FAFC;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+            <div style="position:relative">
+              <img src="${this.addPhoto || '/logo.svg'}" style="width:92px;height:102px;object-fit:cover;border:1px solid #CBD5E1;border-radius:6px;background:#FFF">
+              ${this.addPhoto ? `<button type="button" onclick="EduCoreStudentSuite.addPhoto='';window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#DC2626;color:#FFF;font-weight:700;cursor:pointer;font-size:12px">✕</button>` : ''}
+            </div>
+            <div>
+              <label>ছবি Student photo (অটো কম্প্রেসড)</label>
+              <input type="file" accept="image/*" style="width:auto;background:#FFF" onchange="EduCoreStudentSuite.pickAddPhoto(event)">
+            </div>
+          </div>
+
+          ${this.secHead('2', 'পিতা-মাতার বিবরণ (Father & Mother Details)')}
+          <div class="ec-grid">
+            <div><label>পিতার নাম English</label><input name="fatherName" placeholder="Father's Name"></div>
+            <div><label>পিতার নাম বাংলা</label><input name="fatherNameBn" placeholder="পিতার নাম"></div>
+            <div><label>পিতার মোবাইল</label><input name="fatherPhone" type="tel" placeholder="01XXXXXXXXX"></div>
+            <div><label>পিতার NID</label><input name="fatherNid" placeholder="NID number"></div>
+            <div><label>পিতার জন্ম তারিখ English</label><input name="fatherDob" type="date" onchange="document.getElementById('addFDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
+            <div><label>পিতার জন্ম তারিখ বাংলা</label><input id="addFDobBn" placeholder="জন্ম তারিখ"></div>
+            <div><label>পিতার পেশা English</label><input name="fatherOccupation" placeholder="Occupation"></div>
+            <div><label>পিতার পেশা বাংলা</label><input name="fatherOccupationBn" placeholder="পেশা"></div>
+            <div><label>পিতার আয় Monthly income</label><input name="fatherIncome" type="number" value="15000"></div>
+            <div><label>মাতার নাম English</label><input name="motherName" placeholder="Mother's Name"></div>
+            <div><label>মাতার নাম বাংলা</label><input name="motherNameBn" placeholder="মাতার নাম"></div>
+            <div><label>মাতার মোবাইল</label><input name="motherPhone" type="tel" placeholder="01XXXXXXXXX"></div>
+            <div><label>মাতার NID</label><input name="motherNid" placeholder="NID number"></div>
+            <div><label>মাতার জন্ম তারিখ English</label><input name="motherDob" type="date" onchange="document.getElementById('addMDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
+            <div><label>মাতার জন্ম তারিখ বাংলা</label><input id="addMDobBn" placeholder="জন্ম তারিখ"></div>
+            <div><label>মাতার পেশা English</label><input name="motherOccupation" placeholder="Occupation"></div>
+            <div><label>মাতার পেশা বাংলা</label><input name="motherOccupationBn" placeholder="পেশা"></div>
+            <div><label>মাতার আয় Monthly income</label><input name="motherIncome" type="number" value="0"></div>
+          </div>
+
+          ${this.secHead('3', 'বর্তমান ও স্থায়ী ঠিকানা (Address Details)')}
+          <div class="ec-grid">
+            <div><label>গ্রাম বাংলা</label><input name="villageBn" placeholder="গ্রাম"></div>
+            <div><label>পোস্ট অফিস বাংলা</label><input name="postOfficeBn" placeholder="পোস্ট অফিস"></div>
+            <div><label>উপজেলা Upazila</label><input name="upazila" placeholder="Upazila"></div>
+            <div><label>জেলা District</label><input name="district" placeholder="District"></div>
+            <div><label>বর্তমান ঠিকানা Present address</label><input id="ssAddPres" name="presentAddress" placeholder="Current address"></div>
+            <div><label>স্থায়ী ঠিকানা Permanent address</label><input id="ssAddPerm" name="permanentAddress" placeholder="Permanent address"></div>
+            <div><label>পূর্ববর্তী প্রতিষ্ঠান</label><input name="previousInstitution" placeholder="Previous school (if any)"></div>
+          </div>
+
+          <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn btn-primary" type="submit" style="padding:10px 22px">Save Student Admission</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('ssAddPerm').value=document.getElementById('ssAddPres').value">Same as Present Address</button>
+            <button type="reset" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.addPhoto='';EduCoreStudentSuite.scanStatus='';setTimeout(()=>EduCoreStudentSuite.refreshNextId(),50)">Reset</button>
+          </div>
+        </form>
+      </div>`;
+  },
+
+  // 2. UPDATE STUDENT BASIC INFO
+  renderBasicUpdate() {
+    const { esc } = window.EC;
+    const q = this.basicSearch.trim().toLowerCase();
+    const list = this.data.students.filter(s => !q || String(s.name).toLowerCase().includes(q) || String(s.student_uid).toLowerCase().includes(q) || String(s.roll).includes(q));
+    return `
+      ${this.banner('Update Student Basic Info', 'দ্রুত আইডি, নাম, রোল, শাখা, শিফট, বিভাগ ও মোবাইল নম্বর আপডেট করুন', `<span class="badge badge-ok">${list.length} loaded</span>`)}
+      ${this.filterBar('EduCoreStudentSuite.reloadList()')}
+      <div class="ec-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <input style="max-width:260px" placeholder="Search Name / ID / Roll..." value="${esc(this.basicSearch)}" oninput="EduCoreStudentSuite.basicSearch=this.value;window.EC.renderApp()">
+          <button class="btn btn-primary btn-sm" onclick="EduCoreStudentSuite.saveBasicBulk()">Save All Changes</button>
+        </div>
+        <div class="ec-table-wrap"><table><thead><tr><th>Student ID</th><th>Name</th><th>Roll</th><th>Section</th><th>Shift</th><th>Group</th><th>Mobile</th><th>Status</th></tr></thead><tbody>
+          ${this.data.students.map((s, i) => {
+            if (q && !String(s.name).toLowerCase().includes(q) && !String(s.student_uid).toLowerCase().includes(q) && !String(s.roll).includes(q)) return '';
+            return `<tr>
+              <td><input style="width:105px;font-weight:700" value="${esc(s.student_uid)}" onchange="EduCoreStudentSuite.data.students[${i}].student_uid=this.value"></td>
+              <td><input value="${esc(s.name)}" onchange="EduCoreStudentSuite.data.students[${i}].name=this.value"></td>
+              <td><input type="number" style="width:65px" value="${s.roll}" onchange="EduCoreStudentSuite.data.students[${i}].roll=Number(this.value)"></td>
+              <td><input style="width:58px" value="${esc(s.section)}" onchange="EduCoreStudentSuite.data.students[${i}].section=this.value"></td>
+              <td><select style="width:88px" onchange="EduCoreStudentSuite.data.students[${i}].shift=this.value"><option ${s.shift==='Day'?'selected':''}>Day</option><option ${s.shift==='Morning'?'selected':''}>Morning</option></select></td>
+              <td><input style="width:95px" value="${esc(s.group_name)}" onchange="EduCoreStudentSuite.data.students[${i}].group_name=this.value"></td>
+              <td><input style="width:115px" value="${esc(s.guardian_phone)}" onchange="EduCoreStudentSuite.data.students[${i}].guardian_phone=this.value"></td>
+              <td><select style="width:95px" onchange="EduCoreStudentSuite.data.students[${i}].status=this.value"><option ${s.status==='Active'?'selected':''}>Active</option><option ${s.status==='Transferred'?'selected':''}>Transferred</option><option ${s.status==='Withdrawn'?'selected':''}>Withdrawn</option></select></td>
+            </tr>`;
+          }).join('')}
+        </tbody></table></div>
+      </div>`;
+  },
+
+  // 3. STUDENT PROFILE UPDATE (Table List + Full Bilingual Edit Form with AI Scan Auto-Fill)
+  renderProfileUpdate() {
+    const { esc } = window.EC;
+    const pq = this.profSearch.trim().toLowerCase();
+    const allFiltered = this.data.students.filter(s => !pq || String(s.name).toLowerCase().includes(pq) || String(s.name_bn||'').toLowerCase().includes(pq) || String(s.student_uid).toLowerCase().includes(pq) || String(s.roll).includes(pq) || String(s.guardian_phone).includes(pq));
+
+    if (this.profMode === 'edit') {
+      const s = this.data.students.find(x => x.id === this.editId);
+      if (!s) { this.profMode = 'list'; return this.renderProfileUpdate(); }
+      const d = this.data;
+      const classes = this.optList(d.masterClasses, [s.class_name, 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR']);
+      const sections = this.optList(d.masterSections, [s.section, 'A', 'B', 'C']);
+      const shifts = this.optList(d.masterShifts, [s.shift, 'Day', 'Morning']);
+      const groups = this.optList(d.masterGroups, [s.group_name, 'GENERAL', 'Science', 'Business', 'Humanities']);
+      const categories = this.optList(d.masterCategories, [s.category, 'General', 'Stipend', 'Freedom Fighter', 'Orphan']);
+      const sessions = this.optList((d.sessions || []).map(x => x.session_name), [s.session_year, '2026', '2027']);
+      const activePhoto = this.removeEditPhoto ? '' : (this.editPhoto || s.photo_url || '');
+
+      return `
+        ${this.banner('Edit Student', `স্টুডেন্ট ইনফরমেশন — ${s.name} (${s.student_uid})`, `<button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.profMode='list';EduCoreStudentSuite.scanStatus='';window.EC.renderApp()">← Back to List</button><button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.editPhoto='';EduCoreStudentSuite.removeEditPhoto=false;EduCoreStudentSuite.scanStatus='';window.EC.renderApp()">↻ Reset</button><button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('ssEditForm').requestSubmit()">Update Student</button>`)}
+        <div class="ec-card">
+          ${this.aiScanBox('ssEditForm', 'editDobBn')}
+
+          <form id="ssEditForm" onsubmit="EduCoreStudentSuite.saveProfile(event,'${s.id}')">
+            ${this.secHead('1', 'শিক্ষার্থীর ভর্তি বিবরণ (Student Admission Details)')}
+            <div class="ec-grid">
+              <div><label>শিক্ষার্থীর নাম * English</label><input name="name" value="${esc(s.name)}" required></div>
+              <div><label>শিক্ষার্থীর নাম বাংলা</label><input name="nameBn" value="${esc(s.name_bn)}"></div>
+              <div>
+                <label>STUDENT ID *</label>
+                <div style="display:flex;gap:6px">
+                  <input id="ssEditUid" name="studentUid" value="${esc(s.student_uid)}" required style="font-weight:700">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.genEditUid('${esc(s.session_year||'2026')}')" title="নতুন অটো আইডি">↻</button>
+                </div>
+              </div>
+              <div><label>রেজিস্ট্রেশন নম্বর</label><input name="regNo" value="${esc(s.reg_no)}"></div>
+              <div><label>মোবাইল * Mobile</label><input name="guardianPhone" value="${esc(s.guardian_phone)}" required></div>
+              <div><label>ক্লাস * Class</label><select name="className">${classes.map(c => `<option value="${esc(c)}" ${s.class_name===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+              <div><label>গ্রুপ * Group</label><select name="groupName">${groups.map(g => `<option value="${esc(g)}" ${(s.group_name||'General')===g?'selected':''}>${esc(g)}</option>`).join('')}</select></div>
+              <div><label>শাখা Section</label><select name="section">${sections.map(sc => `<option value="${esc(sc)}" ${(s.section||'A')===sc?'selected':''}>${esc(sc)}</option>`).join('')}</select></div>
+              <div><label>শিফট * Shift</label><select name="shift">${shifts.map(sh => `<option value="${esc(sh)}" ${(s.shift||'Day')===sh?'selected':''}>${esc(sh)}</option>`).join('')}</select></div>
+              <div><label>রোল Roll *</label><input name="roll" type="number" value="${s.roll}" required></div>
+              <div><label>ক্যাটাগরি Category</label><select name="category">${categories.map(ct => `<option value="${esc(ct)}" ${(s.category||'General')===ct?'selected':''}>${esc(ct)}</option>`).join('')}</select></div>
+              <div><label>একাডেমিক বছর / Session</label><select name="sessionYear">${sessions.map(y => `<option value="${esc(y)}" ${(s.session_year||'2026')===y?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
+              <div><label>জন্ম তারিখ English</label><input name="dob" type="date" value="${esc(s.dob)}" onchange="document.getElementById('editDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
+              <div><label>জন্ম তারিখ বাংলা</label><input id="editDobBn" value="${esc(this.enDateToBn(s.dob))}" placeholder="জন্ম তারিখ"></div>
+              <div><label>ভর্তির তারিখ Admission date</label><input name="admissionDate" type="date" value="${esc(s.admission_date)}"></div>
+              <div><label>লিঙ্গ Gender</label><select name="gender"><option ${s.gender==='Male'?'selected':''}>Male</option><option ${s.gender==='Female'?'selected':''}>Female</option></select></div>
+              <div><label>রক্তের গ্রুপ Blood group</label><input name="bloodGroup" value="${esc(s.blood_group||'N/A')}"></div>
+              <div><label>ধর্ম Religion</label><input name="religion" value="${esc(s.religion||'Islam')}"></div>
+              <div><label>জাতীয়তা Nationality</label><input name="nationality" value="${esc(s.nationality||'Bangladeshi')}"></div>
+              <div><label>জন্ম নিবন্ধন / NID</label><input name="birthRegNo" value="${esc(s.birth_reg_no)}"></div>
+              <div><label>Status</label><select name="status"><option ${s.status==='Active'?'selected':''}>Active</option><option ${s.status==='Transferred'?'selected':''}>Transferred</option><option ${s.status==='Withdrawn'?'selected':''}>Withdrawn</option></select></div>
+            </div>
+
+            <div style="margin:12px 0;padding:12px;border:1.5px dashed #94A3B8;border-radius:8px;background:#F8FAFC;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+              <div style="position:relative">
+                <img src="${activePhoto || '/logo.svg'}" style="width:92px;height:102px;object-fit:cover;border:1px solid #CBD5E1;border-radius:6px;background:#FFF">
+                ${activePhoto ? `<button type="button" onclick="EduCoreStudentSuite.editPhoto='';EduCoreStudentSuite.removeEditPhoto=true;window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#DC2626;color:#FFF;font-weight:700;cursor:pointer;font-size:12px">✕</button>` : ''}
+              </div>
+              <div>
+                <label>ছবি Student photo</label>
+                <input type="file" accept="image/*" style="width:auto;background:#FFF" onchange="EduCoreStudentSuite.pickEditPhoto(event)">
+              </div>
+            </div>
+
+            ${this.secHead('2', 'পিতা-মাতার বিবরণ (Father & Mother Details)')}
+            <div class="ec-grid">
+              <div><label>পিতার নাম * English</label><input name="fatherName" value="${esc(s.father_name)}"></div>
+              <div><label>পিতার নাম বাংলা</label><input name="fatherNameBn" value="${esc(s.father_name_bn)}"></div>
+              <div><label>পিতার মোবাইল</label><input name="fatherPhone" value="${esc(s.father_phone)}"></div>
+              <div><label>পিতার NID</label><input name="fatherNid" value="${esc(s.father_nid)}"></div>
+              <div><label>পিতার জন্ম তারিখ English</label><input name="fatherDob" type="date" value="${esc(s.father_dob)}"></div>
+              <div><label>পিতার পেশা English</label><input name="fatherOccupation" value="${esc(s.father_occupation)}"></div>
+              <div><label>পিতার পেশা বাংলা</label><input name="fatherOccupationBn" value="${esc(s.father_occupation_bn)}"></div>
+              <div><label>পিতার আয় Monthly income</label><input name="fatherIncome" type="number" value="${s.father_income||0}"></div>
+              <div><label>মাতার নাম * English</label><input name="motherName" value="${esc(s.mother_name)}"></div>
+              <div><label>মাতার নাম বাংলা</label><input name="motherNameBn" value="${esc(s.mother_name_bn)}"></div>
+              <div><label>মাতার মোবাইল</label><input name="motherPhone" value="${esc(s.mother_phone)}"></div>
+              <div><label>মাতার NID</label><input name="motherNid" value="${esc(s.mother_nid)}"></div>
+              <div><label>মাতার জন্ম তারিখ English</label><input name="motherDob" type="date" value="${esc(s.mother_dob)}"></div>
+              <div><label>মাতার পেশা English</label><input name="motherOccupation" value="${esc(s.mother_occupation)}"></div>
+              <div><label>মাতার পেশা বাংলা</label><input name="motherOccupationBn" value="${esc(s.mother_occupation_bn)}"></div>
+              <div><label>মাতার আয় Monthly income</label><input name="motherIncome" type="number" value="${s.mother_income||0}"></div>
+            </div>
+
+            ${this.secHead('3', 'বর্তমান ও স্থায়ী ঠিকানা')}
+            <div class="ec-grid">
+              <div><label>গ্রাম বাংলা</label><input name="villageBn" value="${esc(s.village_bn)}"></div>
+              <div><label>পোস্ট অফিস বাংলা</label><input name="postOfficeBn" value="${esc(s.post_office_bn)}"></div>
+              <div><label>উপজেলা</label><input name="upazila" value="${esc(s.upazila)}"></div>
+              <div><label>জেলা</label><input name="district" value="${esc(s.district)}"></div>
+              <div><label>বর্তমান ঠিকানা</label><input name="presentAddress" value="${esc(s.present_address)}"></div>
+              <div><label>স্থায়ী ঠিকানা</label><input name="permanentAddress" value="${esc(s.permanent_address)}"></div>
+              <div><label>পূর্ববর্তী প্রতিষ্ঠান</label><input name="previousInstitution" value="${esc(s.previous_institution)}"></div>
+            </div>
+            <div style="margin-top:12px;display:flex;gap:10px">
+              <button class="btn btn-primary" type="submit">Update Student</button>
+              <button type="button" class="btn btn-outline" onclick="EduCoreStudentSuite.profMode='list';window.EC.renderApp()">Cancel</button>
+            </div>
+          </form>
+        </div>`;
+    }
+
+    const shown = this.profLimit === 'All' ? allFiltered : allFiltered.slice(0, Number(this.profLimit || 100));
+    return `
+      ${this.banner('Student Profile Update', 'Find a student, then edit, view or print their profile', `<span class="badge badge-ok">${allFiltered.length} students loaded</span><button class="btn btn-primary btn-sm" onclick="goTab('ss_add')">+ Add New Student</button>`)}
+      ${this.filterBar('EduCoreStudentSuite.reloadList()')}
+      <div class="ec-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex:1">
+            <select style="width:auto" onchange="EduCoreStudentSuite.profLimit=this.value;window.EC.renderApp()">
+              <option value="50" ${this.profLimit==50?'selected':''}>50 rows</option>
+              <option value="100" ${this.profLimit==100?'selected':''}>100 rows</option>
+              <option value="200" ${this.profLimit==200?'selected':''}>200 rows</option>
+              <option value="All" ${this.profLimit==='All'?'selected':''}>All rows</option>
+            </select>
+            <input style="max-width:300px" placeholder="Name, ID, roll, mobile..." value="${esc(this.profSearch)}" oninput="EduCoreStudentSuite.profSearch=this.value;window.EC.renderApp()">
+          </div>
+          <small style="color:var(--ec-muted)">Showing ${shown.length} of ${allFiltered.length}</small>
+        </div>
+        <div class="ec-table-wrap">
+          <table>
+            <thead><tr><th>SL</th><th>Student ID</th><th>Name</th><th>Class</th><th>Section</th><th>Group</th><th>Roll</th><th>Mobile</th><th>Blood</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              ${shown.map((s, idx) => `<tr>
+                <td>${idx + 1}</td>
+                <td><b>${esc(s.student_uid)}</b></td>
+                <td>
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <img src="${s.photo_url || '/logo.svg'}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:1px solid #CBD5E1;flex-shrink:0">
+                    <div><b>${esc(s.name)}</b>${s.name_bn ? `<br><small style="color:var(--ec-muted)">${esc(s.name_bn)}</small>` : ''}</div>
+                  </div>
+                </td>
+                <td>${esc(s.class_name)}</td>
+                <td>${esc(s.section || '-')}</td>
+                <td>${esc(s.group_name || '-')}</td>
+                <td><b>${s.roll}</b></td>
+                <td>${esc(s.guardian_phone)}</td>
+                <td>${esc(s.blood_group || '-')}</td>
+                <td><span class="badge ${s.status==='Active'?'badge-ok':'badge-warn'}">${esc(s.status || 'Active')}</span></td>
+                <td>
+                  <div style="display:flex;gap:4px">
+                    <button type="button" class="btn btn-outline btn-sm" title="Edit Student" onclick="EduCoreStudentSuite.openEdit('${s.id}')">✏️</button>
+                    <button type="button" class="btn btn-outline btn-sm" title="Print Profile" onclick="EduCoreStudentSuite.printSingleProfile('${s.id}')">🖨️</button>
+                    <button type="button" class="btn btn-danger btn-sm" title="Safe Delete / Archive" onclick="EduCoreStudentSuite.sendToSafeDelete('${s.id}')">🚫</button>
+                  </div>
+                </td>
+              </tr>`).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--ec-muted);padding:20px">No students found matching your filter.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+  },
+
+  // 4. SMART EXCEL (.xlsx/.xls/.csv) & PDF AUTO-IMPORT
+  renderExcel() {
+    const { esc } = window.EC, d = this.data;
+    const classes = this.optList(d.masterClasses, ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR']);
+    const sessions = this.optList((d.sessions || []).map(x => x.session_name), ['2026', '2027', '2028']);
+
+    return `
+      ${this.banner('Smart Excel & PDF Student Auto-Import', 'Excel (.xlsx / .xls / .csv) বা PDF আপলোড করলেই প্রোফাইল অনুযায়ী অটো স্টুডেন্ট অ্যাড হবে', '<span class="badge badge-ok">Auto ID + Auto Backup</span>')}
+      <div class="ec-card">
+        <div class="ec-grid" style="align-items:end;margin-bottom:14px">
+          <div>
+            <label>Default Class (ফাইলে না থাকলে এটি বসবে)</label>
+            <select onchange="EduCoreStudentSuite.importDefClass=this.value">${classes.map(c => `<option value="${esc(c)}" ${this.importDefClass===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
+          </div>
+          <div>
+            <label>Default Academic Year (ফাইলে না থাকলে)</label>
+            <select onchange="EduCoreStudentSuite.importDefSession=this.value">${sessions.map(y => `<option value="${esc(y)}" ${this.importDefSession===y?'selected':''}>${esc(y)}</option>`).join('')}</select>
+          </div>
+          <div>
+            <label class="chk" style="margin-bottom:8px">
+              <input type="checkbox" ${this.importAutoSave?'checked':''} onchange="EduCoreStudentSuite.importAutoSave=this.checked">
+              <b>ফাইল দেওয়ার সাথে সাথেই Auto-Add করুন</b>
+            </label>
+          </div>
+          <div>
+            <button class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.downloadCsvTemplate()">Download Excel Template (.csv)</button>
+          </div>
+        </div>
+
+        <div style="border:2px dashed #6366F1;border-radius:10px;padding:22px;text-align:center;background:linear-gradient(120deg,#F8FAFF 0%,#F3FAF7 100%);margin-bottom:14px">
+          <div style="font-size:15px;font-weight:700;color:#0B1F3A;margin-bottom:6px">
+            ${this.importBusy ? '⏳ ফাইল পড়া ও প্রোফাইল তৈরি হচ্ছে, একটু অপেক্ষা করুন...' : '📊 Excel (.xlsx, .xls, .csv) অথবা 📄 PDF ফাইল নির্বাচন করুন'}
+          </div>
+          <div style="font-size:12.5px;color:#475569;margin-bottom:12px">বাংলা ও ইংরেজি কলাম (নাম, শ্রেণি, রোল, পিতা-মাতা, জন্ম নিবন্ধন, NID, মোবাইল, ঠিকানা) স্বয়ংক্রিয়ভাবে ম্যাচ হবে।</div>
+          <input type="file" accept=".xlsx,.xls,.csv,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" style="width:auto;background:#FFF" ${this.importBusy?'disabled':''} onchange="EduCoreStudentSuite.handleSmartImportFile(event)">
+        </div>
+
+        ${this.importSummary ? `<div class="ec-card" style="background:#ECFDF5;border-color:#A7F3D0;color:#065F46;font-weight:600">${esc(this.importSummary)}</div>` : ''}
+
+        ${this.csvPreview.length ? `
+          <div class="ec-table-wrap" style="margin-bottom:10px"><table><thead><tr><th>Name</th><th>বাংলা নাম</th><th>Class</th><th>Sec</th><th>Roll</th><th>Session</th><th>Mobile</th><th>Father</th><th>Address</th></tr></thead><tbody>
+            ${this.csvPreview.slice(0, 30).map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.nameBn)}</td><td>${esc(r.className)}</td><td>${esc(r.section)}</td><td>${r.roll}</td><td>${esc(r.sessionYear)}</td><td>${esc(r.guardianPhone)}</td><td>${esc(r.fatherName)}</td><td>${esc(r.presentAddress||r.villageBn)}</td></tr>`).join('')}
+          </tbody></table></div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-primary" onclick="EduCoreStudentSuite.uploadParsedCsv('excel')">Confirm & Import ${this.csvPreview.length} Students</button>
+            <button class="btn btn-outline" onclick="EduCoreStudentSuite.csvPreview=[];window.EC.renderApp()">Clear Preview</button>
+          </div>` : ''}
+      </div>`;
+  },
+
+  // 5. UPLOAD PHOTO
+  renderPhotos() {
+    const { esc } = window.EC, list = this.data.students;
+    return `
+      ${this.banner('Upload Student Photo', 'Tap Choose File on any student to upload or snap a compressed photo')}
+      ${this.filterBar('EduCoreStudentSuite.reloadList()')}
+      <div class="ec-grid">
+        ${list.map(s => `<div class="ec-card" style="text-align:center">
+          <img src="${s.photo_url || '/logo.svg'}" style="width:82px;height:95px;object-fit:cover;border:1px solid #CBD5E1;border-radius:6px;margin-bottom:8px">
+          <div><b>${esc(s.name)}</b></div>
+          <small style="color:var(--ec-muted)">${esc(s.student_uid)} • ${esc(s.class_name)} • Roll ${s.roll}</small>
+          <input type="file" accept="image/*" style="margin-top:8px;font-size:11px" onchange="EduCoreStudentSuite.uploadRowPhoto(event,'${s.id}')">
+        </div>`).join('')}
+      </div>`;
+  },
+
+  // 6. MIGRATE STUDENT
+  renderMigrate() {
+    const d = this.data, list = d.students, { esc } = window.EC;
+    const sessions = this.optList((d.sessions || []).map(x => x.session_name), ['2026', '2027', '2028']);
+    return `
+      ${this.banner('Migrate / Promote Students', 'প্রমোশনের আগে অটো ব্যাকআপ সংরক্ষিত হয় যাতে কোনো তথ্য না হারায়')}
+      ${this.filterBar('EduCoreStudentSuite.reloadList()')}
+      <div class="ec-card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+        <div><label>Target Class</label><input id="migCls" value="SEVEN"></div>
+        <div><label>Target Section</label><input id="migSec" value="A"></div>
+        <div><label>New Academic Year</label><select id="migSes">${sessions.map(y => `<option value="${esc(y)}" ${y==='2027'?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
+        <button class="btn btn-primary" onclick="EduCoreStudentSuite.runMigrate()">Migrate Selected (${this.pickedIds.length})</button>
+      </div>
+      ${this.pickTable(list)}`;
+  },
+
+  // 7. PROTECTED SAFE DELETE + SCHOOL TRASH + AUTO BACKUP VAULT
+  renderDelete() {
+    const d = this.data, list = d.students, delList = d.deletedStudents || [], backups = d.autoBackups || [], { esc } = window.EC;
+    const tabs = [
+      ['delete', `Protected Safe Delete (${list.length})`],
+      ['trash', `Trash / Recovery Vault (${delList.length})`],
+      ['backup', `Auto Backup History (${backups.length})`]
+    ];
+
+    let inner = '';
+    if (this.delTab === 'delete') {
+      inner = `
+        ${this.filterBar('EduCoreStudentSuite.reloadList()')}
+        <div class="ec-card" style="border-left:4px solid #B91C1C;background:#FFFDFD">
+          <h4 style="color:#991B1B;margin-bottom:6px">নিরাপদ ডিলিট সিস্টেম (দুই ধাপ নিরাপত্তা)</h4>
+          <p style="font-size:12.5px;color:#526075;margin-bottom:12px">ভুল করে কোনো শিক্ষার্থী যেন ডিলিট না হয়, সেজন্য কারণ লেখা এবং কনফার্মেশন বক্সে <b>DELETE</b> লেখা বাধ্যতামূলক। ডিলিট করার আগে অটো ব্যাকআপ নেওয়া হবে এবং তথ্য Trash ভল্টে সংরক্ষিত থাকবে।</p>
+          <form onsubmit="EduCoreStudentSuite.runBulkDelete(event)" class="ec-grid" style="align-items:end;margin-bottom:0">
+            <div><label>Delete Reason (কারণ) *</label><input id="delReason" required placeholder="যেমন: ভুল এন্ট্রি / ভর্তি বাতিল"></div>
+            <div><label>Type "DELETE" to Confirm *</label><input id="delConfirm" required placeholder="DELETE"></div>
+            <div><button type="submit" class="btn btn-danger" style="width:100%">Archive Selected (${this.pickedIds.length})</button></div>
+          </form>
+        </div>
+        ${this.pickTable(list)}`;
+    } else if (this.delTab === 'trash') {
+      inner = `
+        <div class="ec-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+            <div><h3>School Recovery Trash Vault</h3><small style="color:var(--ec-muted)">ডিলিটকৃত শিক্ষার্থীদের ১ ক্লিকে পুনরায় Active তালিকায় ফিরিয়ে আনুন।</small></div>
+            <button class="btn btn-success btn-sm" onclick="EduCoreStudentSuite.restoreBulk()">Restore Selected (${this.trashIds.length})</button>
+          </div>
+          <div class="ec-table-wrap"><table><thead><tr><th><input type="checkbox" style="width:auto" onchange="EduCoreStudentSuite.toggleAllTrash(this.checked)"></th><th>ID</th><th>Name</th><th>Class/Roll</th><th>Reason</th><th>Deleted By</th><th>Action</th></tr></thead><tbody>
+            ${delList.map(s => `<tr>
+              <td><input type="checkbox" style="width:auto" ${this.trashIds.includes(s.id)?'checked':''} onchange="EduCoreStudentSuite.toggleOneTrash('${s.id}',this.checked)"></td>
+              <td><b>${esc(s.student_uid)}</b></td>
+              <td>${esc(s.name)}</td>
+              <td>${esc(s.class_name)} (${esc(s.section)}) #${s.roll}</td>
+              <td><span class="badge badge-warn">${esc(s.delete_reason || 'Archived')}</span></td>
+              <td>${esc(s.deleted_by || '-')}<br><small style="color:var(--ec-muted)">${esc((s.deleted_at||'').slice(0,10))}</small></td>
+              <td><button class="btn btn-success btn-sm" onclick="EduCoreStudentSuite.restoreOne('${s.id}')">Restore</button></td>
+            </tr>`).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--ec-muted);padding:18px">Trash ভল্ট খালি — কোনো ডিলিটকৃত শিক্ষার্থী নেই।</td></tr>'}
+          </tbody></table></div>
+        </div>`;
+    } else {
+      inner = `
+        <div class="ec-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+            <div><h3>Automatic Student Backups</h3><small style="color:var(--ec-muted)">সিস্টেম প্রতিদিন স্বয়ংক্রিয়ভাবে এবং ডিলিট/মাইগ্রেশনের আগে ব্যাকআপ রাখে (সর্বশেষ ২০টি স্ন্যাপশট)।</small></div>
+            <button class="btn btn-primary btn-sm" onclick="EduCoreStudentSuite.takeBackupNow()">+ Take Backup Now</button>
+          </div>
+          <div class="ec-table-wrap"><table><thead><tr><th>Date</th><th>Trigger</th><th>Total Records</th><th>Created By</th><th>Download</th></tr></thead><tbody>
+            ${backups.map(b => `<tr>
+              <td><b>${esc(b.backup_date)}</b></td>
+              <td><span class="badge badge-ok">${esc(b.trigger_type)}</span></td>
+              <td>${b.student_count} students</td>
+              <td>${esc(b.created_by || 'System')}</td>
+              <td><button class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.downloadAutoBackup('${b.id}','${esc(b.backup_date)}')">Download JSON</button></td>
+            </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--ec-muted);padding:18px">No backup snapshots yet.</td></tr>'}
+          </tbody></table></div>
+        </div>`;
+    }
+
+    return `
+      ${this.banner('Data Protection, Safe Delete & Auto Backup', 'কোনো ডেটা স্থায়ীভাবে নষ্ট হবে না — স্কুল থেকেই রিস্টোর ও অটো ব্যাকআপ ডাউনলোড করা যাবে', `<span class="badge badge-warn">${delList.length} in Trash • ${backups.length} Backups</span>`)}
+      <div class="ec-card" style="padding:12px 16px">
+        <div class="tabs-bar" style="margin-bottom:0;border-bottom:none;padding-bottom:0">
+          ${tabs.map(([k, lbl]) => `<button class="btn btn-sm ${this.delTab===k?'btn-primary':'btn-outline'}" onclick="EduCoreStudentSuite.delTab='${k}';window.EC.renderApp()">${lbl}</button>`).join('')}
+        </div>
+      </div>
+      ${inner}`;
+  },
+
+  pickTable(list) {
+    const { esc } = window.EC;
+    return `<div class="ec-table-wrap"><table><thead><tr><th><input type="checkbox" style="width:auto" onchange="EduCoreStudentSuite.toggleAll(this.checked)"></th><th>ID</th><th>Name</th><th>Class/Sec</th><th>Roll</th><th>Session</th><th>Mobile</th></tr></thead><tbody>
+      ${list.map(s => `<tr><td><input type="checkbox" style="width:auto" ${this.pickedIds.includes(s.id)?'checked':''} onchange="EduCoreStudentSuite.toggleOne('${s.id}',this.checked)"></td><td><b>${esc(s.student_uid)}</b></td><td>${esc(s.name)}</td><td>${esc(s.class_name)} (${esc(s.section)})</td><td>${s.roll}</td><td>${esc(s.session_year||'2026')}</td><td>${esc(s.guardian_phone)}</td></tr>`).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--ec-muted);padding:16px">No students match filter.</td></tr>'}
+    </tbody></table></div>`;
+  },
+
+  // 8. ALL 16 STUDENT REPORTS
+  renderReportShell(tab) {
+    const { esc } = window.EC, r = this.rep, stds = r.students, t = r.tenant;
+    const titles = {
+      ss_rep_details:'Student Details Report', ss_rep_short:'Student Short List', ss_rep_photo:'Student List with Photo',
+      ss_rep_esif:'e-SIF List (Education Board)', ss_rep_profile:'Student Profile Print', ss_rep_idcard:'Student ID Card Generator',
+      ss_rep_religion:'Religion Wise Student Summary', ss_rep_adm:'Admission Summary', ss_rep_clstotal:'Class Section Student Total',
+      ss_rep_category:'Category Wise Student Report', ss_rep_age:'Age Wise Student Report', ss_rep_income:'Monthly Income Wise Report',
+      ss_rep_prottoyon:'প্রত্যয়নপত্র (Prottoyon Potro)', ss_rep_tc:'Transfer Certificate (TC)', ss_rep_testimonial:'Testimonial (প্রশংসাপত্র)', ss_rep_tclist:'Transfer Certificate List'
+    };
+    const hdr = `<div style="text-align:center;border-bottom:2px solid #0B1F3A;padding-bottom:8px;margin-bottom:12px"><h2 style="margin:0">${esc(t.name)}</h2><small>EIIN: ${esc(t.eiin)} | ${esc(t.address||'')} | ${titles[tab]}</small></div>`;
+
+    let body = '';
+    if (tab === 'ss_rep_details') body = hdr + `<table><thead><tr><th>Roll</th><th>ID</th><th>Name</th><th>Father / Mother</th><th>Class/Sec</th><th>DOB / Blood</th><th>Mobile</th><th>Address</th></tr></thead><tbody>${stds.map(s=>`<tr><td>${s.roll}</td><td>${esc(s.student_uid)}</td><td><b>${esc(s.name)}</b><br><small>${esc(s.name_bn)}</small></td><td>${esc(s.father_name)}<br><small>${esc(s.mother_name)}</small></td><td>${esc(s.class_name)} (${esc(s.section)})</td><td>${esc(s.dob)} / ${esc(s.blood_group)}</td><td>${esc(s.guardian_phone)}</td><td>${esc(s.present_address)}</td></tr>`).join('')}</tbody></table>`;
+    else if (tab === 'ss_rep_short') body = hdr + `<table><thead><tr><th>Roll</th><th>ID</th><th>Name</th><th>Class/Sec</th><th>Mobile</th><th>Blood</th></tr></thead><tbody>${stds.map(s=>`<tr><td>${s.roll}</td><td>${esc(s.student_uid)}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.class_name)} (${esc(s.section)})</td><td>${esc(s.guardian_phone)}</td><td>${esc(s.blood_group)}</td></tr>`).join('')}</tbody></table>`;
+    else if (tab === 'ss_rep_photo') body = hdr + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">${stds.map(s=>`<div style="border:1px solid #CBD5E1;padding:10px;text-align:center;border-radius:6px"><img src="${s.photo_url||'/logo.svg'}" style="width:70px;height:80px;object-fit:cover;border-radius:4px"><div style="margin-top:6px"><b>${esc(s.name)}</b></div><small>Roll: ${s.roll} | ${esc(s.class_name)}</small></div>`).join('')}</div>`;
+    else if (tab === 'ss_rep_esif') body = hdr + `<div style="margin-bottom:8px"><button class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.exportEsifCsv()">Export e-SIF CSV</button></div><table><thead><tr><th>SL</th><th>Reg No</th><th>Student Name</th><th>Father</th><th>Mother</th><th>DOB</th><th>Gender</th><th>Religion</th><th>Group</th></tr></thead><tbody>${stds.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.reg_no||s.student_uid)}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.father_name)}</td><td>${esc(s.mother_name)}</td><td>${esc(s.dob)}</td><td>${esc(s.gender)}</td><td>${esc(s.religion)}</td><td>${esc(s.group_name)}</td></tr>`).join('')}</tbody></table>`;
+    else if (tab === 'ss_rep_profile') body = hdr + stds.slice(0, 30).map(s=>`<div style="border:1px solid #0B1F3A;padding:14px;margin-bottom:12px;page-break-inside:avoid;display:flex;justify-content:space-between;gap:12px"><div><h3>${esc(s.name)} (${esc(s.name_bn)})</h3><p><b>ID:</b> ${esc(s.student_uid)} | <b>Class:</b> ${esc(s.class_name)} (${esc(s.section)}) | <b>Roll:</b> ${s.roll}</p><p><b>Father:</b> ${esc(s.father_name)} | <b>Mother:</b> ${esc(s.mother_name)}</p><p><b>DOB:</b> ${esc(s.dob)} | <b>Religion:</b> ${esc(s.religion)} | <b>Mobile:</b> ${esc(s.guardian_phone)}</p><p><b>Address:</b> ${esc(s.present_address)}</p></div><img src="${s.photo_url||'/logo.svg'}" style="width:85px;height:100px;object-fit:cover;border:1px solid #CBD5E1"></div>`).join('');
+    else if (tab === 'ss_rep_idcard') body = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">${stds.slice(0, 40).map(s=>{const qr=`https://api.qrserver.com/v1/create-qr-code/?size=70x70&data=${encodeURIComponent(t.name+'|'+s.student_uid)}`;return `<div style="border:2px solid #0B1F3A;border-radius:8px;padding:12px;text-align:center;page-break-inside:avoid"><div style="background:#0B1F3A;color:#fff;padding:6px;border-radius:4px;font-size:12px"><b>${esc(t.name)}</b></div><img src="${s.photo_url||'/logo.svg'}" style="width:65px;height:75px;object-fit:cover;margin:8px auto;border:1px solid #CBD5E1;display:block"><b>${esc(s.name)}</b><div style="font-size:12px">ID: ${esc(s.student_uid)} | Roll: ${s.roll}</div><div style="font-size:12px">${esc(s.class_name)} (${esc(s.section)}) • Blood: ${esc(s.blood_group)}</div><img src="${qr}" style="width:58px;margin-top:6px"></div>`;}).join('')}</div>`;
+    else if (tab === 'ss_rep_religion') body = hdr + `<table><thead><tr><th>Religion</th><th>Boys</th><th>Girls</th><th>Total</th></tr></thead><tbody>${r.religionSummary.map(x=>`<tr><td><b>${esc(x.religion)}</b></td><td>${x.boys}</td><td>${x.girls}</td><td><b>${x.total}</b></td></tr>`).join('')}</tbody></table>`;
+    else if (tab === 'ss_rep_adm') body = hdr + `<table><thead><tr><th>Admission Date</th><th>ID</th><th>Student Name</th><th>Class</th><th>Previous School</th></tr></thead><tbody>${stds.map(s=>`<tr><td>${esc(s.admission_date||s.created_at?.slice(0,10))}</td><td>${esc(s.student_uid)}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.class_name)}</td><td>${esc(s.previous_institution)}</td></tr>`).join('')}</tbody></table>`;
+    else if (tab === 'ss_rep_clstotal') body = hdr + `<table><thead><tr><th>Class</th><th>Section</th><th>Boys</th><th>Girls</th><th>Total</th></tr></thead><tbody>${r.classSectionTotal.map(x=>`<tr><td><b>${esc(x.cls)}</b></td><td>${esc(x.sec)}</td><td>${x.boys}</td><td>${x.girls}</td><td><b>${x.total}</b></td></tr>`).join('')}</tbody></table>`;
+    else if (tab === 'ss_rep_category') body = hdr + `<table><thead><tr><th>Category / Quota</th><th>Total Students</th></tr></thead><tbody>${r.categorySummary.map(x=>`<tr><td><b>${esc(x.category)}</b></td><td>${x.count}</td></tr>`).join('')}</tbody></table>`;
+    else if (tab === 'ss_rep_age') body = hdr + `<table><thead><tr><th>Age Bracket</th><th>Total Students</th></tr></thead><tbody>${r.ageSummary.map(x=>`<tr><td><b>${esc(x.bracket)}</b></td><td>${x.count}</td></tr>`).join('')}</tbody></table>`;
+    else if (tab === 'ss_rep_income') body = hdr + `<table><thead><tr><th>Guardian Monthly Income (BDT)</th><th>Student Count</th></tr></thead><tbody>${r.incomeSummary.map(x=>`<tr><td><b>৳ ${esc(x.bracket)}</b></td><td>${x.count}</td></tr>`).join('')}</tbody></table>`;
+    else if (tab === 'ss_rep_tclist') body = hdr + `<table><thead><tr><th>Cert Code</th><th>Student</th><th>Class</th><th>Roll</th><th>Issue Date</th><th>Verify</th></tr></thead><tbody>${r.tcList.map(x=>`<tr><td><b>${esc(x.cert_code)}</b></td><td>${esc(x.student_name)}</td><td>${esc(x.class_name)}</td><td>${x.roll}</td><td>${esc(x.issue_date)}</td><td><a target="_blank" href="/verify/${esc(x.cert_code)}">Verify ↗</a></td></tr>`).join('') || '<tr><td colspan="6">No TCs issued yet.</td></tr>'}</tbody></table>`;
+    else {
+      const docType = tab === 'ss_rep_tc' ? 'Transfer Certificate' : tab === 'ss_rep_testimonial' ? 'Testimonial' : 'Prottoyon Potro';
+      return `
+        ${this.banner(titles[tab], 'Generate, Save to Registry & Print with QR Code')}
+        <div class="ec-card"><form onsubmit="EduCoreStudentSuite.issueAndPrintDoc(event,'${docType}')"><div class="ec-grid">
+          <div><label>Student</label><select name="studentId">${stds.map(s=>`<option value="${s.id}">#${s.roll} ${esc(s.name)} (${esc(s.class_name)})</option>`).join('')}</select></div>
+          ${tab==='ss_rep_testimonial'?`<div><label>Board Roll</label><input name="boardRoll"></div><div><label>Board Reg</label><input name="boardReg"></div><div><label>GPA</label><input name="gpa" placeholder="5.00"></div>`:`<div><label>Reason / Remarks</label><input name="reason" value="অধ্যয়নরত নিয়মিত শিক্ষার্থী / Good Moral Character"></div>`}
+        </div><button class="btn btn-primary" type="submit">Issue & Print ${docType}</button></form></div>`;
+    }
+
+    return `
+      ${this.banner(titles[tab], 'Real-time Institutional Student Analytics & Reports', `<span class="badge badge-ok">${stds.length} students</span>`)}
+      ${this.filterBar('EduCoreStudentSuite.reloadReports()')}
+      <div class="ec-card">
+        <div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button class="btn btn-primary btn-sm" onclick="window.print()">Print / Save PDF</button></div>
+        <div id="printZone">${body}</div>
+      </div>`;
+  },
+
+  // AI Scan & Auto-Fill Handler
+  async scanAndAutoFill(e, formId, dobBnId) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    this.scanBusy = true;
+    this.scanStatus = 'AI ডকুমেন্ট স্ক্যান করছে...';
+    window.EC.renderApp();
+
+    try {
+      let payload = { mode: 'single', fileName: file.name };
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        const pdfRes = await this.extractPdfClient(file);
+        payload = { ...payload, ...pdfRes };
+      } else {
+        payload.imageDataUrl = await this.compressScanImage(file);
+      }
+
+      const res = await window.EC.api('/api/ai/extract-student', { method: 'POST', body: JSON.stringify(payload) });
+      const st = res.student || {};
+      this.scanBusy = false;
+      this.scanStatus = `✅ ${res.engine || 'AI'} দিয়ে তথ্য পাওয়া গেছে — নিচের ঘরগুলো অটো-ফিল করা হয়েছে!`;
+      window.EC.renderApp();
+
+      setTimeout(() => {
+        const form = document.getElementById(formId);
+        if (!form) return;
+        let filled = 0;
+        for (const [k, rawVal] of Object.entries(st)) {
+          const val = String(rawVal ?? '').trim();
+          if (!val) continue;
+          const el = form.querySelector(`[name="${k}"]`);
+          if (!el) continue;
+          if (el.tagName === 'SELECT') {
+            const match = Array.from(el.options).find(o => o.value.toLowerCase() === val.toLowerCase() || o.text.toLowerCase() === val.toLowerCase());
+            if (match) { el.value = match.value; el.style.borderColor = '#10B981'; filled++; }
+          } else if (el.type === 'date') {
+            const norm = this.normalizeDateStr(val);
+            if (norm) { el.value = norm; el.style.borderColor = '#10B981'; filled++; }
+          } else {
+            el.value = val;
+            el.style.borderColor = '#10B981';
+            filled++;
+          }
+        }
+        const dobEl = form.querySelector('[name="dob"]');
+        const dobBnEl = document.getElementById(dobBnId);
+        if (dobEl && dobEl.value && dobBnEl) dobBnEl.value = this.enDateToBn(dobEl.value);
+        if (st.sessionYear && formId === 'ssAddForm') this.onSessionChange(st.sessionYear);
+        this.toast(`AI দিয়ে ${filled}টি তথ্য অটো-ফিল হয়েছে!`);
+      }, 60);
+    } catch (err) {
+      this.scanBusy = false;
+      this.scanStatus = `⚠️ ${err.message}`;
+      this.toast(err.message, 'err');
+      window.EC.renderApp();
+    }
+  },
+
+  // Smart Excel (.xlsx/.xls/.csv) & PDF File Auto-Import Handler
+  async handleSmartImportFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    this.importBusy = true;
+    this.importSummary = '';
+    window.EC.renderApp();
+
+    try {
+      const lower = file.name.toLowerCase();
+      let rows = [];
+      let source = 'excel';
+
+      if (lower.endsWith('.pdf') || file.type === 'application/pdf') {
+        source = 'pdf';
+        const pdfRes = await this.extractPdfClient(file);
+        const aiRes = await window.EC.api('/api/ai/extract-student', {
+          method: 'POST',
+          body: JSON.stringify({ mode: 'bulk', ...pdfRes, fileName: file.name })
+        });
+        rows = (aiRes.students || []).map(r => ({
+          ...r,
+          className: r.className || this.importDefClass,
+          sessionYear: r.sessionYear || this.importDefSession,
+          dob: this.normalizeDateStr(r.dob)
+        }));
+      } else if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+        const XLSX = await this.ensureXLSX();
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const jsonRows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+        rows = jsonRows.map(r => this.mapExcelRow(r)).filter(r => r.name || r.nameBn);
+      } else {
+        const txt = await file.text();
+        const lines = txt.trim().split(/\r?\n/).filter(Boolean);
+        if (lines.length >= 2) {
+          const headers = lines[0].split(',').map(h => h.replace(/^"|"$/g, '').trim());
+          rows = lines.slice(1).map(l => {
+            const cells = l.split(',').map(c => c.replace(/^"|"$/g, '').trim());
+            const obj = {};
+            headers.forEach((h, i) => { obj[h] = cells[i] || ''; });
+            return this.mapExcelRow(obj);
+          }).filter(r => r.name || r.nameBn);
+        }
+      }
+
+      if (!rows.length) {
+        throw new Error('ফাইল থেকে কোনো শিক্ষার্থীর তথ্য পাওয়া যায়নি।');
+      }
+
+      if (this.importAutoSave) {
+        const res = await window.EC.api('/api/student-suite/upload-excel', {
+          method: 'POST',
+          body: JSON.stringify({ rows, source })
+        });
+        this.csvPreview = [];
+        this.importSummary = `✅ "${file.name}" থেকে ${res.imported} জন শিক্ষার্থী সরাসরি প্রোফাইলে যুক্ত হয়েছে!${res.skipped ? ` (${res.skipped} ডুপ্লিকেট/খালি বাদ গেছে)` : ''} • স্যাম্পল ID: ${(res.sampleIds || []).join(', ')}`;
+        this.toast(`সফলভাবে ${res.imported} জন শিক্ষার্থী অ্যাড হয়েছে!`);
+        await this.loadList();
+      } else {
+        this.csvPreview = rows;
+        this.importSummary = `📄 ${rows.length} জন শিক্ষার্থীর প্রিভিউ প্রস্তুত — নিচে Confirm বাটনে চাপুন।`;
+      }
+    } catch (err) {
+      this.toast(err.message, 'err');
+      this.importSummary = `⚠️ ${err.message}`;
+    } finally {
+      this.importBusy = false;
+      window.EC.renderApp();
+    }
+  },
+
+  // Helpers & Actions
+  openEdit(id) {
+    this.editId = id;
+    this.editPhoto = '';
+    this.removeEditPhoto = false;
+    this.scanStatus = '';
+    this.profMode = 'edit';
+    window.EC.renderApp();
+  },
+  printSingleProfile(id) {
+    const s = this.data.students.find(x => x.id === id), t = this.data.tenant, { esc } = window.EC;
+    if (!s) return;
+    window.EC.S.printHtml = `<div id="printZone" class="print-sheet" style="max-width:720px;margin:auto;padding:24px">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0B1F3A;padding-bottom:10px;margin-bottom:14px">
+        <div><h2 style="margin:0">${esc(t.name)}</h2><small>EIIN: ${esc(t.eiin)} | ${esc(t.address||'')}</small></div>
+        <img src="${s.photo_url||'/logo.svg'}" style="width:76px;height:88px;object-fit:cover;border:1px solid #CBD5E1;border-radius:4px">
+      </div>
+      <h3 style="margin-bottom:10px">${esc(s.name)} ${s.name_bn ? `(${esc(s.name_bn)})` : ''}</h3>
+      <p><b>Student ID:</b> ${esc(s.student_uid)} | <b>Class:</b> ${esc(s.class_name)} (${esc(s.section)}) | <b>Roll:</b> ${s.roll} | <b>Session:</b> ${esc(s.session_year)}</p>
+      <p><b>DOB:</b> ${esc(s.dob||'-')} | <b>Gender:</b> ${esc(s.gender)} | <b>Blood:</b> ${esc(s.blood_group)} | <b>Religion:</b> ${esc(s.religion)}</p>
+      <p><b>Father:</b> ${esc(s.father_name)} ${s.father_name_bn?`(${esc(s.father_name_bn)})`:''} | <b>Mother:</b> ${esc(s.mother_name)} ${s.mother_name_bn?`(${esc(s.mother_name_bn)})`:''}</p>
+      <p><b>Guardian Mobile:</b> ${esc(s.guardian_phone)} | <b>Address:</b> ${esc(s.present_address)}</p>
+    </div>`;
+    window.EC.renderApp();
+  },
+  sendToSafeDelete(id) {
+    this.pickedIds = [id];
+    this.delTab = 'delete';
+    window.EC.S.tab = 'ss_delete';
+    window.EC.renderApp();
+  },
+  async genEditUid(ses) {
+    try {
+      const r = await window.EC.api('/api/student-suite/next-id?session=' + encodeURIComponent(ses));
+      const inp = document.getElementById('ssEditUid');
+      if (inp) inp.value = r.nextId;
+    } catch (e) { this.toast(e.message, 'err'); }
+  },
+  compressPhoto(file) {
+    return new Promise((resolve) => {
+      const rd = new FileReader();
+      rd.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const scale = Math.min(200 / img.width, 230 / img.height, 1);
+          canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.76));
+        };
+        img.src = rd.result;
+      };
+      rd.readAsDataURL(file);
+    });
+  },
+  async pickAddPhoto(e) { const f = e.target.files[0]; if (!f) return; this.addPhoto = await this.compressPhoto(f); window.EC.renderApp(); },
+  async pickEditPhoto(e) { const f = e.target.files[0]; if (!f) return; this.editPhoto = await this.compressPhoto(f); this.removeEditPhoto = false; window.EC.renderApp(); },
+  async uploadRowPhoto(e, id) { const f = e.target.files[0]; if (!f) return; const photoUrl = await this.compressPhoto(f); await window.EC.api('/api/student-suite/photo/' + id, { method: 'PATCH', body: JSON.stringify({ photoUrl }) }); this.toast('Photo updated!'); await this.loadList(); window.EC.renderApp(); },
+  async reloadList() { await this.loadList(); window.EC.renderApp(); },
+  async reloadReports() { await this.loadReports(); window.EC.renderApp(); },
+
+  async onSessionChange(val) {
+    this.selectedSession = val;
+    await this.refreshNextId();
+  },
+  async refreshNextId() {
+    try {
+      const ses = this.selectedSession || document.getElementById('ssAddSession')?.value || String(new Date().getFullYear());
+      const r = await window.EC.api('/api/student-suite/next-id?session=' + encodeURIComponent(ses));
+      this.draftUid = r.nextId;
+      const inp = document.getElementById('ssAddUid');
+      if (inp) inp.value = r.nextId;
+    } catch (e) { this.toast(e.message, 'err'); }
+  },
+  async createNewYear(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const r = await window.EC.api('/api/student-suite/sessions', {
+        method: 'POST',
+        body: JSON.stringify({ sessionName: fd.get('sessionName'), makeCurrent: fd.has('makeCurrent') })
+      });
+      this.selectedSession = r.sessionName;
+      this.draftUid = r.nextId;
+      this.showYearBox = false;
+      this.toast(`নতুন সেশন ${r.sessionName} যুক্ত হয়েছে! ID: ${r.nextId}`);
+      await this.loadList();
+      window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+
+  async saveNewStudent(e) {
+    e.preventDefault();
+    const body = { ...Object.fromEntries(new FormData(e.target)), photoUrl: this.addPhoto };
+    try {
+      const r = await window.EC.api('/api/student-suite/add', { method: 'POST', body: JSON.stringify(body) });
+      this.addPhoto = '';
+      this.draftUid = '';
+      this.scanStatus = '';
+      this.toast(`শিক্ষার্থী যুক্ত হয়েছে! Student ID: ${r.uid}`);
+      await this.loadList();
+      window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+  async saveBasicBulk() {
+    try {
+      await window.EC.api('/api/student-suite/bulk-basic-update', { method: 'POST', body: JSON.stringify({ rows: this.data.students }) });
+      this.toast('সকল তথ্য আপডেট হয়েছে!');
+      await this.loadList();
+      window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+  async saveProfile(e, id) {
+    e.preventDefault();
+    const body = { ...Object.fromEntries(new FormData(e.target)), photoUrl: this.editPhoto };
+    try {
+      await window.EC.api('/api/student-suite/profile/' + id, { method: 'PATCH', body: JSON.stringify(body) });
+      this.editPhoto = '';
+      this.removeEditPhoto = false;
+      this.scanStatus = '';
+      this.profMode = 'list';
+      this.toast('শিক্ষার্থীর প্রোফাইল আপডেট হয়েছে!');
+      await this.loadList();
+      window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+  downloadCsvTemplate() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\uFEFFName,Name_BN,Class,Section,Shift,Group,Roll,Session,Gender,Religion,Category,Mobile,Father,Mother,DOB,Blood,Birth_Reg,Address\nMd. Karim,মোঃ করিম,SIX,A,Day,GENERAL,1,2027,Male,Islam,General,01711000000,Abdul Awal,Salma Begum,2014-05-10,B+,20141234567890123,Dhaka'], { type: 'text/csv;charset=utf-8;' }));
+    a.download = 'student-import-template.csv'; a.click();
+  },
+  async uploadParsedCsv(source = 'excel') {
+    try {
+      const r = await window.EC.api('/api/student-suite/upload-excel', { method: 'POST', body: JSON.stringify({ rows: this.csvPreview, source }) });
+      this.csvPreview = [];
+      this.importSummary = `✅ সফলভাবে ${r.imported} জন শিক্ষার্থী ইম্পোর্ট হয়েছে!`;
+      this.toast(`সফলভাবে ${r.imported} জন শিক্ষার্থী ইম্পোর্ট হয়েছে!`);
+      await this.loadList(); window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+  toggleAll(ck) { this.pickedIds = ck ? this.data.students.map(s => s.id) : []; window.EC.renderApp(); },
+  toggleOne(id, ck) { if (ck && !this.pickedIds.includes(id)) this.pickedIds.push(id); if (!ck) this.pickedIds = this.pickedIds.filter(x => x !== id); window.EC.renderApp(); },
+  toggleAllTrash(ck) { this.trashIds = ck ? (this.data.deletedStudents || []).map(s => s.id) : []; window.EC.renderApp(); },
+  toggleOneTrash(id, ck) { if (ck && !this.trashIds.includes(id)) this.trashIds.push(id); if (!ck) this.trashIds = this.trashIds.filter(x => x !== id); window.EC.renderApp(); },
+
+  async runMigrate() {
+    try {
+      await window.EC.api('/api/student-suite/migrate', { method: 'POST', body: JSON.stringify({ studentIds: this.pickedIds, toClass: document.getElementById('migCls').value, toSection: document.getElementById('migSec').value, toSession: document.getElementById('migSes').value }) });
+      this.pickedIds = [];
+      this.toast('সফলভাবে মাইগ্রেশন সম্পন্ন হয়েছে!');
+      await this.loadList(); window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+  async runBulkDelete(e) {
+    e.preventDefault();
+    const reason = document.getElementById('delReason').value.trim();
+    const confirmText = document.getElementById('delConfirm').value.trim();
+    try {
+      const r = await window.EC.api('/api/student-suite/delete-bulk', {
+        method: 'POST',
+        body: JSON.stringify({ studentIds: this.pickedIds, reason, confirmText })
+      });
+      this.pickedIds = [];
+      this.toast(`${r.deleted} জন শিক্ষার্থী নিরাপদে Trash ভল্টে সরানো হয়েছে!`);
+      await this.loadList(); window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+  async restoreOne(id) {
+    try {
+      await window.EC.api('/api/student-suite/restore', { method: 'POST', body: JSON.stringify({ studentIds: [id] }) });
+      this.toast('শিক্ষার্থী পুনরায় ফিরিয়ে আনা হয়েছে!');
+      await this.loadList(); window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+  async restoreBulk() {
+    if (!this.trashIds.length) return this.toast('পুনরুদ্ধারের জন্য শিক্ষার্থী নির্বাচন করুন', 'err');
+    try {
+      const r = await window.EC.api('/api/student-suite/restore', { method: 'POST', body: JSON.stringify({ studentIds: this.trashIds }) });
+      this.trashIds = [];
+      this.toast(`${r.restored} জন শিক্ষার্থী ফিরিয়ে আনা হয়েছে!`);
+      await this.loadList(); window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+  async takeBackupNow() {
+    try {
+      await window.EC.api('/api/student-suite/backup-now', { method: 'POST' });
+      this.toast('নতুন ব্যাকআপ স্ন্যাপশট সংরক্ষিত হয়েছে!');
+      await this.loadList(); window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+  async downloadAutoBackup(id, dt) {
+    try {
+      const data = await window.EC.api('/api/student-suite/backup-download/' + id);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      a.download = `educore-students-backup-${dt}.json`;
+      a.click();
+      this.toast('ব্যাকআপ ফাইল ডাউনলোড হয়েছে!');
+    } catch (err) { this.toast(err.message, 'err'); }
+  },
+
+  exportEsifCsv() {
+    const csvCell = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const l = ['SL,RegNo,Name,Father,Mother,DOB,Gender,Religion,Group', ...this.rep.students.map((s, i) => [i + 1, s.reg_no || s.student_uid, s.name, s.father_name, s.mother_name, s.dob, s.gender, s.religion, s.group_name].map(csvCell).join(','))];
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\uFEFF' + l.join('\n')], { type: 'text/csv;charset=utf-8;' }));
+    a.download = 'esif-board-export.csv'; a.click();
+  },
+  async issueAndPrintDoc(e, docType) {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    const st = this.rep.students.find(x => x.id === f.studentId), t = this.rep.tenant;
+    try {
+      const res = await window.EC.api('/api/student-suite/issue-doc', { method: 'POST', body: JSON.stringify({ ...f, docType }) });
+      const qr = `https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(location.origin + '/verify/' + res.certCode)}`;
+      const isBn = docType === 'Prottoyon Potro';
+      window.EC.S.printHtml = `<div id="printZone" class="print-sheet" style="max-width:740px;margin:auto;padding:34px;border:3px double #0B1F3A">
+        <div style="display:flex;justify-content:space-between;align-items:center"><img src="/logo.svg" style="width:55px"><div style="text-align:center"><h2 style="margin:0">${window.EC.esc(t.name)}</h2><small>EIIN: ${window.EC.esc(t.eiin)} | ${window.EC.esc(t.address||'')}</small><h3 style="margin-top:8px;text-decoration:underline">${isBn ? 'প্রত্যয়নপত্র (Prottoyon Potro)' : docType.toUpperCase()}</h3></div><img src="${qr}" style="width:68px"></div>
+        <p style="margin-top:24px;font-size:15px;line-height:2">${isBn
+          ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, <b>${window.EC.esc(st.name_bn||st.name)}</b>, পিতা: <b>${window.EC.esc(st.father_name_bn||st.father_name)}</b>, মাতা: <b>${window.EC.esc(st.mother_name_bn||st.mother_name)}</b>, শ্রেণি: <b>${window.EC.esc(st.class_name)}</b>, শাখা: <b>${window.EC.esc(st.section)}</b>, রোল: <b>${st.roll}</b> — অত্র প্রতিষ্ঠানের একজন নিয়মিত শিক্ষার্থী। ${window.EC.esc(f.reason||'')}`
+          : `This is to certify that <b>${window.EC.esc(st.name)}</b> (ID: <b>${window.EC.esc(st.student_uid)}</b>), son/daughter of <b>${window.EC.esc(st.father_name)}</b> and <b>${window.EC.esc(st.mother_name)}</b>, Class: <b>${window.EC.esc(st.class_name)}</b>, Roll: <b>${st.roll}</b>${f.boardRoll ? `, Board Roll: <b>${window.EC.esc(f.boardRoll)}</b>, Reg: <b>${window.EC.esc(f.boardReg)}</b>, GPA: <b>${window.EC.esc(f.gpa)}</b>` : ''}. ${window.EC.esc(f.reason||'')}`
+        }</p>
+        <div style="margin-top:46px;display:flex;justify-content:space-between"><span>No: <b>${res.certCode}</b></span><span><b>Principal / Headmaster</b></span></div>
+      </div>`;
+      await this.loadReports(); window.EC.renderApp();
+    } catch (err) { this.toast(err.message, 'err'); }
   }
-
-  if (b.docType === 'Transfer Certificate') {
-    await c.env.DB.prepare("UPDATE students SET status = 'Transferred' WHERE id = ? AND tenant_id = ?").bind(st.id, tid).run();
-  }
-  return c.json({ success: true, certCode: code, student: st, extra });
-});
-
-studentSuiteApp.get('/reports', async (c) => {
-  const tid = c.get('user').tenantId!;
-  const cls = c.req.query('class') || 'All';
-  const sec = c.req.query('section') || 'All';
-  const ses = c.req.query('session') || 'All';
-
-  await ensureStudentSchema(c.env.DB);
-
-  const [tenant, stdsRes, docsRes] = await Promise.all([
-    c.env.DB.prepare('SELECT id, name, eiin, address, phone FROM tenants WHERE id = ?').bind(tid).first(),
-    c.env.DB.prepare("SELECT * FROM students WHERE tenant_id = ? AND is_deleted = 0 ORDER BY class_name, roll ASC").bind(tid).all<any>(),
-    c.env.DB.prepare("SELECT * FROM certificates WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 150").bind(tid).all<any>()
-  ]);
-
-  let stds = stdsRes.results;
-  const distinctClasses = Array.from(new Set(stds.map(s => s.class_name).filter(Boolean)));
-  if (cls !== 'All') stds = stds.filter(s => s.class_name === cls);
-  if (sec !== 'All') stds = stds.filter(s => (s.section || 'A') === sec);
-  if (ses !== 'All') stds = stds.filter(s => (s.session_year || '2026') === ses);
-
-  const religionMap: Record<string, { boys: number; girls: number; total: number }> = {};
-  const categoryMap: Record<string, number> = {};
-  const classSecMap: Record<string, { cls: string; sec: string; boys: number; girls: number; total: number }> = {};
-  const ageMap: Record<string, number> = { 'Under 10': 0, '10-12 Yrs': 0, '13-15 Yrs': 0, '16-18 Yrs': 0, '18+ Yrs': 0, 'Unknown': 0 };
-  const incomeMap: Record<string, number> = { '0 - 10,000': 0, '10,001 - 25,000': 0, '25,001 - 50,000': 0, '50,000+': 0 };
-
-  for (const s of stds) {
-    const isGirl = s.gender === 'Female', rel = s.religion || 'Islam';
-    if (!religionMap[rel]) religionMap[rel] = { boys: 0, girls: 0, total: 0 };
-    religionMap[rel].total++; if (isGirl) religionMap[rel].girls++; else religionMap[rel].boys++;
-    const cat = s.category || 'General'; categoryMap[cat] = (categoryMap[cat] || 0) + 1;
-    const csKey = `${s.class_name}::${s.section || 'A'}`;
-    if (!classSecMap[csKey]) classSecMap[csKey] = { cls: s.class_name, sec: s.section || 'A', boys: 0, girls: 0, total: 0 };
-    classSecMap[csKey].total++; if (isGirl) classSecMap[csKey].girls++; else classSecMap[csKey].boys++;
-    const age = calcAge(s.dob);
-    if (age === null) ageMap['Unknown']++; else if (age < 10) ageMap['Under 10']++; else if (age <= 12) ageMap['10-12 Yrs']++; else if (age <= 15) ageMap['13-15 Yrs']++; else if (age <= 18) ageMap['16-18 Yrs']++; else ageMap['18+ Yrs']++;
-    const inc = Number(s.guardian_income || s.father_income || 0);
-    if (inc <= 10000) incomeMap['0 - 10,000']++; else if (inc <= 25000) incomeMap['10,001 - 25,000']++; else if (inc <= 50000) incomeMap['25,001 - 50,000']++; else incomeMap['50,000+']++;
-  }
-
-  return c.json({
-    tenant, students: stds, distinctClasses,
-    religionSummary: Object.entries(religionMap).map(([religion, v]) => ({ religion, ...v })),
-    categorySummary: Object.entries(categoryMap).map(([category, count]) => ({ category, count })),
-    classSectionTotal: Object.values(classSecMap),
-    ageSummary: Object.entries(ageMap).map(([bracket, count]) => ({ bracket, count })),
-    incomeSummary: Object.entries(incomeMap).map(([bracket, count]) => ({ bracket, count })),
-    allDocs: docsRes.results,
-    tcList: docsRes.results.filter(d => d.cert_type === 'Transfer Certificate')
-  });
-});
+};
