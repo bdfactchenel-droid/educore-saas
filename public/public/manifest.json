@@ -1,0 +1,20 @@
+{
+  "id": "/app.html",
+  "name": "EduCore — Education Management Ecosystem",
+  "short_name": "EduCore",
+  "description": "Complete School & College ERP, Board Examination Automation, Attendance, Fees, Portals & LMS.",
+  "start_url": "/app.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B1F3A",
+  "theme_color": "#0B1F3A",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
