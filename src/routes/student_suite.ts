@@ -44,31 +44,40 @@ async function ensureStudentSchema(db: D1Database) {
   }
 }
 
-async function generateNextStudentUid(db: D1Database, tid: string, sessionYear: string, offset = 0) {
+function yearPrefixOf(sessionYear: string) {
   const m = String(sessionYear || '').match(/\d{4}/);
-  const prefix = m ? m[0] : String(new Date().getFullYear());
-  const { results } = await db
-    .prepare('SELECT student_uid FROM students WHERE tenant_id = ? AND student_uid LIKE ?')
-    .bind(tid, `${prefix}%`)
-    .all<any>()
-    .catch(() => ({ results: [] }));
+  return m ? m[0] : String(new Date().getFullYear());
+}
 
-  const existing = new Set(results.map((r: any) => String(r.student_uid || '').trim()));
+function computeNextUidFromSet(existing: Set<string>, prefix: string) {
   let maxSeq = 0;
   for (const uid of existing) {
+    if (!uid.startsWith(prefix)) continue;
     const tail = uid.slice(prefix.length);
     if (/^\d{1,3}$/.test(tail)) {
       const n = Number(tail);
       if (n > maxSeq) maxSeq = n;
     }
   }
-  let seq = maxSeq + 1 + offset;
+  let seq = maxSeq + 1;
   let candidate = `${prefix}${String(seq).padStart(3, '0')}`;
   while (existing.has(candidate)) {
     seq++;
     candidate = `${prefix}${String(seq).padStart(3, '0')}`;
   }
+  existing.add(candidate);
   return candidate;
+}
+
+async function generateNextStudentUid(db: D1Database, tid: string, sessionYear: string) {
+  const prefix = yearPrefixOf(sessionYear);
+  const { results } = await db
+    .prepare('SELECT student_uid FROM students WHERE tenant_id = ? AND student_uid LIKE ?')
+    .bind(tid, `${prefix}%`)
+    .all<any>()
+    .catch(() => ({ results: [] }));
+  const existing = new Set(results.map((r: any) => String(r.student_uid || '').trim()));
+  return computeNextUidFromSet(existing, prefix);
 }
 
 async function captureAutoBackup(db: D1Database, tid: string, triggerType: string, actorEmail: string, force = false) {
@@ -267,28 +276,74 @@ studentSuiteApp.patch('/photo/:id', async (c) => {
   return c.json({ success: true });
 });
 
+// Smart Bulk Import (Excel / CSV / AI-Extracted PDF) with full profile fields & single-query UID generation
 studentSuiteApp.post('/upload-excel', async (c) => {
-  const u = c.get('user'), tid = u.tenantId!, { rows } = await c.req.json();
+  const u = c.get('user'), tid = u.tenantId!, { rows, source } = await c.req.json();
   await ensureStudentSchema(c.env.DB);
-  await captureAutoBackup(c.env.DB, tid, 'Pre-Excel-Import', u.email, true).catch(() => {});
+  await captureAutoBackup(c.env.DB, tid, source === 'pdf' ? 'Pre-PDF-Import' : 'Pre-Excel-Import', u.email, true).catch(() => {});
+
+  const { results: existingRows } = await c.env.DB
+    .prepare('SELECT student_uid FROM students WHERE tenant_id = ?')
+    .bind(tid)
+    .all<any>()
+    .catch(() => ({ results: [] }));
+  const existingUids = new Set(existingRows.map((x: any) => String(x.student_uid || '').trim()));
+
+  const list = (rows || []).slice(0, 300);
   const stmts: D1PreparedStatement[] = [];
-  const list = (rows || []).slice(0, 250);
-  for (let idx = 0; idx < list.length; idx++) {
-    const r = list[idx];
-    const ses = String(r.sessionYear || new Date().getFullYear());
-    const uid = (r.studentUid || '').trim() || await generateNextStudentUid(c.env.DB, tid, ses, idx);
+  const createdIds: string[] = [];
+  let skipped = 0;
+
+  for (const r of list) {
+    const cleanName = String(r.name || r.nameBn || '').trim();
+    if (!cleanName) { skipped++; continue; }
+
+    const ses = String(r.sessionYear || new Date().getFullYear()).trim();
+    const prefix = yearPrefixOf(ses);
+    let uid = String(r.studentUid || '').trim();
+    if (!uid || existingUids.has(uid)) {
+      if (uid && existingUids.has(uid)) { skipped++; continue; }
+      uid = computeNextUidFromSet(existingUids, prefix);
+    } else {
+      existingUids.add(uid);
+    }
+
+    const admNo = 'ADM-' + prefix.slice(-2) + '-' + Math.floor(10000 + Math.random() * 90000);
+    const today = new Date().toISOString().slice(0, 10);
+    createdIds.push(uid);
+
     stmts.push(
       c.env.DB.prepare(
-        'INSERT INTO students (id, tenant_id, student_uid, name, name_bn, class_name, section, shift, group_name, roll, gender, religion, category, guardian_phone, father_name, mother_name, dob, blood_group, session_year, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        `INSERT INTO students (
+          id, tenant_id, branch_id, student_uid, admission_no, reg_no, name, name_bn,
+          class_name, section, shift, group_name, roll, session_year, gender, dob, admission_date,
+          religion, category, nationality, blood_group, birth_reg_no,
+          father_name, father_name_bn, father_nid, father_occupation, father_occupation_bn, father_phone, father_income,
+          mother_name, mother_name_bn, mother_nid, mother_occupation, mother_occupation_bn, mother_phone, mother_income,
+          guardian_name, guardian_phone, guardian_income,
+          present_address, permanent_address, village_bn, post_office_bn, upazila, district,
+          previous_institution, status
+        ) VALUES (?, ?, 'main', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Bangladeshi', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')`
       ).bind(
-        crypto.randomUUID(), tid, uid, r.name, r.nameBn || '', r.className, r.section || 'A', r.shift || 'Day', r.groupName || 'General',
-        Number(r.roll || 1), r.gender || 'Male', r.religion || 'Islam', r.category || 'General',
-        r.guardianPhone || '01700000000', r.fatherName || '', r.motherName || '', r.dob || '', r.bloodGroup || 'N/A', ses, 'Active'
+        crypto.randomUUID(), tid, uid, admNo, String(r.regNo || ''), cleanName, String(r.nameBn || ''),
+        String(r.className || 'SIX'), String(r.section || 'A'), String(r.shift || 'Day'), String(r.groupName || 'General'),
+        Number(r.roll || 1), ses, String(r.gender || 'Male'), String(r.dob || ''), String(r.admissionDate || today),
+        String(r.religion || 'Islam'), String(r.category || 'General'), String(r.bloodGroup || 'N/A'), String(r.birthRegNo || ''),
+        String(r.fatherName || ''), String(r.fatherNameBn || ''), String(r.fatherNid || ''), String(r.fatherOccupation || ''), String(r.fatherOccupationBn || ''), String(r.fatherPhone || ''), Number(r.fatherIncome || 0),
+        String(r.motherName || ''), String(r.motherNameBn || ''), String(r.motherNid || ''), String(r.motherOccupation || ''), String(r.motherOccupationBn || ''), String(r.motherPhone || ''), Number(r.motherIncome || 0),
+        String(r.guardianName || ''), String(r.guardianPhone || r.fatherPhone || '01700000000'), Number(r.guardianIncome || r.fatherIncome || 0),
+        String(r.presentAddress || ''), String(r.permanentAddress || r.presentAddress || ''), String(r.villageBn || ''), String(r.postOfficeBn || ''), String(r.upazila || ''), String(r.district || ''),
+        String(r.previousInstitution || '')
       )
     );
   }
-  if (stmts.length) await c.env.DB.batch(stmts);
-  return c.json({ success: true, imported: stmts.length });
+
+  for (let i = 0; i < stmts.length; i += 50) {
+    await c.env.DB.batch(stmts.slice(i, i + 50));
+  }
+  await c.env.DB.prepare("INSERT INTO audit_logs (id, tenant_id, actor_email, action, details) VALUES (?, ?, ?, 'BULK_IMPORT_STUDENT', ?)")
+    .bind(crypto.randomUUID(), tid, u.email, `Imported ${stmts.length} students via ${source === 'pdf' ? 'PDF' : 'Excel'}`).run().catch(() => {});
+  return c.json({ success: true, imported: stmts.length, skipped, sampleIds: createdIds.slice(0, 10) });
 });
 
 studentSuiteApp.post('/migrate', async (c) => {
