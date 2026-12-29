@@ -153,10 +153,12 @@ window.EduCoreStudentSuite = {
 
   assignPreviewAutoIds(rows) {
     const existingSet = new Set((this.data?.students || []).map(s => String(s.student_uid || '').trim()).filter(Boolean));
+    const dbExisting = new Set(existingSet);
     for (const r of rows) {
       if (r.studentUid) existingSet.add(r.studentUid);
     }
     for (const r of rows) {
+      r.__isExisting = !!(r.studentUid && dbExisting.has(r.studentUid));
       if (!r.studentUid) {
         const m = String(r.sessionYear || this.importDefSession || new Date().getFullYear()).match(/\d{4}/);
         const prefix = m ? m[0] : String(new Date().getFullYear());
@@ -189,6 +191,9 @@ window.EduCoreStudentSuite = {
     if (!this.selectedSession) this.selectedSession = this.data.activeSession || String(new Date().getFullYear());
     if (!this.draftUid) this.draftUid = this.data.nextSuggestedId || '';
     if (this.data.activeSession) this.importDefSession = this.data.activeSession;
+    if (this.data.masterClasses?.length && !this.data.masterClasses.includes(this.importDefClass)) {
+      this.importDefClass = this.data.masterClasses[0];
+    }
   },
 
   async loadReports() {
@@ -203,7 +208,7 @@ window.EduCoreStudentSuite = {
 
   render(tab) {
     if (this.err) {
-      return `<div class="ec-card" style="color:#B91C1C"><b>Error:</b> ${window.EC.esc(this.err)} <button class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.err='';EduCoreStudentSuite.data=null;window.EC.renderApp()">Retry</button></div>`;
+      return `<div class="ec-card" style="color:var(--ec-danger)"><b>Error:</b> ${window.EC.esc(this.err)} <button class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.err='';EduCoreStudentSuite.data=null;window.EC.renderApp()">Retry</button></div>`;
     }
     if (tab.startsWith('ss_rep_') && !this.rep) {
       if (!this.loading) {
@@ -230,21 +235,22 @@ window.EduCoreStudentSuite = {
     return '';
   },
 
-  banner(title, sub, rightHtml = '') {
+  // Unified Collegiate Plum Header Banner
+  banner(title, sub, rightHtml = '', accent = 'var(--ec-navy)') {
     const { esc } = window.EC;
-    return `<div class="ec-card" style="background:linear-gradient(120deg,#F3F8FF 0%,#EAF7F3 100%);border:1px solid #D6E4F0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:15px 20px">
+    return `<div class="ec-card" style="background:linear-gradient(120deg,#FFFFFF 0%,var(--ec-side-active) 100%);border:1px solid var(--ec-border);border-left:4px solid ${accent};display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:15px 20px">
       <div>
-        <h3 style="margin:0;font-size:17px;color:#0B1F3A;font-weight:700">${esc(title)}</h3>
-        <small style="color:#475569">${esc(sub)}</small>
+        <h3 style="margin:0;font-size:17.5px;color:var(--ec-plum-ink);font-weight:700">${esc(title)}</h3>
+        <small style="color:var(--ec-muted)">${esc(sub)}</small>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${rightHtml}</div>
     </div>`;
   },
 
   secHead(num, title, sub = '') {
-    return `<div style="margin:20px 0 12px;padding-bottom:7px;border-bottom:2px solid #EEF2F6;display:flex;align-items:center;gap:9px">
-      <span style="width:24px;height:24px;border-radius:6px;background:#0B1F3A;color:#FFF;display:inline-grid;place-items:center;font-size:11.5px;font-weight:700">${num}</span>
-      <div><b style="color:#0B1F3A;font-size:14px">${title}</b> ${sub ? `<small style="color:#64748B;margin-left:6px">${sub}</small>` : ''}</div>
+    return `<div style="margin:20px 0 12px;padding-bottom:7px;border-bottom:2px solid var(--ec-border);display:flex;align-items:center;gap:9px">
+      <span style="width:24px;height:24px;border-radius:0 0 8px 0;background:var(--ec-navy);color:#FFF;display:inline-grid;place-items:center;font-size:11.5px;font-weight:700">${num}</span>
+      <div><b style="color:var(--ec-plum-ink);font-size:14px">${title}</b> ${sub ? `<small style="color:var(--ec-muted);margin-left:6px">${sub}</small>` : ''}</div>
     </div>`;
   },
 
@@ -277,7 +283,7 @@ window.EduCoreStudentSuite = {
   // 1. ADD NEW STUDENT
   renderAdd() {
     const { esc } = window.EC, d = this.data;
-    const classes = this.optList(d.masterClasses, ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10']);
+    const classes = d.masterClasses?.length ? d.masterClasses : ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR'];
     const sections = this.optList(d.masterSections, ['A', 'B', 'C']);
     const shifts = this.optList(d.masterShifts, ['Day', 'Morning']);
     const groups = this.optList(d.masterGroups, ['GENERAL', 'Science', 'Business', 'Humanities']);
@@ -289,7 +295,7 @@ window.EduCoreStudentSuite = {
       ${this.banner('Add New Student (নতুন শিক্ষার্থী ভর্তি)', 'অটো সালভিত্তিক Student ID (যেমন: 2027001), বাংলা ও ইংরেজি পূর্ণাঙ্গ প্রোফাইল', `<span class="badge badge-ok">${d.allCount} Active</span><button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.showYearBox=!EduCoreStudentSuite.showYearBox;window.EC.renderApp()">${this.showYearBox ? 'Close' : '+ নতুন ইয়ার যোগ করুন'}</button>`)}
       <div class="ec-card">
         ${this.showYearBox ? `
-          <form onsubmit="EduCoreStudentSuite.createNewYear(event)" style="background:#FAF7F1;border:1px solid #E5D9BF;border-radius:7px;padding:12px 14px;margin-bottom:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+          <form onsubmit="EduCoreStudentSuite.createNewYear(event)" style="background:var(--ec-side-active);border:1px solid var(--ec-border);border-radius:4px;padding:12px 14px;margin-bottom:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:end">
             <div style="min-width:180px"><label>New Academic Year (নতুন সাল)</label><input name="sessionName" placeholder="e.g. 2027 or 2028" required></div>
             <div><label class="chk" style="margin-bottom:8px"><input type="checkbox" name="makeCurrent" checked> Set Active Year</label></div>
             <button type="submit" class="btn btn-primary btn-sm">Save New Year</button>
@@ -303,7 +309,7 @@ window.EduCoreStudentSuite = {
             <div>
               <label>STUDENT ID (অটো) *</label>
               <div style="display:flex;gap:6px">
-                <input id="ssAddUid" name="studentUid" value="${esc(this.draftUid || d.nextSuggestedId)}" required style="font-weight:700;color:#0B1F3A">
+                <input id="ssAddUid" name="studentUid" value="${esc(this.draftUid || d.nextSuggestedId)}" required style="font-weight:700;color:var(--ec-navy)">
                 <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.refreshNextId()" title="নতুন অটো আইডি">${this.ico('refresh')}</button>
               </div>
             </div>
@@ -321,8 +327,11 @@ window.EduCoreStudentSuite = {
                 ${sessions.map(y => `<option value="${esc(y)}" ${activeSes===y?'selected':''}>${esc(y)}</option>`).join('')}
               </select>
             </div>
-            <div><label>জন্ম তারিখ English</label><input name="dob" type="date" onchange="document.getElementById('addDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
-            <div><label>জন্ম তারিখ বাংলা (অটো)</label><input id="addDobBn" placeholder="জন্ম তারিখ"></div>
+            <div>
+              <label>জন্ম তারিখ (Date of Birth)</label>
+              <input name="dob" type="date" onchange="const b=document.getElementById('addDobBnHint');if(b)b.textContent=this.value?'বাংলা: '+EduCoreStudentSuite.enDateToBn(this.value):''">
+              <small id="addDobBnHint" style="color:var(--ec-navy);font-weight:600"></small>
+            </div>
             <div><label>ভর্তির তারিখ Admission date</label><input name="admissionDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
             <div><label>লিঙ্গ Gender</label><select name="gender"><option>Male</option><option>Female</option></select></div>
             <div><label>রক্তের গ্রুপ Blood group</label><select name="bloodGroup"><option>N/A</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>O+</option><option>O-</option><option>AB+</option><option>AB-</option></select></div>
@@ -331,10 +340,10 @@ window.EduCoreStudentSuite = {
             <div><label>জন্ম নিবন্ধন / NID</label><input name="birthRegNo" placeholder="Birth registration or NID"></div>
           </div>
 
-          <div style="margin:12px 0;padding:12px;border:1.5px dashed #94A3B8;border-radius:8px;background:#F8FAFC;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+          <div style="margin:12px 0;padding:12px;border:1.5px dashed var(--ec-border);border-radius:4px;background:#FAF8FB;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
             <div style="position:relative">
-              <img src="${this.addPhoto || '/logo.svg'}" style="width:92px;height:102px;object-fit:cover;border:1px solid #CBD5E1;border-radius:6px;background:#FFF">
-              ${this.addPhoto ? `<button type="button" onclick="EduCoreStudentSuite.addPhoto='';window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#DC2626;color:#FFF;font-weight:700;cursor:pointer;font-size:12px">x</button>` : ''}
+              <img src="${this.addPhoto || '/logo.svg'}" style="width:90px;height:100px;object-fit:cover;border:1px solid var(--ec-border);border-radius:3px;background:#FFF">
+              ${this.addPhoto ? `<button type="button" onclick="EduCoreStudentSuite.addPhoto='';window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:var(--ec-danger);color:#FFF;font-weight:700;cursor:pointer;font-size:12px">x</button>` : ''}
             </div>
             <div>
               <label>ছবি Student photo (অটো কম্প্রেসড)</label>
@@ -348,8 +357,7 @@ window.EduCoreStudentSuite = {
             <div><label>পিতার নাম বাংলা</label><input name="fatherNameBn" placeholder="পিতার নাম"></div>
             <div><label>পিতার মোবাইল</label><input name="fatherPhone" type="tel" placeholder="01XXXXXXXXX"></div>
             <div><label>পিতার NID</label><input name="fatherNid" placeholder="NID number"></div>
-            <div><label>পিতার জন্ম তারিখ English</label><input name="fatherDob" type="date" onchange="document.getElementById('addFDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
-            <div><label>পিতার জন্ম তারিখ বাংলা</label><input id="addFDobBn" placeholder="জন্ম তারিখ"></div>
+            <div><label>পিতার জন্ম তারিখ</label><input name="fatherDob" type="date"></div>
             <div><label>পিতার পেশা English</label><input name="fatherOccupation" placeholder="Occupation"></div>
             <div><label>পিতার পেশা বাংলা</label><input name="fatherOccupationBn" placeholder="পেশা"></div>
             <div><label>পিতার আয় Monthly income</label><input name="fatherIncome" type="number" value="15000"></div>
@@ -357,8 +365,7 @@ window.EduCoreStudentSuite = {
             <div><label>মাতার নাম বাংলা</label><input name="motherNameBn" placeholder="মাতার নাম"></div>
             <div><label>মাতার মোবাইল</label><input name="motherPhone" type="tel" placeholder="01XXXXXXXXX"></div>
             <div><label>মাতার NID</label><input name="motherNid" placeholder="NID number"></div>
-            <div><label>মাতার জন্ম তারিখ English</label><input name="motherDob" type="date" onchange="document.getElementById('addMDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
-            <div><label>মাতার জন্ম তারিখ বাংলা</label><input id="addMDobBn" placeholder="জন্ম তারিখ"></div>
+            <div><label>মাতার জন্ম তারিখ</label><input name="motherDob" type="date"></div>
             <div><label>মাতার পেশা English</label><input name="motherOccupation" placeholder="Occupation"></div>
             <div><label>মাতার পেশা বাংলা</label><input name="motherOccupationBn" placeholder="পেশা"></div>
             <div><label>মাতার আয় Monthly income</label><input name="motherIncome" type="number" value="0"></div>
@@ -415,7 +422,7 @@ window.EduCoreStudentSuite = {
       </div>`;
   },
 
-  // 3. STUDENT PROFILE UPDATE
+  // 3. STUDENT PROFILE UPDATE (Tap Name directly on mobile to Edit)
   renderProfileUpdate() {
     const { esc } = window.EC;
     const pq = this.profSearch.trim().toLowerCase();
@@ -444,7 +451,7 @@ window.EduCoreStudentSuite = {
               <div>
                 <label>STUDENT ID *</label>
                 <div style="display:flex;gap:6px">
-                  <input id="ssEditUid" name="studentUid" value="${esc(s.student_uid)}" required style="font-weight:700">
+                  <input id="ssEditUid" name="studentUid" value="${esc(s.student_uid)}" required style="font-weight:700;color:var(--ec-navy)">
                   <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.genEditUid('${esc(s.session_year||'2026')}')" title="নতুন অটো আইডি">${this.ico('refresh')}</button>
                 </div>
               </div>
@@ -457,8 +464,11 @@ window.EduCoreStudentSuite = {
               <div><label>রোল Roll *</label><input name="roll" type="number" value="${s.roll}" required></div>
               <div><label>ক্যাটাগরি Category</label><select name="category">${categories.map(ct => `<option value="${esc(ct)}" ${(s.category||'General')===ct?'selected':''}>${esc(ct)}</option>`).join('')}</select></div>
               <div><label>একাডেমিক বছর / Session</label><select name="sessionYear">${sessions.map(y => `<option value="${esc(y)}" ${(s.session_year||'2026')===y?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
-              <div><label>জন্ম তারিখ English</label><input name="dob" type="date" value="${esc(s.dob)}" onchange="document.getElementById('editDobBn').value=EduCoreStudentSuite.enDateToBn(this.value)"></div>
-              <div><label>জন্ম তারিখ বাংলা</label><input id="editDobBn" value="${esc(this.enDateToBn(s.dob))}" placeholder="জন্ম তারিখ"></div>
+              <div>
+                <label>জন্ম তারিখ (Date of Birth)</label>
+                <input name="dob" type="date" value="${esc(s.dob)}" onchange="const b=document.getElementById('editDobBnHint');if(b)b.textContent=this.value?'বাংলা: '+EduCoreStudentSuite.enDateToBn(this.value):''">
+                <small id="editDobBnHint" style="color:var(--ec-navy);font-weight:600">${s.dob ? 'বাংলা: ' + esc(this.enDateToBn(s.dob)) : ''}</small>
+              </div>
               <div><label>ভর্তির তারিখ Admission date</label><input name="admissionDate" type="date" value="${esc(s.admission_date)}"></div>
               <div><label>লিঙ্গ Gender</label><select name="gender"><option ${s.gender==='Male'?'selected':''}>Male</option><option ${s.gender==='Female'?'selected':''}>Female</option></select></div>
               <div><label>রক্তের গ্রুপ Blood group</label><input name="bloodGroup" value="${esc(s.blood_group||'N/A')}"></div>
@@ -468,10 +478,10 @@ window.EduCoreStudentSuite = {
               <div><label>Status</label><select name="status"><option ${s.status==='Active'?'selected':''}>Active</option><option ${s.status==='Transferred'?'selected':''}>Transferred</option><option ${s.status==='Withdrawn'?'selected':''}>Withdrawn</option></select></div>
             </div>
 
-            <div style="margin:12px 0;padding:12px;border:1.5px dashed #94A3B8;border-radius:8px;background:#F8FAFC;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+            <div style="margin:12px 0;padding:12px;border:1.5px dashed var(--ec-border);border-radius:4px;background:#FAF8FB;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
               <div style="position:relative">
-                <img src="${activePhoto || '/logo.svg'}" style="width:92px;height:102px;object-fit:cover;border:1px solid #CBD5E1;border-radius:6px;background:#FFF">
-                ${activePhoto ? `<button type="button" onclick="EduCoreStudentSuite.editPhoto='';EduCoreStudentSuite.removeEditPhoto=true;window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#DC2626;color:#FFF;font-weight:700;cursor:pointer;font-size:12px">x</button>` : ''}
+                <img src="${activePhoto || '/logo.svg'}" style="width:90px;height:100px;object-fit:cover;border:1px solid var(--ec-border);border-radius:3px;background:#FFF">
+                ${activePhoto ? `<button type="button" onclick="EduCoreStudentSuite.editPhoto='';EduCoreStudentSuite.removeEditPhoto=true;window.EC.renderApp()" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:var(--ec-danger);color:#FFF;font-weight:700;cursor:pointer;font-size:12px">x</button>` : ''}
               </div>
               <div>
                 <label>ছবি Student photo</label>
@@ -485,7 +495,7 @@ window.EduCoreStudentSuite = {
               <div><label>পিতার নাম বাংলা</label><input name="fatherNameBn" value="${esc(s.father_name_bn)}"></div>
               <div><label>পিতার মোবাইল</label><input name="fatherPhone" value="${esc(s.father_phone)}"></div>
               <div><label>পিতার NID</label><input name="fatherNid" value="${esc(s.father_nid)}"></div>
-              <div><label>পিতার জন্ম তারিখ English</label><input name="fatherDob" type="date" value="${esc(s.father_dob)}"></div>
+              <div><label>পিতার জন্ম তারিখ</label><input name="fatherDob" type="date" value="${esc(s.father_dob)}"></div>
               <div><label>পিতার পেশা English</label><input name="fatherOccupation" value="${esc(s.father_occupation)}"></div>
               <div><label>পিতার পেশা বাংলা</label><input name="fatherOccupationBn" value="${esc(s.father_occupation_bn)}"></div>
               <div><label>পিতার আয় Monthly income</label><input name="fatherIncome" type="number" value="${s.father_income||0}"></div>
@@ -493,7 +503,7 @@ window.EduCoreStudentSuite = {
               <div><label>মাতার নাম বাংলা</label><input name="motherNameBn" value="${esc(s.mother_name_bn)}"></div>
               <div><label>মাতার মোবাইল</label><input name="motherPhone" value="${esc(s.mother_phone)}"></div>
               <div><label>মাতার NID</label><input name="motherNid" value="${esc(s.mother_nid)}"></div>
-              <div><label>মাতার জন্ম তারিখ English</label><input name="motherDob" type="date" value="${esc(s.mother_dob)}"></div>
+              <div><label>মাতার জন্ম তারিখ</label><input name="motherDob" type="date" value="${esc(s.mother_dob)}"></div>
               <div><label>মাতার পেশা English</label><input name="motherOccupation" value="${esc(s.mother_occupation)}"></div>
               <div><label>মাতার পেশা বাংলা</label><input name="motherOccupationBn" value="${esc(s.mother_occupation_bn)}"></div>
               <div><label>মাতার আয় Monthly income</label><input name="motherIncome" type="number" value="${s.mother_income||0}"></div>
@@ -519,7 +529,7 @@ window.EduCoreStudentSuite = {
 
     const shown = this.profLimit === 'All' ? allFiltered : allFiltered.slice(0, Number(this.profLimit || 100));
     return `
-      ${this.banner('Student Profile Update', 'Find a student, then edit, view or print their profile', `<span class="badge badge-ok">${allFiltered.length} students loaded</span><button class="btn btn-primary btn-sm" onclick="goTab('ss_add')">+ Add New Student</button>`)}
+      ${this.banner('Student Profile Update', 'যেকোনো শিক্ষার্থীর নামের ওপর ট্যাপ করলেই প্রোফাইল এডিট খুলবে', `<span class="badge badge-ok">${allFiltered.length} students loaded</span><button class="btn btn-primary btn-sm" onclick="goTab('ss_add')">+ Add New Student</button>`)}
       ${this.filterBar('EduCoreStudentSuite.reloadList()')}
       <div class="ec-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
@@ -536,15 +546,15 @@ window.EduCoreStudentSuite = {
         </div>
         <div class="ec-table-wrap">
           <table>
-            <thead><tr><th>SL</th><th>Student ID</th><th>Name</th><th>Class</th><th>Section</th><th>Group</th><th>Roll</th><th>Mobile</th><th>Blood</th><th>Status</th><th>Action</th></tr></thead>
+            <thead><tr><th>SL</th><th>Student ID</th><th>Name (Tap to Edit)</th><th>Class</th><th>Section</th><th>Group</th><th>Roll</th><th>Mobile</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>
               ${shown.map((s, idx) => `<tr>
                 <td>${idx + 1}</td>
-                <td><b>${esc(s.student_uid)}</b></td>
+                <td><b style="color:var(--ec-navy)">${esc(s.student_uid)}</b></td>
                 <td>
-                  <div style="display:flex;align-items:center;gap:8px">
-                    <img src="${s.photo_url || '/logo.svg'}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:1px solid #CBD5E1;flex-shrink:0">
-                    <div><b>${esc(s.name)}</b>${s.name_bn ? `<br><small style="color:var(--ec-muted)">${esc(s.name_bn)}</small>` : ''}</div>
+                  <div style="display:flex;align-items:center;gap:8px;cursor:pointer" onclick="EduCoreStudentSuite.openEdit('${s.id}')">
+                    <img src="${s.photo_url || '/logo.svg'}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:1px solid var(--ec-border);flex-shrink:0">
+                    <div><b style="color:var(--ec-navy);text-decoration:underline;text-underline-offset:2px">${esc(s.name)}</b>${s.name_bn ? `<br><small style="color:var(--ec-muted)">${esc(s.name_bn)}</small>` : ''}</div>
                   </div>
                 </td>
                 <td>${esc(s.class_name)}</td>
@@ -552,7 +562,6 @@ window.EduCoreStudentSuite = {
                 <td>${esc(s.group_name || '-')}</td>
                 <td><b>${s.roll}</b></td>
                 <td>${esc(s.guardian_phone)}</td>
-                <td>${esc(s.blood_group || '-')}</td>
                 <td><span class="badge ${s.status==='Active'?'badge-ok':'badge-warn'}">${esc(s.status || 'Active')}</span></td>
                 <td>
                   <div style="display:flex;gap:4px">
@@ -561,17 +570,17 @@ window.EduCoreStudentSuite = {
                     <button type="button" class="btn btn-danger btn-sm" title="Safe Delete / Archive" onclick="EduCoreStudentSuite.sendToSafeDelete('${s.id}')">${this.ico('ban')}</button>
                   </div>
                 </td>
-              </tr>`).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--ec-muted);padding:20px">No students found matching your filter.</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="10" style="text-align:center;color:var(--ec-muted);padding:20px">No students found matching your filter.</td></tr>'}
             </tbody>
           </table>
         </div>
       </div>`;
   },
 
-  // 4. CLEAN & RELIABLE EXCEL / CSV IMPORT
+  // 4. EXCEL / CSV IMPORT WITH NEW/UPDATE BADGE
   renderExcel() {
     const { esc } = window.EC, d = this.data;
-    const classes = this.optList(d.masterClasses, ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR']);
+    const classes = d.masterClasses?.length ? d.masterClasses : ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR'];
     const sessions = this.optList((d.sessions || []).map(x => x.session_name), ['2026', '2027', '2028']);
 
     return `
@@ -597,27 +606,28 @@ window.EduCoreStudentSuite = {
           </div>
         </div>
 
-        <div style="border:1.5px dashed #64748B;border-radius:8px;padding:22px;text-align:center;background:#F8FAFC;margin-bottom:14px">
-          <div style="font-size:14.5px;font-weight:700;color:#0B1F3A;margin-bottom:6px">
+        <div style="border:1.5px dashed var(--ec-border);border-radius:4px;padding:22px;text-align:center;background:#FAF8FB;margin-bottom:14px">
+          <div style="font-size:14.5px;font-weight:700;color:var(--ec-plum-ink);margin-bottom:6px">
             ${this.ico('upload')} &nbsp;${this.importBusy ? 'ফাইল পড়া হচ্ছে...' : 'Excel (.xlsx, .xls, .csv) ফাইল নির্বাচন করুন'}
           </div>
-          <div style="font-size:12.5px;color:#475569;margin-bottom:12px">SID, Name, Class, Section, Roll, Mobile, Father, Mother, Address কলামগুলো স্বয়ংক্রিয়ভাবে ম্যাচ হবে (SID খালি থাকলে অটো ID তৈরি হবে)।</div>
+          <div style="font-size:12.5px;color:var(--ec-muted);margin-bottom:12px">SID, Name, Class, Section, Roll, Mobile, Father, Mother, Address কলামগুলো স্বয়ংক্রিয়ভাবে ম্যাচ হবে (SID খালি থাকলে অটো ID তৈরি হবে)।</div>
           <input type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" style="width:auto;background:#FFF" ${this.importBusy?'disabled':''} onchange="EduCoreStudentSuite.handleExcelFile(event)">
         </div>
 
-        ${this.importSummary ? `<div class="ec-card" style="background:${this.importIsErr?'#FEF2F2':'#ECFDF5'};border-color:${this.importIsErr?'#FECACA':'#A7F3D0'};color:${this.importIsErr?'#991B1B':'#065F46'};font-weight:600">${esc(this.importSummary)}</div>` : ''}
+        ${this.importSummary ? `<div class="ec-card" style="background:${this.importIsErr?'#FFF1F2':'#ECFDF5'};border-color:${this.importIsErr?'#FECDD3':'#A7F3D0'};color:${this.importIsErr?'var(--ec-danger)':'#065F46'};font-weight:600">${esc(this.importSummary)}</div>` : ''}
 
         ${this.csvPreview.length ? `
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
             <b>Preview (${this.csvPreview.length} students)</b>
             <div style="display:flex;gap:8px">
               <button class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.csvPreview=[];window.EC.renderApp()">Clear</button>
-              <button class="btn btn-primary btn-sm" onclick="EduCoreStudentSuite.uploadParsedCsv('excel')">Confirm & Save ${this.csvPreview.length} Students</button>
+              <button class="btn btn-primary btn-sm" onclick="EduCoreStudentSuite.uploadParsedCsv('excel')">Confirm &amp; Save ${this.csvPreview.length} Students</button>
             </div>
           </div>
-          <div class="ec-table-wrap" style="margin-bottom:10px"><table><thead><tr><th>SL</th><th>SID</th><th>Name</th><th>Class</th><th>Sec</th><th>Roll</th><th>Mobile</th><th>Father</th><th>Mother</th></tr></thead><tbody>
+          <div class="ec-table-wrap" style="margin-bottom:10px"><table><thead><tr><th>SL</th><th>Action</th><th>SID</th><th>Name</th><th>Class</th><th>Sec</th><th>Roll</th><th>Mobile</th><th>Father</th><th>Mother</th></tr></thead><tbody>
             ${this.csvPreview.slice(0, 120).map((r, i) => `<tr>
               <td>${i + 1}</td>
+              <td><span class="badge ${r.__isExisting?'badge-warn':'badge-ok'}">${r.__isExisting?(this.importUpdateExisting?'UPDATE':'SKIP'):'NEW'}</span></td>
               <td><input style="width:100px;font-weight:700" value="${esc(r.studentUid)}" onchange="EduCoreStudentSuite.csvPreview[${i}].studentUid=this.value"></td>
               <td><input style="min-width:140px" value="${esc(r.name)}" onchange="EduCoreStudentSuite.csvPreview[${i}].name=this.value"></td>
               <td><input style="width:80px" value="${esc(r.className)}" onchange="EduCoreStudentSuite.csvPreview[${i}].className=this.value"></td>
@@ -639,7 +649,7 @@ window.EduCoreStudentSuite = {
       ${this.filterBar('EduCoreStudentSuite.reloadList()')}
       <div class="ec-grid">
         ${list.map(s => `<div class="ec-card" style="text-align:center">
-          <img src="${s.photo_url || '/logo.svg'}" style="width:82px;height:95px;object-fit:cover;border:1px solid #CBD5E1;border-radius:6px;margin-bottom:8px">
+          <img src="${s.photo_url || '/logo.svg'}" style="width:82px;height:95px;object-fit:cover;border:1px solid var(--ec-border);border-radius:3px;margin-bottom:8px">
           <div><b>${esc(s.name)}</b></div>
           <small style="color:var(--ec-muted)">${esc(s.student_uid)} • ${esc(s.class_name)} • Roll ${s.roll}</small>
           <input type="file" accept="image/*" style="margin-top:8px;font-size:11px" onchange="EduCoreStudentSuite.uploadRowPhoto(event,'${s.id}')">
@@ -650,12 +660,13 @@ window.EduCoreStudentSuite = {
   // 6. MIGRATE STUDENT
   renderMigrate() {
     const d = this.data, list = d.students, { esc } = window.EC;
+    const classes = d.masterClasses?.length ? d.masterClasses : ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'Graduated'];
     const sessions = this.optList((d.sessions || []).map(x => x.session_name), ['2026', '2027', '2028']);
     return `
       ${this.banner('Migrate / Promote Students', 'প্রমোশনের আগে অটো ব্যাকআপ সংরক্ষিত হয় যাতে কোনো তথ্য না হারায়')}
       ${this.filterBar('EduCoreStudentSuite.reloadList()')}
       <div class="ec-card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
-        <div><label>Target Class</label><input id="migCls" value="SEVEN"></div>
+        <div><label>Target Class</label><select id="migCls">${[...classes, 'Graduated'].map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
         <div><label>Target Section</label><input id="migSec" value="A"></div>
         <div><label>New Academic Year</label><select id="migSes">${sessions.map(y => `<option value="${esc(y)}" ${y==='2027'?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
         <button class="btn btn-primary" onclick="EduCoreStudentSuite.runMigrate()">Migrate Selected (${this.pickedIds.length})</button>
@@ -676,9 +687,9 @@ window.EduCoreStudentSuite = {
     if (this.delTab === 'delete') {
       inner = `
         ${this.filterBar('EduCoreStudentSuite.reloadList()')}
-        <div class="ec-card" style="border-left:4px solid #B91C1C;background:#FFFDFD">
-          <h4 style="color:#991B1B;margin-bottom:6px">নিরাপদ ডিলিট সিস্টেম (দুই ধাপ নিরাপত্তা)</h4>
-          <p style="font-size:12.5px;color:#526075;margin-bottom:12px">ভুল করে কোনো শিক্ষার্থী যেন ডিলিট না হয়, সেজন্য কারণ লেখা এবং কনফার্মেশন বক্সে <b>DELETE</b> লেখা বাধ্যতামূলক। ডিলিট করার আগে অটো ব্যাকআপ নেওয়া হবে এবং তথ্য Trash ভল্টে সংরক্ষিত থাকবে।</p>
+        <div class="ec-card" style="border-left:4px solid var(--ec-danger);background:#FFFDFD">
+          <h4 style="color:var(--ec-danger);margin-bottom:6px">নিরাপদ ডিলিট সিস্টেম (দুই ধাপ নিরাপত্তা)</h4>
+          <p style="font-size:12.5px;color:var(--ec-muted);margin-bottom:12px">ভুল করে কোনো শিক্ষার্থী যেন ডিলিট না হয়, সেজন্য কারণ লেখা এবং কনফার্মেশন বক্সে <b>DELETE</b> লেখা বাধ্যতামূলক। ডিলিট করার আগে অটো ব্যাকআপ নেওয়া হবে এবং তথ্য Trash ভল্টে সংরক্ষিত থাকবে।</p>
           <form onsubmit="EduCoreStudentSuite.runBulkDelete(event)" class="ec-grid" style="align-items:end;margin-bottom:0">
             <div><label>Delete Reason (কারণ) *</label><input id="delReason" required placeholder="যেমন: ভুল এন্ট্রি / ভর্তি বাতিল"></div>
             <div><label>Type "DELETE" to Confirm *</label><input id="delConfirm" required placeholder="DELETE"></div>
@@ -725,7 +736,7 @@ window.EduCoreStudentSuite = {
     }
 
     return `
-      ${this.banner('Data Protection, Safe Delete & Auto Backup', 'কোনো ডেটা স্থায়ীভাবে নষ্ট হবে না — স্কুল থেকেই রিস্টোর ও অটো ব্যাকআপ ডাউনলোড করা যাবে', `<span class="badge badge-warn">${delList.length} in Trash • ${backups.length} Backups</span>`)}
+      ${this.banner('Data Protection, Safe Delete & Auto Backup', 'কোনো ডেটা স্থায়ীভাবে নষ্ট হবে না — স্কুল থেকেই রিস্টোর ও অটো ব্যাকআপ ডাউনলোড করা যাবে', `<span class="badge badge-warn">${delList.length} in Trash • ${backups.length} Backups</span>`, 'var(--ec-danger)')}
       <div class="ec-card" style="padding:12px 16px">
         <div class="tabs-bar" style="margin-bottom:0;border-bottom:none;padding-bottom:0">
           ${tabs.map(([k, lbl]) => `<button class="btn btn-sm ${this.delTab===k?'btn-primary':'btn-outline'}" onclick="EduCoreStudentSuite.delTab='${k}';window.EC.renderApp()">${lbl}</button>`).join('')}
@@ -751,15 +762,15 @@ window.EduCoreStudentSuite = {
       ss_rep_category:'Category Wise Student Report', ss_rep_age:'Age Wise Student Report', ss_rep_income:'Monthly Income Wise Report',
       ss_rep_prottoyon:'প্রত্যয়নপত্র (Prottoyon Potro)', ss_rep_tc:'Transfer Certificate (TC)', ss_rep_testimonial:'Testimonial (প্রশংসাপত্র)', ss_rep_tclist:'Transfer Certificate List'
     };
-    const hdr = `<div style="text-align:center;border-bottom:2px solid #0B1F3A;padding-bottom:8px;margin-bottom:12px"><h2 style="margin:0">${esc(t.name)}</h2><small>EIIN: ${esc(t.eiin)} | ${esc(t.address||'')} | ${titles[tab]}</small></div>`;
+    const hdr = `<div style="text-align:center;border-bottom:2px solid var(--ec-navy);padding-bottom:8px;margin-bottom:12px"><h2 style="margin:0">${esc(t.name)}</h2><small>EIIN: ${esc(t.eiin)} | ${esc(t.address||'')} | ${titles[tab]}</small></div>`;
 
     let body = '';
     if (tab === 'ss_rep_details') body = hdr + `<table><thead><tr><th>Roll</th><th>ID</th><th>Name</th><th>Father / Mother</th><th>Class/Sec</th><th>DOB / Blood</th><th>Mobile</th><th>Address</th></tr></thead><tbody>${stds.map(s=>`<tr><td>${s.roll}</td><td>${esc(s.student_uid)}</td><td><b>${esc(s.name)}</b><br><small>${esc(s.name_bn)}</small></td><td>${esc(s.father_name)}<br><small>${esc(s.mother_name)}</small></td><td>${esc(s.class_name)} (${esc(s.section)})</td><td>${esc(s.dob)} / ${esc(s.blood_group)}</td><td>${esc(s.guardian_phone)}</td><td>${esc(s.present_address)}</td></tr>`).join('')}</tbody></table>`;
     else if (tab === 'ss_rep_short') body = hdr + `<table><thead><tr><th>Roll</th><th>ID</th><th>Name</th><th>Class/Sec</th><th>Mobile</th><th>Blood</th></tr></thead><tbody>${stds.map(s=>`<tr><td>${s.roll}</td><td>${esc(s.student_uid)}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.class_name)} (${esc(s.section)})</td><td>${esc(s.guardian_phone)}</td><td>${esc(s.blood_group)}</td></tr>`).join('')}</tbody></table>`;
-    else if (tab === 'ss_rep_photo') body = hdr + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">${stds.map(s=>`<div style="border:1px solid #CBD5E1;padding:10px;text-align:center;border-radius:6px"><img src="${s.photo_url||'/logo.svg'}" style="width:70px;height:80px;object-fit:cover;border-radius:4px"><div style="margin-top:6px"><b>${esc(s.name)}</b></div><small>Roll: ${s.roll} | ${esc(s.class_name)}</small></div>`).join('')}</div>`;
+    else if (tab === 'ss_rep_photo') body = hdr + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">${stds.map(s=>`<div style="border:1px solid var(--ec-border);padding:10px;text-align:center;border-radius:4px"><img src="${s.photo_url||'/logo.svg'}" style="width:70px;height:80px;object-fit:cover;border-radius:3px"><div style="margin-top:6px"><b>${esc(s.name)}</b></div><small>Roll: ${s.roll} | ${esc(s.class_name)}</small></div>`).join('')}</div>`;
     else if (tab === 'ss_rep_esif') body = hdr + `<div style="margin-bottom:8px"><button class="btn btn-outline btn-sm" onclick="EduCoreStudentSuite.exportEsifCsv()">Export e-SIF CSV</button></div><table><thead><tr><th>SL</th><th>Reg No</th><th>Student Name</th><th>Father</th><th>Mother</th><th>DOB</th><th>Gender</th><th>Religion</th><th>Group</th></tr></thead><tbody>${stds.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.reg_no||s.student_uid)}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.father_name)}</td><td>${esc(s.mother_name)}</td><td>${esc(s.dob)}</td><td>${esc(s.gender)}</td><td>${esc(s.religion)}</td><td>${esc(s.group_name)}</td></tr>`).join('')}</tbody></table>`;
-    else if (tab === 'ss_rep_profile') body = hdr + stds.slice(0, 30).map(s=>`<div style="border:1px solid #0B1F3A;padding:14px;margin-bottom:12px;page-break-inside:avoid;display:flex;justify-content:space-between;gap:12px"><div><h3>${esc(s.name)} (${esc(s.name_bn)})</h3><p><b>ID:</b> ${esc(s.student_uid)} | <b>Class:</b> ${esc(s.class_name)} (${esc(s.section)}) | <b>Roll:</b> ${s.roll}</p><p><b>Father:</b> ${esc(s.father_name)} | <b>Mother:</b> ${esc(s.mother_name)}</p><p><b>DOB:</b> ${esc(s.dob)} | <b>Religion:</b> ${esc(s.religion)} | <b>Mobile:</b> ${esc(s.guardian_phone)}</p><p><b>Address:</b> ${esc(s.present_address)}</p></div><img src="${s.photo_url||'/logo.svg'}" style="width:85px;height:100px;object-fit:cover;border:1px solid #CBD5E1"></div>`).join('');
-    else if (tab === 'ss_rep_idcard') body = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">${stds.slice(0, 40).map(s=>{const qr=`https://api.qrserver.com/v1/create-qr-code/?size=70x70&data=${encodeURIComponent(t.name+'|'+s.student_uid)}`;return `<div style="border:2px solid #0B1F3A;border-radius:8px;padding:12px;text-align:center;page-break-inside:avoid"><div style="background:#0B1F3A;color:#fff;padding:6px;border-radius:4px;font-size:12px"><b>${esc(t.name)}</b></div><img src="${s.photo_url||'/logo.svg'}" style="width:65px;height:75px;object-fit:cover;margin:8px auto;border:1px solid #CBD5E1;display:block"><b>${esc(s.name)}</b><div style="font-size:12px">ID: ${esc(s.student_uid)} | Roll: ${s.roll}</div><div style="font-size:12px">${esc(s.class_name)} (${esc(s.section)}) • Blood: ${esc(s.blood_group)}</div><img src="${qr}" style="width:58px;margin-top:6px"></div>`;}).join('')}</div>`;
+    else if (tab === 'ss_rep_profile') body = hdr + stds.slice(0, 30).map(s=>`<div style="border:1px solid var(--ec-navy);padding:14px;margin-bottom:12px;page-break-inside:avoid;display:flex;justify-content:space-between;gap:12px"><div><h3>${esc(s.name)} (${esc(s.name_bn)})</h3><p><b>ID:</b> ${esc(s.student_uid)} | <b>Class:</b> ${esc(s.class_name)} (${esc(s.section)}) | <b>Roll:</b> ${s.roll}</p><p><b>Father:</b> ${esc(s.father_name)} | <b>Mother:</b> ${esc(s.mother_name)}</p><p><b>DOB:</b> ${esc(s.dob)} | <b>Religion:</b> ${esc(s.religion)} | <b>Mobile:</b> ${esc(s.guardian_phone)}</p><p><b>Address:</b> ${esc(s.present_address)}</p></div><img src="${s.photo_url||'/logo.svg'}" style="width:85px;height:100px;object-fit:cover;border:1px solid var(--ec-border)"></div>`).join('');
+    else if (tab === 'ss_rep_idcard') body = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">${stds.slice(0, 40).map(s=>{const qr=`https://api.qrserver.com/v1/create-qr-code/?size=70x70&data=${encodeURIComponent(t.name+'|'+s.student_uid)}`;return `<div style="border:2px solid var(--ec-navy);border-radius:4px;padding:12px;text-align:center;page-break-inside:avoid"><div style="background:var(--ec-navy);color:#fff;padding:6px;border-radius:2px;font-size:12px"><b>${esc(t.name)}</b></div><img src="${s.photo_url||'/logo.svg'}" style="width:65px;height:75px;object-fit:cover;margin:8px auto;border:1px solid var(--ec-border);display:block"><b>${esc(s.name)}</b><div style="font-size:12px">ID: ${esc(s.student_uid)} | Roll: ${s.roll}</div><div style="font-size:12px">${esc(s.class_name)} (${esc(s.section)}) • Blood: ${esc(s.blood_group)}</div><img src="${qr}" style="width:58px;margin-top:6px"></div>`;}).join('')}</div>`;
     else if (tab === 'ss_rep_religion') body = hdr + `<table><thead><tr><th>Religion</th><th>Boys</th><th>Girls</th><th>Total</th></tr></thead><tbody>${r.religionSummary.map(x=>`<tr><td><b>${esc(x.religion)}</b></td><td>${x.boys}</td><td>${x.girls}</td><td><b>${x.total}</b></td></tr>`).join('')}</tbody></table>`;
     else if (tab === 'ss_rep_adm') body = hdr + `<table><thead><tr><th>Admission Date</th><th>ID</th><th>Student Name</th><th>Class</th><th>Previous School</th></tr></thead><tbody>${stds.map(s=>`<tr><td>${esc(s.admission_date||s.created_at?.slice(0,10))}</td><td>${esc(s.student_uid)}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.class_name)}</td><td>${esc(s.previous_institution)}</td></tr>`).join('')}</tbody></table>`;
     else if (tab === 'ss_rep_clstotal') body = hdr + `<table><thead><tr><th>Class</th><th>Section</th><th>Boys</th><th>Girls</th><th>Total</th></tr></thead><tbody>${r.classSectionTotal.map(x=>`<tr><td><b>${esc(x.cls)}</b></td><td>${esc(x.sec)}</td><td>${x.boys}</td><td>${x.girls}</td><td><b>${x.total}</b></td></tr>`).join('')}</tbody></table>`;
@@ -774,7 +785,7 @@ window.EduCoreStudentSuite = {
         <div class="ec-card"><form onsubmit="EduCoreStudentSuite.issueAndPrintDoc(event,'${docType}')"><div class="ec-grid">
           <div><label>Student</label><select name="studentId">${stds.map(s=>`<option value="${s.id}">#${s.roll} ${esc(s.name)} (${esc(s.class_name)})</option>`).join('')}</select></div>
           ${tab==='ss_rep_testimonial'?`<div><label>Board Roll</label><input name="boardRoll"></div><div><label>Board Reg</label><input name="boardReg"></div><div><label>GPA</label><input name="gpa" placeholder="5.00"></div>`:`<div><label>Reason / Remarks</label><input name="reason" value="অধ্যয়নরত নিয়মিত শিক্ষার্থী / Good Moral Character"></div>`}
-        </div><button class="btn btn-primary" type="submit">Issue & Print ${docType}</button></form></div>`;
+        </div><button class="btn btn-primary" type="submit">Issue &amp; Print ${docType}</button></form></div>`;
     }
 
     return `
@@ -822,7 +833,9 @@ window.EduCoreStudentSuite = {
       if (!rows.length) throw new Error('Excel/CSV ফাইল থেকে কোনো শিক্ষার্থীর তথ্য পাওয়া যায়নি।');
       this.assignPreviewAutoIds(rows);
       this.csvPreview = rows;
-      this.importSummary = `${rows.length} জন শিক্ষার্থীর তালিকা প্রস্তুত। নিচে যাচাই করে "Confirm & Save" বাটনে ক্লিক করুন।`;
+      const newCnt = rows.filter(x => !x.__isExisting).length;
+      const updCnt = rows.filter(x => x.__isExisting).length;
+      this.importSummary = `${rows.length} জন শিক্ষার্থী পাওয়া গেছে (${newCnt} জন নতুন, ${updCnt} জন বিদ্যমান)। নিচে যাচাই করে "Confirm & Save" বাটনে ক্লিক করুন।`;
     } catch (err) {
       this.importIsErr = true;
       this.toast(err.message, 'err');
@@ -833,7 +846,6 @@ window.EduCoreStudentSuite = {
     }
   },
 
-  // Helpers & Actions
   openEdit(id) {
     this.editId = id;
     this.editPhoto = '';
@@ -845,9 +857,9 @@ window.EduCoreStudentSuite = {
     const s = this.data.students.find(x => x.id === id), t = this.data.tenant, { esc } = window.EC;
     if (!s) return;
     window.EC.S.printHtml = `<div id="printZone" class="print-sheet" style="max-width:720px;margin:auto;padding:24px">
-      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0B1F3A;padding-bottom:10px;margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--ec-navy);padding-bottom:10px;margin-bottom:14px">
         <div><h2 style="margin:0">${esc(t.name)}</h2><small>EIIN: ${esc(t.eiin)} | ${esc(t.address||'')}</small></div>
-        <img src="${s.photo_url||'/logo.svg'}" style="width:76px;height:88px;object-fit:cover;border:1px solid #CBD5E1;border-radius:4px">
+        <img src="${s.photo_url||'/logo.svg'}" style="width:76px;height:88px;object-fit:cover;border:1px solid var(--ec-border);border-radius:3px">
       </div>
       <h3 style="margin-bottom:10px">${esc(s.name)} ${s.name_bn ? `(${esc(s.name_bn)})` : ''}</h3>
       <p><b>Student ID:</b> ${esc(s.student_uid)} | <b>Class:</b> ${esc(s.class_name)} (${esc(s.section)}) | <b>Roll:</b> ${s.roll} | <b>Session:</b> ${esc(s.session_year)}</p>
@@ -1049,7 +1061,7 @@ window.EduCoreStudentSuite = {
       const res = await window.EC.api('/api/student-suite/issue-doc', { method: 'POST', body: JSON.stringify({ ...f, docType }) });
       const qr = `https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(location.origin + '/verify/' + res.certCode)}`;
       const isBn = docType === 'Prottoyon Potro';
-      window.EC.S.printHtml = `<div id="printZone" class="print-sheet" style="max-width:740px;margin:auto;padding:34px;border:3px double #0B1F3A">
+      window.EC.S.printHtml = `<div id="printZone" class="print-sheet" style="max-width:740px;margin:auto;padding:34px;border:3px double var(--ec-navy)">
         <div style="display:flex;justify-content:space-between;align-items:center"><img src="/logo.svg" style="width:55px"><div style="text-align:center"><h2 style="margin:0">${window.EC.esc(t.name)}</h2><small>EIIN: ${window.EC.esc(t.eiin)} | ${window.EC.esc(t.address||'')}</small><h3 style="margin-top:8px;text-decoration:underline">${isBn ? 'প্রত্যয়নপত্র (Prottoyon Potro)' : docType.toUpperCase()}</h3></div><img src="${qr}" style="width:68px"></div>
         <p style="margin-top:24px;font-size:15px;line-height:2">${isBn
           ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, <b>${window.EC.esc(st.name_bn||st.name)}</b>, পিতা: <b>${window.EC.esc(st.father_name_bn||st.father_name)}</b>, মাতা: <b>${window.EC.esc(st.mother_name_bn||st.mother_name)}</b>, শ্রেণি: <b>${window.EC.esc(st.class_name)}</b>, শাখা: <b>${window.EC.esc(st.section)}</b>, রোল: <b>${st.roll}</b> — অত্র প্রতিষ্ঠানের একজন নিয়মিত শিক্ষার্থী। ${window.EC.esc(f.reason||'')}`
