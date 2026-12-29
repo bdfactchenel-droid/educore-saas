@@ -15,14 +15,36 @@ const DEFAULT_SCALE = [
   { min: 0, max: 32, grade: 'F', gpa: 0.0 }
 ];
 
+// Complete Bangladesh MPO School (Class 6, 7, 8 NCTB) + SSC/HSC Board Subjects
 const BD_BOARD_SUBJECTS = [
+  // Class 6, 7, 8 NCTB Core & MPO Books
+  ['Bangla 1st Paper (Charupath / Saptabarna / Sahitya Konika)', '101'],
+  ['Anandapath (Bangla Rapid Reading)', '101R'],
+  ['Bangla 2nd Paper (Bangla Grammar & Composition)', '102'],
+  ['English 1st Paper (English For Today)', '107'],
+  ['English 2nd Paper (English Grammar & Composition)', '108'],
+  ['Mathematics (গণিত)', '109'],
+  ['Science (বিজ্ঞান)', '127'],
+  ['Bangladesh and Global Studies (বাংলাদেশ ও বিশ্বপরিচয়)', '150'],
+  ['Information and Communication Technology (ICT)', '154'],
+  ['Islam and Moral Education (ইসলাম ও নৈতিক শিক্ষা)', '111'],
+  ['Hindu Religion and Moral Education (হিন্দুধর্ম ও নৈতিক শিক্ষা)', '112'],
+  ['Buddhist Religion and Moral Education (বৌদ্ধধর্ম ও নৈতিক শিক্ষা)', '113'],
+  ['Christian Religion and Moral Education (খ্রিষ্টধর্ম ও নৈতিক শিক্ষা)', '114'],
+  ['Physical Education and Health (শারীরিক শিক্ষা ও স্বাস্থ্য)', '147'],
+  ['Work and Life Oriented Education (কর্ম ও জীবনমুখী শিক্ষা)', '155'],
+  ['Arts and Crafts (চারু ও কারুকলা)', '148'],
+  ['Agriculture Studies (কৃষিশিক্ষা)', '134'],
+  ['Home Science (গার্হস্থ্য বিজ্ঞান)', '151'],
+  ['Arabic (আরবি)', '125'],
+  ['Sanskrit (সংস্কৃত)', '123'],
+  ['Pali (পালি)', '124'],
+  ['Music (সংগীত)', '149'],
+  // Class 9-12 Board Subjects
   ['Bangla 1st Paper', '101'], ['Bangla 2nd Paper', '102'],
   ['English 1st Paper', '107'], ['English 2nd Paper', '108'],
-  ['Mathematics', '109'], ['Higher Mathematics', '126'],
-  ['Information and Communication Technology', '275'], ['Science', '127'],
-  ['Bangladesh and Global Studies', '150'],
-  ['Islam and Moral Education', '111'], ['Hindu Religion and Moral Education', '112'],
-  ['Buddhist Religion and Moral Education', '113'], ['Christian Religion and Moral Education', '114'],
+  ['Higher Mathematics', '126'],
+  ['Information and Communication Technology', '275'],
   ['Physics', '136'], ['Chemistry', '137'], ['Biology', '138'],
   ['Physics 1st Paper', '174'], ['Physics 2nd Paper', '175'],
   ['Chemistry 1st Paper', '176'], ['Chemistry 2nd Paper', '177'],
@@ -36,8 +58,7 @@ const BD_BOARD_SUBJECTS = [
   ['Accounting 1st Paper', '253'], ['Accounting 2nd Paper', '254'],
   ['Finance & Banking', '152'], ['Business Entrepreneurship', '143'],
   ['Geography and Environment', '110'], ['History of Bangladesh', '153'],
-  ['Civics & Citizenship', '140'], ['Agriculture Studies', '134'],
-  ['Home Science', '151'], ['Physical Education', '147']
+  ['Civics & Citizenship', '140']
 ];
 
 async function ensureExamSuiteTables(db: D1Database) {
@@ -55,13 +76,17 @@ async function ensureExamSuiteTables(db: D1Database) {
 }
 
 async function seedDefaultsIfNeeded(db: D1Database, tid: string) {
-  const hasSubj = await db.prepare('SELECT id FROM master_subjects WHERE tenant_id = ? LIMIT 1').bind(tid).first();
-  if (!hasSubj) {
-    const stmts = BD_BOARD_SUBJECTS.map(([name, code]) =>
+  const existing = await db.prepare('SELECT subject_name FROM master_subjects WHERE tenant_id = ?').bind(tid).all<any>().catch(() => ({ results: [] }));
+  const existSet = new Set(existing.results.map((r: any) => String(r.subject_name || '').trim().toLowerCase()));
+  const missing = BD_BOARD_SUBJECTS.filter(([name]) => !existSet.has(name.toLowerCase()));
+  if (missing.length) {
+    const stmts = missing.map(([name, code]) =>
       db.prepare('INSERT INTO master_subjects (id, tenant_id, subject_name, subject_code) VALUES (?, ?, ?, ?)')
         .bind(crypto.randomUUID(), tid, name, code)
     );
-    await db.batch(stmts);
+    for (let i = 0; i < stmts.length; i += 25) {
+      await db.batch(stmts.slice(i, i + 25));
+    }
   }
   const hasCodes = await db.prepare('SELECT id FROM exam_short_codes WHERE tenant_id = ? LIMIT 1').bind(tid).first();
   if (!hasCodes) {
@@ -128,7 +153,6 @@ examSuiteApp.get('/meta', async (c) => {
   });
 });
 
-// Master Subjects Catalog
 examSuiteApp.post('/master-subjects', async (c) => {
   const tid = c.get('user').tenantId!, { subjectName, subjectCode } = await c.req.json();
   if (!String(subjectName || '').trim()) return c.json({ error: 'Subject name required' }, 400);
@@ -144,7 +168,6 @@ examSuiteApp.delete('/master-subjects/:id', async (c) => {
   return c.json({ success: true });
 });
 
-// Class-wise Subject Setup Save (Checkbox Picker + Serial + Merge + Type)
 examSuiteApp.post('/subject-setup/save', async (c) => {
   const tid = c.get('user').tenantId!;
   const { className, groupName, items } = await c.req.json();
@@ -187,7 +210,11 @@ examSuiteApp.post('/subject-setup/save', async (c) => {
       );
     }
   }
-  if (stmts.length) await c.env.DB.batch(stmts);
+  if (stmts.length) {
+    for (let i = 0; i < stmts.length; i += 25) {
+      await c.env.DB.batch(stmts.slice(i, i + 25));
+    }
+  }
   return c.json({ success: true, count: (items || []).length });
 });
 
@@ -201,7 +228,6 @@ examSuiteApp.delete('/subject-setup/:id', async (c) => {
   return c.json({ success: true });
 });
 
-// Short Codes Management
 examSuiteApp.post('/short-codes', async (c) => {
   const tid = c.get('user').tenantId!, b = await c.req.json();
   const key = String(b.codeKey || '').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
@@ -218,7 +244,6 @@ examSuiteApp.delete('/short-codes/:id', async (c) => {
   return c.json({ success: true });
 });
 
-// Class -> Set Exam Marks (Update Subject Components & Full/Pass Marks)
 examSuiteApp.post('/marks-config/save', async (c) => {
   const tid = c.get('user').tenantId!, { structureId, components } = await c.req.json();
   const paper = await c.env.DB.prepare('SELECT id FROM exam_papers WHERE structure_id = ? AND tenant_id = ? ORDER BY paper_no ASC LIMIT 1')
@@ -246,7 +271,6 @@ examSuiteApp.post('/marks-config/save', async (c) => {
   return c.json({ success: true, totalFull, totalPass });
 });
 
-// Set 4th Subject per Student
 examSuiteApp.get('/fourth-subjects', async (c) => {
   const tid = c.get('user').tenantId!, cls = c.req.query('className') || '', ses = c.req.query('session') || '2026';
   await ensureExamSuiteTables(c.env.DB);
