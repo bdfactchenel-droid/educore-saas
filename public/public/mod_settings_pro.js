@@ -27,6 +27,17 @@ window.EduCoreSettingsPro = {
     EC.renderApp();
   },
 
+  banner(title, sub, rightHtml = '') {
+    const e = EC.esc;
+    return `<div class="ec-card" style="background:linear-gradient(120deg,#FFFFFF 0%,var(--ec-side-active) 100%);border:1px solid var(--ec-border);border-left:4px solid var(--ec-navy);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:15px 20px">
+      <div>
+        <h3 style="margin:0;font-size:17.5px;color:var(--ec-plum-ink)">${e(title)}</h3>
+        <small style="color:var(--ec-muted)">${e(sub)}</small>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${rightHtml}</div>
+    </div>`;
+  },
+
   render(tab) {
     if (!this.data) {
       this.ensure();
@@ -53,14 +64,8 @@ window.EduCoreSettingsPro = {
     const t = this.data.tenant || {};
     const e = EC.esc;
     return `
+      ${this.banner('Institution Profile & Branding (প্রতিষ্ঠানের মূল তথ্য)', 'এই তথ্যগুলো ওয়েবসাইট, আইডি কার্ড, মার্কশিট ও প্রত্যয়নপত্রে স্বয়ংক্রিয়ভাবে ব্যবহৃত হয়', `<a class="btn btn-outline btn-sm" target="_blank" href="/s/${e(t.subdomain)}">Public Site ↗</a>`)}
       <div class="ec-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px">
-          <div>
-            <h3>Institution Profile &amp; Branding (প্রতিষ্ঠানের মূল তথ্য)</h3>
-            <small style="color:var(--ec-muted)">এই তথ্যগুলো ওয়েবসাইট, আইডি কার্ড, মার্কশিট ও প্রত্যয়নপত্রে স্বয়ংক্রিয়ভাবে ব্যবহৃত হয়।</small>
-          </div>
-          <a class="btn btn-outline btn-sm" target="_blank" href="/s/${e(t.subdomain)}">Public Site ↗</a>
-        </div>
         <form onsubmit="EduCoreSettingsPro.saveInstitution(event)">
           <div class="ec-grid">
             <div><label>Institution Name (প্রতিষ্ঠানের নাম)</label><input name="name" value="${e(t.name)}" required></div>
@@ -85,14 +90,8 @@ window.EduCoreSettingsPro = {
   viewClasses() {
     const d = this.data, e = EC.esc;
     return `
+      ${this.banner('Add & Manage Classes (শ্রেণি সেটআপ)', 'এখানে সেট করা ক্লাসগুলো ভর্তি, সাবজেক্ট সেটআপ, রুটিন ও পরীক্ষার ড্রপডাউনে স্বয়ংক্রিয়ভাবে দেখাবে', `<button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.seedDefaultClasses()">+ Load Default Classes (SIX–TEN)</button>`)}
       <div class="ec-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-          <div>
-            <h3>Add &amp; Manage Classes (শ্রেণি সেটআপ)</h3>
-            <small style="color:var(--ec-muted)">এখানে সেট করা ক্লাসগুলো ভর্তি, সাবজেক্ট সেটআপ, রুটিন ও পরীক্ষার ড্রপডাউনে স্বয়ংক্রিয়ভাবে দেখাবে।</small>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.seedDefaultClasses()">+ Load Default Classes (SIX–TEN)</button>
-        </div>
         <form onsubmit="EduCoreSettingsPro.addItem(event,'classes')" class="ec-grid" style="align-items:end">
           <div><label>Class Name (শ্রেণি) *</label><input name="className" placeholder="e.g. SIX, SEVEN, Class 6" required></div>
           <div><label>Numeric Code</label><input name="numericCode" placeholder="e.g. 6"></div>
@@ -107,14 +106,8 @@ window.EduCoreSettingsPro = {
   viewSections() {
     const d = this.data, e = EC.esc;
     return `
+      ${this.banner('Add & Manage Sections (শাখা সেটআপ)', 'প্রতিষ্ঠানের সকল শাখা (A, B, C বা বাংলা নাম) এখান থেকে যোগ ও নিয়ন্ত্রণ করুন', `<button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.seedDefaultSections()">+ Load Default Sections (A, B, C, D)</button>`)}
       <div class="ec-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-          <div>
-            <h3>Add &amp; Manage Sections (শাখা সেটআপ)</h3>
-            <small style="color:var(--ec-muted)">প্রতিষ্ঠানের সকল শাখা (A, B, C বা বাংলা নাম) এখান থেকে যোগ ও নিয়ন্ত্রণ করুন।</small>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.seedDefaultSections()">+ Load Default Sections (A, B, C, D)</button>
-        </div>
         <form onsubmit="EduCoreSettingsPro.addItem(event,'sections')" class="ec-grid" style="align-items:end">
           <div><label>Section Name (শাখা) *</label><input name="sectionName" placeholder="e.g. A, B, C, Padma" required></div>
           <div><button class="btn btn-primary">+ Add Section</button></div>
@@ -192,8 +185,8 @@ window.EduCoreSettingsPro = {
     }
 
     return `
+      ${this.banner('Common Academic Settings (মাস্টার সেটিংস)', 'শ্রেণি, শাখা, শিফট, বিভাগ, ক্যাটাগরি ও নতুন একাডেমিক সেশন এখান থেকে নিয়ন্ত্রণ করুন')}
       <div class="ec-card">
-        <div style="margin-bottom:12px"><h3>Common Academic Settings (মাস্টার সেটিংস)</h3><small style="color:var(--ec-muted)">শ্রেণি, শাখা, শিফট, বিভাগ, ক্যাটাগরি ও নতুন একাডেমিক সেশন এখান থেকে নিয়ন্ত্রণ করুন।</small></div>
         <div class="tabs-bar">${tabs.map(([k, lbl]) => `<button class="btn btn-sm ${this.subTab===k?'btn-primary':'btn-outline'}" onclick="EduCoreSettingsPro.subTab='${k}';EC.renderApp()">${lbl}</button>`).join('')}</div>
         ${body}
       </div>`;
@@ -206,6 +199,7 @@ window.EduCoreSettingsPro = {
     const staffOpts = d.staff.map(s => `<option value="${e(s.name)}">${e(s.name)} (${e(s.designation)})</option>`).join('');
 
     return `
+      ${this.banner('Staff, Periods & Class Teacher Setup', 'বিভাগ, পদবি, ক্লাস পিরিয়ড ও শ্রেণি শিক্ষক নির্ধারণ করুন')}
       <div class="ec-grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
         <div class="ec-card">
           <h3 style="margin-bottom:10px">Departments (বিভাগসমূহ)</h3>
@@ -258,9 +252,8 @@ window.EduCoreSettingsPro = {
     const d = this.data, e = EC.esc;
     const clsOpts = (d.classes.length ? d.classes.map(c => c.class_name) : ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN']).map(c => `<option value="${e(c)}">${e(c)}</option>`).join('');
     return `
+      ${this.banner('Class-wise Fee Structure (ফি সেটিংস ও কাঠামো)', 'প্রতিটি শ্রেণির মাসিক বেতন, ভর্তি ফি, পরীক্ষার ফি ও অন্যান্য খাত নির্ধারণ করুন')}
       <div class="ec-card">
-        <h3 style="margin-bottom:4px">Class-wise Fee Structure (ফি সেটিংস ও কাঠামো)</h3>
-        <small style="color:var(--ec-muted);display:block;margin-bottom:12px">প্রতিটি শ্রেণির মাসিক বেতন, ভর্তি ফি, পরীক্ষার ফি ও অন্যান্য খাত নির্ধারণ করুন।</small>
         <form onsubmit="EduCoreSettingsPro.addItem(event,'fee_structures')" class="ec-grid" style="align-items:end">
           <div><label>Class</label><select name="className">${clsOpts}</select></div>
           <div><label>Fee Head (ফি-এর খাত)</label><input name="feeHead" placeholder="Tuition Fee / Exam Fee / Session Fee" required></div>
@@ -276,18 +269,7 @@ window.EduCoreSettingsPro = {
   viewExamSetup() {
     const d = this.data, t = d.tenant || {}, e = EC.esc;
     return `
-      <div class="ec-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-          <div>
-            <h3>Exam Publication &amp; Board Control (পরীক্ষা প্রকাশনা নিয়ন্ত্রণ)</h3>
-            <small style="color:var(--ec-muted)">পাবলিক ওয়েবসাইটে ফলাফল দেখা যাবে কি না এখান থেকে এক ক্লিকে নিয়ন্ত্রণ করুন।</small>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <span class="badge ${Number(t.result_published)!==0?'badge-ok':'badge-err'}">${Number(t.result_published)!==0?'Results Published':'Results Locked'}</span>
-            <button class="btn btn-primary btn-sm" onclick="EduCoreSettingsPro.toggleResultPublish(${Number(t.result_published)!==0?0:1})">${Number(t.result_published)!==0?'Lock Public Results':'Publish Results Now'}</button>
-          </div>
-        </div>
-      </div>
+      ${this.banner('Exam Publication & Signatures', 'পাবলিক ওয়েবসাইটে ফলাফল প্রকাশ এবং মার্কশিট/প্রবেশপত্রে স্বাক্ষর নিয়ন্ত্রণ করুন', `<span class="badge ${Number(t.result_published)!==0?'badge-ok':'badge-err'}">${Number(t.result_published)!==0?'Results Published':'Results Locked'}</span><button class="btn btn-primary btn-sm" onclick="EduCoreSettingsPro.toggleResultPublish(${Number(t.result_published)!==0?0:1})">${Number(t.result_published)!==0?'Lock Public Results':'Publish Results Now'}</button>`)}
 
       <div class="ec-card">
         <h3 style="margin-bottom:10px">Report &amp; Admit Card Signatures (স্বাক্ষর সেটআপ)</h3>
@@ -314,8 +296,8 @@ window.EduCoreSettingsPro = {
   viewCalendar() {
     const d = this.data, e = EC.esc;
     return `
+      ${this.banner('Academic Calendar & Holidays (একাডেমিক ক্যালেন্ডার)', 'প্রতিষ্ঠানের ছুটি, পরীক্ষা ও বার্ষিক অনুষ্ঠানের সময়সূচি')}
       <div class="ec-card">
-        <h3 style="margin-bottom:10px">Academic Calendar &amp; Holidays (একাডেমিক ক্যালেন্ডার ও ছুটির তালিকা)</h3>
         <form onsubmit="EduCoreSettingsPro.addItem(event,'calendar')" class="ec-grid" style="align-items:end">
           <div><label>Event / Holiday Title</label><input name="title" placeholder="e.g. Eid-ul-Fitr Holiday / Annual Sports" required></div>
           <div><label>Type</label><select name="eventType"><option>Academic</option><option>Holiday</option><option>Examination</option><option>Cultural Event</option></select></div>
@@ -332,11 +314,8 @@ window.EduCoreSettingsPro = {
     const d = this.data, t = d.tenant || {}, e = EC.esc;
     const clsOpts = (d.classes.length ? d.classes.map(c => c.class_name) : ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN']).map(c => `<option value="${e(c)}">Class: ${e(c)}</option>`).join('');
     return `
+      ${this.banner('Bulk Messaging & SMS Broadcast (যোগাযোগ কেন্দ্র)', 'অভিভাবক ও শিক্ষকদের কাছে জরুরি নোটিশ বা ফলাফলের বার্তা পাঠান', `<span class="badge badge-ok">SMS Balance: ${Number(t.sms_balance || 0)}</span>`)}
       <div class="ec-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
-          <div><h3>Bulk Messaging &amp; SMS Broadcast (যোগাযোগ কেন্দ্র)</h3><small style="color:var(--ec-muted)">অভিভাবক ও শিক্ষকদের কাছে জরুরি নোটিশ বা ফলাফলের বার্তা পাঠান।</small></div>
-          <span class="badge badge-ok">SMS Balance: ${Number(t.sms_balance || 0)}</span>
-        </div>
         <form onsubmit="EduCoreSettingsPro.sendSms(event)">
           <div class="ec-grid">
             <div><label>Target Audience</label><select name="targetGroup"><option>All Students &amp; Guardians</option><option>All Staff</option>${clsOpts}</select></div>
@@ -375,9 +354,8 @@ window.EduCoreSettingsPro = {
     try { perms = saved ? JSON.parse(saved.permissions_json || '{}') : {}; } catch {}
 
     return `
+      ${this.banner('Security R&P — Role & Permission Matrix (অ্যাক্সেস নিয়ন্ত্রণ)', 'প্রতিটি ইউজার রোলের জন্য অনুমোদিত কাজের তালিকা নির্ধারণ করুন')}
       <div class="ec-card">
-        <h3 style="margin-bottom:4px">Security R&amp;P — Role &amp; Permission Matrix (অ্যাক্সেস নিয়ন্ত্রণ)</h3>
-        <small style="color:var(--ec-muted);display:block;margin-bottom:14px">প্রতিটি ইউজার রোলের জন্য অনুমোদিত কাজের তালিকা নির্ধারণ করুন।</small>
         <div style="max-width:280px;margin-bottom:14px">
           <label>Select Role</label>
           <select onchange="EduCoreSettingsPro.permRole=this.value;EC.renderApp()">
@@ -387,7 +365,7 @@ window.EduCoreSettingsPro = {
         <form onsubmit="EduCoreSettingsPro.savePermissions(event)">
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:16px">
             ${permKeys.map(([k, lbl]) => `
-              <label class="chk" style="padding:10px;border:1px solid var(--ec-border);border-radius:6px;background:#FAFBFD;margin:0">
+              <label class="chk" style="padding:10px;border:1px solid var(--ec-border);border-radius:4px;background:#FAF8FB;margin:0">
                 <input type="checkbox" name="${k}" ${perms[k] ? 'checked' : ''}> <b>${lbl}</b>
               </label>`).join('')}
           </div>
