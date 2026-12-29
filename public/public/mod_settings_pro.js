@@ -36,9 +36,9 @@ window.EduCoreSettingsPro = {
       return `<div class="ec-card" style="border-left:4px solid var(--ec-danger)"><b>Settings Engine Notice:</b> ${EC.esc(this.data.error)}<div style="margin-top:8px"><button class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.data=null;EduCoreSettingsPro.ensure()">Retry</button></div></div>`;
     }
 
+    if (tab === 'cfg_institution') return this.viewInstitution();
     if (tab === 'cfg_classes') return this.viewClasses();
     if (tab === 'cfg_sections') return this.viewSections();
-    if (tab === 'cfg_institution') return this.viewInstitution();
     if (tab === 'cfg_common') return this.viewCommon();
     if (tab === 'cfg_staff_setup') return this.viewStaffSetup();
     if (tab === 'cfg_fee_setup') return this.viewFeeSetup();
@@ -49,69 +49,6 @@ window.EduCoreSettingsPro = {
     return this.viewCommon();
   },
 
-  viewClasses() {
-    const d = this.data, e = EC.esc;
-    return `
-      <div class="ec-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-          <div>
-            <h3>Add Class (শ্রেণি সেটআপ)</h3>
-            <small style="color:var(--ec-muted)">প্রতিষ্ঠানে চালু থাকা শ্রেণিসমূহ যোগ করুন—এগুলো ভর্তি, রুটিন, ও পরীক্ষার ফলাফলে স্বয়ংক্রিয়ভাবে দেখাবে।</small>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.addPresetClasses()">+ Load Standard Classes (SIX–TEN)</button>
-        </div>
-        <form onsubmit="EduCoreSettingsPro.addItem(event,'classes')" class="ec-grid" style="align-items:end">
-          <div><label>Class Name (শ্রেণি) *</label><input name="className" placeholder="e.g. SIX, SEVEN, EIGHT" required></div>
-          <div><label>Numeric Code</label><input name="numericCode" placeholder="e.g. 6"></div>
-          <div><label>Sort Order</label><input name="sortOrder" type="number" value="${d.classes.length + 1}"></div>
-          <div><button class="btn btn-primary" style="width:100%">+ Add Class</button></div>
-        </form>
-        <div class="ec-table-wrap">
-          <table>
-            <thead><tr><th>Order</th><th>Class Name</th><th>Code</th><th>Action</th></tr></thead>
-            <tbody>
-              ${d.classes.map(x => `<tr>
-                <td>${x.sort_order}</td>
-                <td><b>${e(x.class_name)}</b></td>
-                <td>${e(x.numeric_code || '-')}</td>
-                <td><button class="btn btn-danger btn-sm" onclick="EduCoreSettingsPro.delItem('classes','${x.id}')">Delete</button></td>
-              </tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--ec-muted);padding:18px">এখনো কোনো শ্রেণি যোগ করা হয়নি—উপর থেকে যোগ করুন বা Load Standard Classes চাপুন।</td></tr>'}
-            </tbody>
-          </table>
-        </div>
-      </div>`;
-  },
-
-  viewSections() {
-    const d = this.data, e = EC.esc;
-    return `
-      <div class="ec-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-          <div>
-            <h3>Add Section (শাখা সেটআপ)</h3>
-            <small style="color:var(--ec-muted)">শ্রেণির শাখা (যেমন: A, B, C বা Padma, Meghna) যোগ করুন।</small>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.addPresetSections()">+ Load Sections (A, B, C)</button>
-        </div>
-        <form onsubmit="EduCoreSettingsPro.addItem(event,'sections')" class="ec-grid" style="align-items:end">
-          <div><label>Section Name (শাখার নাম) *</label><input name="sectionName" placeholder="e.g. A, B, C, Golap" required></div>
-          <div><button class="btn btn-primary">+ Add Section</button></div>
-        </form>
-        <div class="ec-table-wrap">
-          <table>
-            <thead><tr><th>SL</th><th>Section Name</th><th>Action</th></tr></thead>
-            <tbody>
-              ${d.sections.map((x, idx) => `<tr>
-                <td>${idx + 1}</td>
-                <td><b>${e(x.section_name)}</b></td>
-                <td><button class="btn btn-danger btn-sm" onclick="EduCoreSettingsPro.delItem('sections','${x.id}')">Delete</button></td>
-              </tr>`).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--ec-muted);padding:18px">এখনো কোনো শাখা (Section) যোগ করা হয়নি।</td></tr>'}
-            </tbody>
-          </table>
-        </div>
-      </div>`;
-  },
-
   viewInstitution() {
     const t = this.data.tenant || {};
     const e = EC.esc;
@@ -119,7 +56,7 @@ window.EduCoreSettingsPro = {
       <div class="ec-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px">
           <div>
-            <h3>Institution Profile & Branding (প্রতিষ্ঠানের মূল তথ্য)</h3>
+            <h3>Institution Profile &amp; Branding (প্রতিষ্ঠানের মূল তথ্য)</h3>
             <small style="color:var(--ec-muted)">এই তথ্যগুলো ওয়েবসাইট, আইডি কার্ড, মার্কশিট ও প্রত্যয়নপত্রে স্বয়ংক্রিয়ভাবে ব্যবহৃত হয়।</small>
           </div>
           <a class="btn btn-outline btn-sm" target="_blank" href="/s/${e(t.subdomain)}">Public Site ↗</a>
@@ -145,6 +82,48 @@ window.EduCoreSettingsPro = {
       </div>`;
   },
 
+  viewClasses() {
+    const d = this.data, e = EC.esc;
+    return `
+      <div class="ec-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+          <div>
+            <h3>Add &amp; Manage Classes (শ্রেণি সেটআপ)</h3>
+            <small style="color:var(--ec-muted)">এখানে সেট করা ক্লাসগুলো ভর্তি, সাবজেক্ট সেটআপ, রুটিন ও পরীক্ষার ড্রপডাউনে স্বয়ংক্রিয়ভাবে দেখাবে।</small>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.seedDefaultClasses()">+ Load Default Classes (SIX–TEN)</button>
+        </div>
+        <form onsubmit="EduCoreSettingsPro.addItem(event,'classes')" class="ec-grid" style="align-items:end">
+          <div><label>Class Name (শ্রেণি) *</label><input name="className" placeholder="e.g. SIX, SEVEN, Class 6" required></div>
+          <div><label>Numeric Code</label><input name="numericCode" placeholder="e.g. 6"></div>
+          <div><label>Sort Order</label><input name="sortOrder" type="number" value="${d.classes.length + 1}"></div>
+          <div><button class="btn btn-primary" style="width:100%">+ Add Class</button></div>
+        </form>
+        <div class="ec-table-wrap"><table><thead><tr><th>Order</th><th>Class Name</th><th>Code</th><th>Action</th></tr></thead>
+        <tbody>${d.classes.map(x => `<tr><td>${x.sort_order}</td><td><b>${e(x.class_name)}</b></td><td>${e(x.numeric_code || '-')}</td><td><button class="btn btn-danger btn-sm" onclick="EduCoreSettingsPro.delItem('classes','${x.id}')">Delete</button></td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--ec-muted)">No classes configured yet. Click "Load Default Classes" above or add manually.</td></tr>'}</tbody></table></div>
+      </div>`;
+  },
+
+  viewSections() {
+    const d = this.data, e = EC.esc;
+    return `
+      <div class="ec-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+          <div>
+            <h3>Add &amp; Manage Sections (শাখা সেটআপ)</h3>
+            <small style="color:var(--ec-muted)">প্রতিষ্ঠানের সকল শাখা (A, B, C বা বাংলা নাম) এখান থেকে যোগ ও নিয়ন্ত্রণ করুন।</small>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.seedDefaultSections()">+ Load Default Sections (A, B, C, D)</button>
+        </div>
+        <form onsubmit="EduCoreSettingsPro.addItem(event,'sections')" class="ec-grid" style="align-items:end">
+          <div><label>Section Name (শাখা) *</label><input name="sectionName" placeholder="e.g. A, B, C, Padma" required></div>
+          <div><button class="btn btn-primary">+ Add Section</button></div>
+        </form>
+        <div class="ec-table-wrap"><table><thead><tr><th>SL</th><th>Section Name</th><th>Action</th></tr></thead>
+        <tbody>${d.sections.map((x, idx) => `<tr><td>${idx + 1}</td><td><b>${e(x.section_name)}</b></td><td><button class="btn btn-danger btn-sm" onclick="EduCoreSettingsPro.delItem('sections','${x.id}')">Delete</button></td></tr>`).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--ec-muted)">No sections added yet. Click "Load Default Sections" above or add manually.</td></tr>'}</tbody></table></div>
+      </div>`;
+  },
+
   viewCommon() {
     const d = this.data, e = EC.esc;
     const tabs = [
@@ -159,9 +138,6 @@ window.EduCoreSettingsPro = {
 
     if (this.subTab === 'classes') {
       body = `
-        <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
-          <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.addPresetClasses()">+ Load Standard Classes (SIX–TEN)</button>
-        </div>
         <form onsubmit="EduCoreSettingsPro.addItem(event,'classes')" class="ec-grid" style="align-items:end">
           <div><label>Class Name (শ্রেণি)</label><input name="className" placeholder="e.g. SIX or Class 6" required></div>
           <div><label>Numeric Code</label><input name="numericCode" placeholder="e.g. 6"></div>
@@ -172,9 +148,6 @@ window.EduCoreSettingsPro = {
         <tbody>${d.classes.map(x => `<tr><td>${x.sort_order}</td><td><b>${e(x.class_name)}</b></td><td>${e(x.numeric_code || '-')}</td><td><button class="btn btn-danger btn-sm" onclick="EduCoreSettingsPro.delItem('classes','${x.id}')">Delete</button></td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--ec-muted)">No classes configured yet.</td></tr>'}</tbody></table></div>`;
     } else if (this.subTab === 'sections') {
       body = `
-        <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
-          <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.addPresetSections()">+ Load Sections (A, B, C)</button>
-        </div>
         <form onsubmit="EduCoreSettingsPro.addItem(event,'sections')" class="ec-grid" style="align-items:end">
           <div><label>Section Name (শাখা)</label><input name="sectionName" placeholder="e.g. A, B, Padma" required></div>
           <div><button class="btn btn-primary">+ Add Section</button></div>
@@ -306,7 +279,7 @@ window.EduCoreSettingsPro = {
       <div class="ec-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
           <div>
-            <h3>Exam Publication & Board Control (পরীক্ষা প্রকাশনা নিয়ন্ত্রণ)</h3>
+            <h3>Exam Publication &amp; Board Control (পরীক্ষা প্রকাশনা নিয়ন্ত্রণ)</h3>
             <small style="color:var(--ec-muted)">পাবলিক ওয়েবসাইটে ফলাফল দেখা যাবে কি না এখান থেকে এক ক্লিকে নিয়ন্ত্রণ করুন।</small>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
@@ -317,7 +290,7 @@ window.EduCoreSettingsPro = {
       </div>
 
       <div class="ec-card">
-        <h3 style="margin-bottom:10px">Report & Admit Card Signatures (স্বাক্ষর সেটআপ)</h3>
+        <h3 style="margin-bottom:10px">Report &amp; Admit Card Signatures (স্বাক্ষর সেটআপ)</h3>
         <form onsubmit="EduCoreSettingsPro.addItem(event,'signatures')" class="ec-grid" style="align-items:end">
           <div><label>Role Title (পদবি)</label><select name="roleTitle"><option>Principal / Headmaster</option><option>Class Teacher</option><option>Exam Controller</option><option>Guardian</option></select></div>
           <div><label>Signer Name (স্বাক্ষরকারীর নাম)</label><input name="signerName" placeholder="e.g. Md. Abdul Karim" required></div>
@@ -330,8 +303,8 @@ window.EduCoreSettingsPro = {
 
       <div class="ec-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-          <h3>Configured Subjects & Mark Structures (${d.structures.length})</h3>
-          <button class="btn btn-outline btn-sm" onclick="goTab('exams')">Open Subject Builder →</button>
+          <h3>Configured Subjects &amp; Mark Structures (${d.structures.length})</h3>
+          <button class="btn btn-outline btn-sm" onclick="goTab('suite_subj_setup')">Open Subject Setup →</button>
         </div>
         <div class="ec-table-wrap"><table><thead><tr><th>Class</th><th>Subject</th><th>Code</th><th>Full Marks</th><th>Pass Marks</th><th>Role</th></tr></thead>
         <tbody>${d.structures.map(st => `<tr><td><b>${e(st.class_name)}</b></td><td>${e(st.subject_name)}</td><td>${e(st.subject_code||'-')}</td><td>${st.total_full_marks}</td><td>${st.total_pass_marks}</td><td><span class="badge badge-ok">${e(st.subject_role)}</span></td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--ec-muted)">No subjects configured yet.</td></tr>'}</tbody></table></div>
@@ -342,7 +315,7 @@ window.EduCoreSettingsPro = {
     const d = this.data, e = EC.esc;
     return `
       <div class="ec-card">
-        <h3 style="margin-bottom:10px">Academic Calendar & Holidays (একাডেমিক ক্যালেন্ডার ও ছুটির তালিকা)</h3>
+        <h3 style="margin-bottom:10px">Academic Calendar &amp; Holidays (একাডেমিক ক্যালেন্ডার ও ছুটির তালিকা)</h3>
         <form onsubmit="EduCoreSettingsPro.addItem(event,'calendar')" class="ec-grid" style="align-items:end">
           <div><label>Event / Holiday Title</label><input name="title" placeholder="e.g. Eid-ul-Fitr Holiday / Annual Sports" required></div>
           <div><label>Type</label><select name="eventType"><option>Academic</option><option>Holiday</option><option>Examination</option><option>Cultural Event</option></select></div>
@@ -361,12 +334,12 @@ window.EduCoreSettingsPro = {
     return `
       <div class="ec-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
-          <div><h3>Bulk Messaging & SMS Broadcast (যোগাযোগ কেন্দ্র)</h3><small style="color:var(--ec-muted)">অভিভাবক ও শিক্ষকদের কাছে জরুরি নোটিশ বা ফলাফলের বার্তা পাঠান।</small></div>
+          <div><h3>Bulk Messaging &amp; SMS Broadcast (যোগাযোগ কেন্দ্র)</h3><small style="color:var(--ec-muted)">অভিভাবক ও শিক্ষকদের কাছে জরুরি নোটিশ বা ফলাফলের বার্তা পাঠান।</small></div>
           <span class="badge badge-ok">SMS Balance: ${Number(t.sms_balance || 0)}</span>
         </div>
         <form onsubmit="EduCoreSettingsPro.sendSms(event)">
           <div class="ec-grid">
-            <div><label>Target Audience</label><select name="targetGroup"><option>All Students & Guardians</option><option>All Staff</option>${clsOpts}</select></div>
+            <div><label>Target Audience</label><select name="targetGroup"><option>All Students &amp; Guardians</option><option>All Staff</option>${clsOpts}</select></div>
             <div><label>Quick Template</label><select onchange="if(this.value)document.getElementById('smsMsgBox').value=this.value"><option value="">-- Choose Template --</option><option value="প্রিয় অভিভাবক, আগামীকাল বিদ্যালয় যথাসময়ে চলবে।">সাধারণ নোটিশ</option><option value="প্রিয় অভিভাবক, আপনার সন্তানের পরীক্ষার ফলাফল প্রকাশিত হয়েছে। ওয়েবসাইট থেকে ফলাফল দেখুন।">ফলাফল প্রকাশ</option><option value="প্রিয় অভিভাবক, অনুগ্রহ করে চলতি মাসের বেতন পরিশোধ করার জন্য অনুরোধ করা হলো।">বেতন রিমাইন্ডার</option></select></div>
           </div>
           <label>Message Text</label>
@@ -403,7 +376,7 @@ window.EduCoreSettingsPro = {
 
     return `
       <div class="ec-card">
-        <h3 style="margin-bottom:4px">Security R&P — Role & Permission Matrix (অ্যাক্সেস নিয়ন্ত্রণ)</h3>
+        <h3 style="margin-bottom:4px">Security R&amp;P — Role &amp; Permission Matrix (অ্যাক্সেস নিয়ন্ত্রণ)</h3>
         <small style="color:var(--ec-muted);display:block;margin-bottom:14px">প্রতিটি ইউজার রোলের জন্য অনুমোদিত কাজের তালিকা নির্ধারণ করুন।</small>
         <div style="max-width:280px;margin-bottom:14px">
           <label>Select Role</label>
@@ -423,30 +396,32 @@ window.EduCoreSettingsPro = {
       </div>`;
   },
 
-  async addPresetClasses() {
-    const existing = new Set((this.data.classes || []).map(x => String(x.class_name).toUpperCase()));
-    const presets = [['SIX', '6', 1], ['SEVEN', '7', 2], ['EIGHT', '8', 3], ['NINE', '9', 4], ['TEN', '10', 5]];
-    let added = 0;
-    for (const [className, numericCode, sortOrder] of presets) {
-      if (existing.has(className)) continue;
-      await EC.api('/api/settings-pro/item/classes', { method: 'POST', body: JSON.stringify({ className, numericCode, sortOrder }) });
-      added++;
-    }
-    this.toast(added ? `${added}টি শ্রেণি যোগ হয়েছে!` : 'সব শ্রেণি আগেই যোগ করা আছে।');
-    await this.reload();
+  async seedDefaultClasses() {
+    const existing = new Set((this.data?.classes || []).map(x => String(x.class_name).toUpperCase()));
+    const defaults = [['SIX', '6', 1], ['SEVEN', '7', 2], ['EIGHT', '8', 3], ['NINE', '9', 4], ['TEN', '10', 5]];
+    const missing = defaults.filter(([name]) => !existing.has(name));
+    if (!missing.length) return this.toast('All default classes already exist');
+    try {
+      for (const [className, numericCode, sortOrder] of missing) {
+        await EC.api('/api/settings-pro/item/classes', { method: 'POST', body: JSON.stringify({ className, numericCode, sortOrder }) });
+      }
+      this.toast(`Added ${missing.length} default classes!`);
+      await this.reload();
+    } catch (err) { this.toast(err.message, 'err'); }
   },
 
-  async addPresetSections() {
-    const existing = new Set((this.data.sections || []).map(x => String(x.section_name).toUpperCase()));
-    const presets = ['A', 'B', 'C'];
-    let added = 0;
-    for (const sectionName of presets) {
-      if (existing.has(sectionName)) continue;
-      await EC.api('/api/settings-pro/item/sections', { method: 'POST', body: JSON.stringify({ sectionName }) });
-      added++;
-    }
-    this.toast(added ? `${added}টি শাখা যোগ হয়েছে!` : 'A, B, C আগেই যোগ করা আছে।');
-    await this.reload();
+  async seedDefaultSections() {
+    const existing = new Set((this.data?.sections || []).map(x => String(x.section_name).toUpperCase()));
+    const defaults = ['A', 'B', 'C', 'D'];
+    const missing = defaults.filter(name => !existing.has(name));
+    if (!missing.length) return this.toast('All default sections already exist');
+    try {
+      for (const sectionName of missing) {
+        await EC.api('/api/settings-pro/item/sections', { method: 'POST', body: JSON.stringify({ sectionName }) });
+      }
+      this.toast(`Added ${missing.length} default sections!`);
+      await this.reload();
+    } catch (err) { this.toast(err.message, 'err'); }
   },
 
   async saveInstitution(e) {
