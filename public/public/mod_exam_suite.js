@@ -13,7 +13,9 @@ window.EduCoreExamSuite = {
   marksDraftComps: [],
   fourthData: null,
   fourthClass: 'NINE',
+  fourthGroup: 'All',
   fourthSession: '2026',
+  onlyFourthOpted: false,
   customSubjMode: false,
 
   toast(msg, isErr = false) {
@@ -35,9 +37,15 @@ window.EduCoreExamSuite = {
     }
   },
 
-  getClassSubjects(cls) {
+  getClassSubjects(cls, grp = 'All') {
+    const gNorm = String(grp || 'All').trim().toLowerCase();
     const configured = (this.meta?.structures || [])
-      .filter(s => s.class_name === cls)
+      .filter(s => {
+        if (s.class_name !== cls) return false;
+        if (!gNorm || gNorm === 'all') return true;
+        const sg = String(s.group_name || 'All').trim().toLowerCase();
+        return sg === 'all' || sg === gNorm;
+      })
       .sort((a, b) => Number(a.serial_no || 1) - Number(b.serial_no || 1))
       .map(s => s.subject_name);
     const master = (this.meta?.masterSubjects || []).map(m => m.subject_name);
@@ -47,7 +55,7 @@ window.EduCoreExamSuite = {
   },
 
   syncDefaultMarksSubject() {
-    const { configured, others } = this.getClassSubjects(this.f.className);
+    const { configured, others } = this.getClassSubjects(this.f.className, this.f.groupName);
     const all = [...configured, ...others];
     if (configured.length && !configured.includes(this.f.subjectName)) {
       this.f.subjectName = configured[0];
@@ -92,19 +100,20 @@ window.EduCoreExamSuite = {
 
   banner(title, sub, pill, accent = 'var(--ec-navy)') {
     const { esc } = window.EC;
-    return `<div class="ec-card" style="background:linear-gradient(120deg,#FFFFFF 0%,var(--ec-side-active) 100%);border:1px solid var(--ec-border);border-left:4px solid ${accent};display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:14px 18px">
+    return `<div class="ec-card" style="background:linear-gradient(120deg,#FFFFFF 0%,var(--ec-side-active) 100%);border:1px solid var(--ec-border);border-left:4px solid ${accent};border-radius:0 0 14px 0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:14px 18px">
       <div><h3 style="margin:0;font-size:17px;color:var(--ec-plum-ink)">${esc(title)}</h3><small style="color:var(--ec-muted)">${esc(sub)}</small></div>
       ${pill ? `<span class="badge badge-ok" style="background:#FFF;border:1px solid var(--ec-border);color:var(--ec-plum-ink);padding:4px 11px">${esc(pill)}</span>` : ''}
     </div>`;
   },
 
   classOpts(sel) {
-    const cls = Array.from(new Set([...(this.meta.masterClasses || []), ...(this.meta.classes || []).map(c => c.class_name), 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'].filter(Boolean)));
+    const cfgCls = Array.from(new Set([...(this.meta.masterClasses || []), ...(this.meta.classes || []).map(c => c.class_name)].filter(Boolean)));
+    const cls = cfgCls.length ? cfgCls : ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR'];
     return cls.map(c => `<option value="${window.EC.esc(c)}" ${c === sel ? 'selected' : ''}>${window.EC.esc(c)}</option>`).join('');
   },
 
   groupOpts(sel, includeAll = true) {
-    const grps = Array.from(new Set([...(includeAll ? ['All'] : []), ...(this.meta.masterGroups || []), 'GENERAL', 'General', 'Science', 'Business', 'Humanities'].filter(Boolean)));
+    const grps = Array.from(new Set([...(includeAll ? ['All'] : []), ...(this.meta.masterGroups || []), 'General', 'Science', 'Humanities', 'Business Studies'].filter(Boolean)));
     return grps.map(g => `<option value="${window.EC.esc(g)}" ${g === sel ? 'selected' : ''}>${window.EC.esc(g)}</option>`).join('');
   },
 
@@ -120,7 +129,7 @@ window.EduCoreExamSuite = {
     return !is68;
   },
 
-  // 1. CLASS BY SUBJECT SETUP
+  // 1. CLASS & GROUP WISE SUBJECT SETUP
   renderSubjectSetup() {
     const { esc } = window.EC;
     const master = this.meta.masterSubjects || [];
@@ -133,16 +142,17 @@ window.EduCoreExamSuite = {
     const levels = [['All', 'All Subjects'], ['MPO68', 'Class 6–8 (MPO Books)'], ['SSC', 'Class 9–10'], ['HSC', 'Class 11–12']];
 
     return `
-      ${this.banner('Class By Subject Setup', `${this.draftSubjects.length} selected · ${master.length} subjects available`, `${this.draftSubjects.length} in table`)}
+      ${this.banner('Class & Group Wise Subject Setup', `${this.setupClass} (${this.setupGroup}) • ${this.draftSubjects.length} selected`, `${this.draftSubjects.length} in table`)}
 
       <div class="ec-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
-          <div><b>Available Subjects</b><br><small style="color:var(--ec-muted)">Tick the subjects this class and group take</small></div>
+          <div><b>Available Subjects</b><br><small style="color:var(--ec-muted)">গ্রুপ অনুযায়ী বিষয় ও ৪র্থ বিষয় টিক দিন</small></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.selectMpo68Preset()">+ Select Class 6–8 MPO Books</button>
-            <input style="width:200px" placeholder="Search subject or code..." value="${esc(this.subjSearch)}" oninput="EduCoreExamSuite.subjSearch=this.value;window.EC.renderApp()">
+            <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.selectMpo68Preset()">+ Class 6–8 MPO</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.selectFourthPreset()">+ ৪র্থ বিষয় (কৃষি/গার্হস্থ্য/উচ্চতর গণিত)</button>
+            <input style="width:190px" placeholder="Search subject or code..." value="${esc(this.subjSearch)}" oninput="EduCoreExamSuite.subjSearch=this.value;window.EC.renderApp()">
             <form onsubmit="EduCoreExamSuite.addMasterSubject(event)" style="display:flex;gap:6px">
-              <input name="subjectName" placeholder="Custom subject..." required style="width:140px">
+              <input name="subjectName" placeholder="Custom subject..." required style="width:135px">
               <input name="subjectCode" placeholder="Code" style="width:65px">
               <button class="btn btn-outline btn-sm" type="submit">+ Add</button>
             </form>
@@ -151,7 +161,7 @@ window.EduCoreExamSuite = {
         <div class="tabs-bar" style="margin-bottom:10px;padding-bottom:8px">
           ${levels.map(([k, lbl]) => `<button type="button" class="btn btn-sm ${this.subjLevelFilter===k?'btn-primary':'btn-outline'}" onclick="EduCoreExamSuite.subjLevelFilter='${k}';window.EC.renderApp()">${lbl}</button>`).join('')}
         </div>
-        <div style="max-height:290px;overflow-y:auto;border:1px solid var(--ec-border);border-radius:4px;padding:12px;background:#FAF8FB;display:grid;grid-template-columns:repeat(auto-fill,minmax(275px,1fr));gap:8px 16px">
+        <div style="max-height:280px;overflow-y:auto;border:1px solid var(--ec-border);border-radius:4px;padding:12px;background:#FAF8FB;display:grid;grid-template-columns:repeat(auto-fill,minmax(275px,1fr));gap:8px 16px">
           ${filteredMaster.map(ms => {
             const checked = selectedNames.has(String(ms.subject_name).toLowerCase());
             return `<label class="chk" style="margin:0;padding:5px 7px;border-radius:3px;cursor:pointer;background:${checked?'var(--ec-side-active)':'transparent'};border:1px solid ${checked?'var(--ec-navy)':'transparent'}">
@@ -164,11 +174,11 @@ window.EduCoreExamSuite = {
 
       <div class="ec-card">
         <div style="display:flex;justify-content:space-between;align-items:end;flex-wrap:wrap;gap:10px;margin-bottom:12px">
-          <div><b>Class Wise Subject Setting</b><br><small style="color:var(--ec-muted)">Type, serial and merge code per subject</small></div>
+          <div><b>Class &amp; Group Wise Subject Setting</b><br><small style="color:var(--ec-muted)">ক্লাস এবং গ্রুপ সিলেক্ট করে Compulsory / 4th Subject সেভ করুন</small></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
-            <div><label>CLASS NAME</label><select style="width:auto;min-width:130px" onchange="EduCoreExamSuite.setupClass=this.value">${this.classOpts(this.setupClass)}</select></div>
-            <div><label>GROUP NAME</label><select style="width:auto;min-width:120px" onchange="EduCoreExamSuite.setupGroup=this.value">${this.groupOpts(this.setupGroup, true)}</select></div>
-            <button class="btn btn-primary btn-sm" onclick="EduCoreExamSuite.loadDraftFromMeta();window.EC.renderApp()">Get Data</button>
+            <div><label>CLASS NAME</label><select style="width:auto;min-width:130px" onchange="EduCoreExamSuite.setupClass=this.value;EduCoreExamSuite.loadDraftFromMeta();window.EC.renderApp()">${this.classOpts(this.setupClass)}</select></div>
+            <div><label>GROUP NAME</label><select style="width:auto;min-width:130px" onchange="EduCoreExamSuite.setupGroup=this.value;EduCoreExamSuite.loadDraftFromMeta();window.EC.renderApp()">${this.groupOpts(this.setupGroup, true)}</select></div>
+            <button class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.loadDraftFromMeta();window.EC.renderApp()">Refresh Data</button>
           </div>
         </div>
 
@@ -180,7 +190,7 @@ window.EduCoreExamSuite = {
                 <td>${i + 1}</td>
                 <td><b>${esc(d.subjectName)}</b> ${d.subjectCode ? `<small style="color:var(--ec-muted)">(${esc(d.subjectCode)})</small>` : ''}</td>
                 <td>
-                  <select style="width:auto;min-width:135px" onchange="EduCoreExamSuite.draftSubjects[${i}].subjectRole=this.value">
+                  <select style="width:auto;min-width:140px" onchange="EduCoreExamSuite.draftSubjects[${i}].subjectRole=this.value">
                     <option value="compulsory" ${d.subjectRole==='compulsory'?'selected':''}>Compulsory</option>
                     <option value="fourth" ${d.subjectRole==='fourth'?'selected':''}>4th / Optional</option>
                     <option value="selective" ${d.subjectRole==='selective'?'selected':''}>Selective</option>
@@ -189,13 +199,13 @@ window.EduCoreExamSuite = {
                 <td><input type="number" style="width:72px" value="${d.serialNo}" onchange="EduCoreExamSuite.draftSubjects[${i}].serialNo=Number(this.value)"></td>
                 <td><input style="width:95px" placeholder="e.g. 101" value="${esc(d.mergeCode)}" onchange="EduCoreExamSuite.draftSubjects[${i}].mergeCode=this.value"></td>
                 <td><button type="button" class="btn btn-danger btn-sm" onclick="EduCoreExamSuite.removeDraftSubj(${i})">Remove</button></td>
-              </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--ec-muted);padding:24px">No subjects selected — tick subjects above or click Get Data.</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--ec-muted);padding:24px">No subjects selected — tick subjects above.</td></tr>'}
             </tbody>
           </table>
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;flex-wrap:wrap;gap:8px">
-          <small style="color:var(--ec-muted)">Total <b>${this.draftSubjects.length}</b> subjects</small>
+          <small style="color:var(--ec-muted)">Saving for: <b>${esc(this.setupClass)}</b> → Group: <b>${esc(this.setupGroup)}</b> (${this.draftSubjects.length} subjects)</small>
           <div style="display:flex;gap:8px">
             <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.draftSubjects=[];window.EC.renderApp()">Clear Table</button>
             <button type="button" class="btn btn-primary btn-sm" onclick="EduCoreExamSuite.saveSubjectSetup()">Save Subject Setup</button>
@@ -209,14 +219,14 @@ window.EduCoreExamSuite = {
     const { esc } = window.EC, all = this.meta.structures || [];
     const list = this.viewClassFilter === 'All' ? all : all.filter(s => s.class_name === this.viewClassFilter);
     return `
-      ${this.banner('Subject Setup View', 'সকল শ্রেণিতে সেটকৃত বিষয়, সিরিয়াল, মার্জ ও নম্বরের তালিকা', `${list.length} subjects`)}
+      ${this.banner('Subject Setup View', 'সকল শ্রেণি ও গ্রুপে সেটকৃত বিষয়, সিরিয়াল, মার্জ ও নম্বরের তালিকা', `${list.length} subjects`)}
       <div class="ec-card" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">
         <div><label>Filter by Class</label><select style="width:auto" onchange="EduCoreExamSuite.viewClassFilter=this.value;window.EC.renderApp()"><option value="All">All Classes</option>${this.classOpts(this.viewClassFilter)}</select></div>
         <button class="btn btn-primary btn-sm" onclick="goTab('suite_subj_setup')">+ Setup Subjects</button>
       </div>
       <div class="ec-card"><div class="ec-table-wrap"><table><thead><tr><th>SL</th><th>Class</th><th>Group</th><th>Subject</th><th>Code</th><th>Type</th><th>Serial</th><th>Merge</th><th>Marks (Full/Pass)</th><th>Del</th></tr></thead><tbody>
         ${list.map((s, i) => `<tr>
-          <td>${i + 1}</td><td><b>${esc(s.class_name)}</b></td><td>${esc(s.group_name||'All')}</td>
+          <td>${i + 1}</td><td><b>${esc(s.class_name)}</b></td><td><span class="badge badge-ok">${esc(s.group_name||'All')}</span></td>
           <td><b>${esc(s.subject_name)}</b></td><td>${esc(s.subject_code||'-')}</td>
           <td><span class="badge ${s.subject_role==='fourth'?'badge-warn':'badge-ok'}">${esc(s.subject_role||'compulsory')}</span></td>
           <td>${s.serial_no||1}</td><td>${esc(s.merge_code||'-')}</td>
@@ -258,13 +268,13 @@ window.EduCoreExamSuite = {
       <div class="ec-card">
         <label>Select Configured Subject</label>
         <select onchange="EduCoreExamSuite.pickMarksStruct(this.value);window.EC.renderApp()">
-          ${structs.map(s => `<option value="${s.id}" ${s.id===this.marksEditStructId?'selected':''}>${esc(s.class_name)} — ${esc(s.subject_name)} (${s.total_full_marks}/${s.total_pass_marks})</option>`).join('') || '<option value="">No subjects setup yet</option>'}
+          ${structs.map(s => `<option value="${s.id}" ${s.id===this.marksEditStructId?'selected':''}>${esc(s.class_name)} [${esc(s.group_name||'All')}] — ${esc(s.subject_name)} (${s.total_full_marks}/${s.total_pass_marks})</option>`).join('') || '<option value="">No subjects setup yet</option>'}
         </select>
       </div>
       ${active ? `
         <div class="ec-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
-            <b>Components for ${esc(active.class_name)} — ${esc(active.subject_name)}</b>
+            <b>Components for ${esc(active.class_name)} (${esc(active.group_name||'All')}) — ${esc(active.subject_name)}</b>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               ${codes.map(cd => `<button type="button" class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.addCompRow('${esc(cd.code_key)}','${esc(cd.code_key)}',${cd.default_full},${cd.default_pass})">+ ${esc(cd.code_key)}</button>`).join('')}
             </div>
@@ -286,34 +296,51 @@ window.EduCoreExamSuite = {
         </div>` : ''}`;
   },
 
-  // 5. SET 4TH SUBJECT PER STUDENT
+  // 5. SET 4TH SUBJECT PER STUDENT (কৃষি / গার্হস্থ্য / উচ্চতর গণিত ইত্যাদি)
   renderFourthSubject() {
     const { esc } = window.EC, fd = this.fourthData;
     const sessions = Array.from(new Set([...(this.meta.sessions || []).map(x => x.session_name), '2026', '2027']));
+    const extra4th = ['Agriculture Studies (কৃষিশিক্ষা)', 'Home Science (গার্হস্থ্য বিজ্ঞান)', 'Higher Mathematics (উচ্চতর গণিত)'];
+    const all4thOpts = fd ? Array.from(new Set([...(fd.subjects || []), ...extra4th])) : [];
+    const grpNorm = String(this.fourthGroup || 'All').toLowerCase();
+    const visibleStudents = fd ? (fd.students || []).filter(st => grpNorm === 'all' || String(st.group_name || 'General').toLowerCase() === grpNorm) : [];
+
+    const summaryCounts = {};
+    if (fd) {
+      visibleStudents.forEach(st => {
+        const picked = fd.assignments[st.id] || 'Not Set';
+        summaryCounts[picked] = (summaryCounts[picked] || 0) + 1;
+      });
+    }
+
     return `
-      ${this.banner('Set 4th / Optional Subject', 'শ্রেণি অনুযায়ী শিক্ষার্থীদের ৪র্থ বিষয় নির্ধারণ করুন')}
+      ${this.banner('Set 4th / Optional Subject (কৃষি, গার্হস্থ্য, উচ্চতর গণিত)', 'গ্রুপ ও শিক্ষার্থী অনুযায়ী কে কোন ৪র্থ বিষয় নিবে তা নির্ধারণ করুন — মার্ক ইনপুট ও মার্কশীটে এটি স্বয়ংক্রিয়ভাবে ব্যবহৃত হবে')}
       <div class="ec-card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
         <div><label>Class</label><select onchange="EduCoreExamSuite.fourthClass=this.value">${this.classOpts(this.fourthClass)}</select></div>
+        <div><label>Group</label><select onchange="EduCoreExamSuite.fourthGroup=this.value;window.EC.renderApp()">${this.groupOpts(this.fourthGroup, true)}</select></div>
         <div><label>Session</label><select onchange="EduCoreExamSuite.fourthSession=this.value">${sessions.map(y => `<option ${this.fourthSession===y?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
         <button class="btn btn-primary btn-sm" onclick="EduCoreExamSuite.loadFourthSubjects()">Get Students</button>
       </div>
       ${fd ? `
         <div class="ec-card">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+            ${Object.entries(summaryCounts).map(([subj, cnt]) => `<span class="badge ${subj==='Not Set'?'badge-warn':'badge-ok'}">${esc(subj)}: ${cnt} জন</span>`).join('')}
+          </div>
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
-            <div style="display:flex;gap:8px;align-items:center">
-              <select id="bulk4thSel" style="width:auto"><option value="">-- Bulk Assign All --</option>${fd.subjects.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select>
-              <button class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.applyBulk4th()">Apply All</button>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <select id="bulk4thSel" style="width:auto"><option value="">-- Bulk Assign Visible (${visibleStudents.length}) --</option>${all4thOpts.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join('')}</select>
+              <button class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.applyBulk4th()">Apply to Listed</button>
             </div>
             <button class="btn btn-primary btn-sm" onclick="EduCoreExamSuite.saveFourthSubjects()">Save 4th Subjects</button>
           </div>
           <div class="ec-table-wrap"><table><thead><tr><th>Roll</th><th>ID</th><th>Student Name</th><th>Group</th><th>4th / Optional Subject</th></tr></thead><tbody>
-            ${fd.students.map((st) => `<tr>
-              <td><b>${st.roll}</b></td><td>${esc(st.student_uid)}</td><td><b>${esc(st.name)}</b></td><td>${esc(st.group_name)}</td>
-              <td><select onchange="EduCoreExamSuite.fourthData.assignments['${st.id}']=this.value">
+            ${visibleStudents.map((st) => `<tr>
+              <td><b>${st.roll}</b></td><td>${esc(st.student_uid)}</td><td><b>${esc(st.name)}</b></td><td><span class="badge badge-ok">${esc(st.group_name||'General')}</span></td>
+              <td><select onchange="EduCoreExamSuite.fourthData.assignments['${st.id}']=this.value;window.EC.renderApp()">
                 <option value="">-- None --</option>
-                ${fd.subjects.map(sb => `<option value="${esc(sb)}" ${fd.assignments[st.id]===sb?'selected':''}>${esc(sb)}</option>`).join('')}
+                ${all4thOpts.map(sb => `<option value="${esc(sb)}" ${fd.assignments[st.id]===sb?'selected':''}>${esc(sb)}</option>`).join('')}
               </select></td>
-            </tr>`).join('') || '<tr><td colspan="5">No students in this class.</td></tr>'}
+            </tr>`).join('') || '<tr><td colspan="5">No students in this class/group.</td></tr>'}
           </tbody></table></div>
         </div>` : ''}`;
   },
@@ -329,29 +356,30 @@ window.EduCoreExamSuite = {
     return { total: rows.length, abs, pass, fail };
   },
 
-  // 6. MARKS INPUT WITH AUTO CLASS-SUBJECT DROPDOWN
+  // 6. MARKS INPUT WITH GROUP & 4TH SUBJECT AWARENESS
   renderMarksInput() {
     const { esc } = window.EC, f = this.f, sh = this.sheet;
     const locked = sh && (sh.exam.is_published || sh.exam.is_locked);
-    const { configured, others } = this.getClassSubjects(f.className);
+    const { configured, others } = this.getClassSubjects(f.className, f.groupName);
     const examsList = Array.from(new Set([...(this.meta.exams || []).map(e => e.exam_name), 'Annual Examination', 'Half Yearly Examination', 'Pre-Test Examination', 'Test Examination', 'Model Test', 'Class Test'].filter(Boolean)));
     const sessionsList = Array.from(new Set([...(this.meta.sessions || []).map(s => s.session_name), '2026', '2027', '2025-2026', '2026-2027']));
     const st = sh ? this.computeSheetStats() : null;
+    const isFourthSubj = sh?.structure?.subject_role === 'fourth';
 
     return `
-      ${this.banner('Marks Input (নম্বর এন্ট্রি)', 'ক্লাস বাছাই করলেই ওই ক্লাসের বিষয়গুলো অটো আসবে — যেকোনো বিষয় সিলেক্ট করে নম্বর দিন', sh ? `${sh.rows.length} students loaded` : 'Select Class, Subject & Click Load Sheet')}
+      ${this.banner('Marks Input (নম্বর এন্ট্রি)', 'ক্লাস ও গ্রুপ বাছাই করলে ওই গ্রুপের বিষয়গুলো অটো আসবে — ৪র্থ বিষয়ের ক্ষেত্রে শিক্ষার্থীর ৪র্থ বিষয় মিলিয়ে নম্বর দিন', sh ? `${sh.rows.length} students loaded` : 'Select Class, Group, Subject & Load Sheet')}
       <div class="ec-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-          <div><b>Marks Sheet Selector</b><br><small style="color:var(--ec-muted)">${configured.length ? `${esc(f.className)}-এর ${configured.length}টি বিষয় সেট করা আছে` : 'সাবজেক্ট সেটআপ না থাকলেও নিচের সব বিষয় থেকে বাছাই করা যাবে'}</small></div>
+          <div><b>Marks Sheet Selector</b><br><small style="color:var(--ec-muted)">${configured.length ? `${esc(f.className)} (${esc(f.groupName)})-এর ${configured.length}টি বিষয় সেট করা আছে` : 'সাবজেক্ট সেটআপ না থাকলেও নিচের সব বিষয় থেকে বাছাই করা যাবে'}</small></div>
           <button class="btn btn-primary" onclick="EduCoreExamSuite.loadMarksSheet()">Load Marks Sheet</button>
         </div>
         <div class="ec-grid">
           <div><label>Class *</label><select onchange="EduCoreExamSuite.onMarksClassChange(this.value)">${this.classOpts(f.className)}</select></div>
-          <div><label>Group</label><select onchange="EduCoreExamSuite.f.groupName=this.value;EduCoreExamSuite.sheet=null">${this.groupOpts(f.groupName, true)}</select></div>
+          <div><label>Group</label><select onchange="EduCoreExamSuite.onMarksGroupChange(this.value)">${this.groupOpts(f.groupName, true)}</select></div>
           <div><label>Section</label><select onchange="EduCoreExamSuite.f.section=this.value;EduCoreExamSuite.sheet=null"><option value="All">All</option><option ${f.section==='A'?'selected':''}>A</option><option ${f.section==='B'?'selected':''}>B</option><option ${f.section==='C'?'selected':''}>C</option></select></div>
           <div><label>Shift</label><select onchange="EduCoreExamSuite.f.shift=this.value;EduCoreExamSuite.sheet=null"><option>All Shifts</option><option>Morning</option><option>Day</option></select></div>
           <div style="grid-column:span 1">
-            <label>Subject * (অটো ড্রপডাউন)</label>
+            <label>Subject * (গ্রুপ ওয়াইজ ড্রপডাউন)</label>
             ${this.customSubjMode ? `
               <div style="display:flex;gap:4px">
                 <input value="${esc(f.subjectName)}" placeholder="Custom subject..." onchange="EduCoreExamSuite.f.subjectName=this.value">
@@ -359,7 +387,7 @@ window.EduCoreExamSuite = {
               </div>
             ` : `
               <select onchange="EduCoreExamSuite.onMarksSubjChange(this.value)">
-                ${configured.length ? `<optgroup label="Configured for ${esc(f.className)}">${configured.map(x => `<option value="${esc(x)}" ${f.subjectName===x?'selected':''}>${esc(x)}</option>`).join('')}</optgroup>` : ''}
+                ${configured.length ? `<optgroup label="Configured for ${esc(f.className)} (${esc(f.groupName)})">${configured.map(x => `<option value="${esc(x)}" ${f.subjectName===x?'selected':''}>${esc(x)}</option>`).join('')}</optgroup>` : ''}
                 ${others.length ? `<optgroup label="All Other Subjects &amp; Books">${others.map(x => `<option value="${esc(x)}" ${f.subjectName===x?'selected':''}>${esc(x)}</option>`).join('')}</optgroup>` : ''}
                 <option value="__CUSTOM__">+ Type Custom Subject Name...</option>
               </select>
@@ -375,16 +403,27 @@ window.EduCoreExamSuite = {
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
             <div>
               <b>${esc(sh.structure.subject_name)} — ${esc(sh.exam.exam_name)} (${esc(sh.exam.class_name)})</b>
+              ${isFourthSubj ? `<span class="badge badge-warn" style="margin-left:6px">4th / Optional Subject</span>` : ''}
               <div id="esStats" style="font-size:12px;color:var(--ec-muted);margin-top:2px">Total: <b>${st.total}</b> • Pass: <b style="color:var(--ec-success)">${st.pass}</b> • Fail: <b style="color:var(--ec-danger)">${st.fail}</b> • Absent: <b style="color:var(--ec-warn)">${st.abs}</b></div>
             </div>
-            <div style="display:flex;gap:6px"><button class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.printSheet(true)">Blank</button><button class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.printSheet(false)">Print</button>${!locked ? `<button class="btn btn-primary btn-sm" onclick="EduCoreExamSuite.saveMarks()">Save Marks</button>` : ''}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              ${isFourthSubj ? `<label class="chk" style="margin:0"><input type="checkbox" ${this.onlyFourthOpted?'checked':''} onchange="EduCoreExamSuite.onlyFourthOpted=this.checked;window.EC.renderApp()"> শুধু এই ৪র্থ বিষয়ধারী দেখাও</label>` : ''}
+              <button class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.printSheet(true)">Blank</button>
+              <button class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.printSheet(false)">Print</button>
+              ${!locked ? `<button class="btn btn-primary btn-sm" onclick="EduCoreExamSuite.saveMarks()">Save Marks</button>` : ''}
+            </div>
           </div>
           <div id="esErr" style="display:none;background:#FFF1F2;border:1px solid #FECDD3;color:var(--ec-danger);padding:8px 12px;border-radius:4px;margin-bottom:10px;font-weight:600"></div>
-          <div class="ec-table-wrap"><table><thead><tr><th>Student Name</th><th>Student ID</th><th>Class</th><th>Roll</th><th>Subject</th><th>Full</th>${sh.components.map(c=>`<th>${esc(c.component_label)} (${c.full_marks}/${c.pass_marks})</th>`).join('')}<th>Total (${sh.paper.full_marks})</th><th>Grade</th><th>GPA</th><th>Absent</th></tr></thead><tbody>
-            ${sh.rows.map((r, i) => `<tr><td><b>${esc(r.studentName)}</b></td><td>${esc(r.studentUid)}</td><td>${esc(r.className)}</td><td>${r.roll}</td><td>${esc(sh.structure.subject_name)}</td><td>${sh.paper.full_marks}</td>
+          <div class="ec-table-wrap"><table><thead><tr><th>Student Name</th><th>Student ID</th><th>Class / Group</th><th>Roll</th><th>4th Subject</th><th>Full</th>${sh.components.map(c=>`<th>${esc(c.component_label)} (${c.full_marks}/${c.pass_marks})</th>`).join('')}<th>Total (${sh.paper.full_marks})</th><th>Grade</th><th>GPA</th><th>Absent</th></tr></thead><tbody>
+            ${sh.rows.map((r, i) => {
+              const opted4 = r.fourthSubject || r.fourth_subject || '';
+              const matches4th = !opted4 || opted4.toLowerCase() === String(sh.structure.subject_name || '').toLowerCase();
+              if (isFourthSubj && this.onlyFourthOpted && opted4 && !matches4th) return '';
+              return `<tr style="${isFourthSubj && opted4 && !matches4th ? 'opacity:.55;background:#FAFAFA' : ''}"><td><b>${esc(r.studentName)}</b></td><td>${esc(r.studentUid)}</td><td>${esc(r.className)} <small style="color:var(--ec-muted)">(${esc(r.groupName||r.group_name||'General')})</small></td><td>${r.roll}</td><td>${opted4 ? `<span class="badge ${matches4th?'badge-ok':'badge-warn'}">${esc(opted4)}</span>` : '<small style="color:var(--ec-muted)">-</small>'}</td><td>${sh.paper.full_marks}</td>
               ${sh.components.map(c => { const v = Number(r.marks?.[c.component_key] || 0); return `<td><input class="sheet-input" data-es-i="${i}" data-es-k="${esc(c.component_key)}" type="number" min="0" max="${c.full_marks}" value="${r.isAbsent ? 0 : v}" ${(locked || r.isAbsent) ? 'disabled' : ''} oninput="EduCoreExamSuite.onCell(${i},'${esc(c.component_key)}',this.value,${c.full_marks},this)" onkeydown="EduCoreExamSuite.onCellKey(event,${i},'${esc(c.component_key)}')"></td>`; }).join('')}
               <td id="es-tot-${i}"><b>${r.isAbsent ? 0 : r.total}</b></td><td id="es-grd-${i}"><span class="badge ${r.isAbsent?'badge-warn':r.grade==='F'?'badge-err':'badge-ok'}">${r.isAbsent ? 'A' : esc(r.grade)}</span></td><td id="es-gpa-${i}">${r.isAbsent ? '0.0' : Number(r.gpa).toFixed(1)}</td>
-              <td><input type="checkbox" style="width:auto" ${r.isAbsent ? 'checked' : ''} ${locked ? 'disabled' : ''} onchange="EduCoreExamSuite.onAbs(${i},this.checked)"></td></tr>`).join('') || '<tr><td colspan="12">No active students found in this class/section.</td></tr>'}
+              <td><input type="checkbox" style="width:auto" ${r.isAbsent ? 'checked' : ''} ${locked ? 'disabled' : ''} onchange="EduCoreExamSuite.onAbs(${i},this.checked)"></td></tr>`;
+            }).join('') || '<tr><td colspan="12">No active students found in this class/section.</td></tr>'}
           </tbody></table></div>
         </div>` : ''}`;
   },
@@ -416,7 +455,7 @@ window.EduCoreExamSuite = {
   },
 
   renderDeleteSubject() {
-    const { configured, others } = this.getClassSubjects(this.f.className);
+    const { configured, others } = this.getClassSubjects(this.f.className, this.f.groupName);
     const allSubjs = [...configured, ...others];
     return `${this.banner('Exam Delete By Subject Wise', 'Safely remove entered marks of a specific subject', 'Audit Logged', 'var(--ec-danger)')}
       <div class="ec-card"><form onsubmit="EduCoreExamSuite.deleteSubjectMarks(event)" class="ec-grid">
@@ -476,6 +515,7 @@ window.EduCoreExamSuite = {
     return `${this.banner(titles[tab] || 'Exam Report', 'Official Board-Standard Examination Reports', rd ? `${rd.rows.length} students` : 'Filter & Generate')}
       <div class="ec-card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
         <div><label>Class</label><select onchange="EduCoreExamSuite.f.className=this.value">${this.classOpts(f.className)}</select></div>
+        <div><label>Group</label><select onchange="EduCoreExamSuite.f.groupName=this.value">${this.groupOpts(f.groupName, true)}</select></div>
         <div><label>Exam</label><select onchange="EduCoreExamSuite.f.examName=this.value"><option ${f.examName==='Annual Examination'?'selected':''}>Annual Examination</option><option ${f.examName==='Half Yearly Examination'?'selected':''}>Half Yearly Examination</option><option>Pre-Test Examination</option><option>Test Examination</option></select></div>
         <div><label>Year</label><input style="width:85px" value="${esc(f.year)}" onchange="EduCoreExamSuite.f.year=this.value"></div>
         <div><label>Section</label><input style="width:75px" value="${esc(f.section)}" onchange="EduCoreExamSuite.f.section=this.value"></div>
@@ -491,7 +531,26 @@ window.EduCoreExamSuite = {
     if (tab === 'suite_rep_pct') return hdr + `<div class="ec-kpi-grid"><div class="ec-card"><div class="ec-kpi-label">Total</div><div class="ec-kpi-val">${rd.summary.total}</div></div><div class="ec-card"><div class="ec-kpi-label">Pass</div><div class="ec-kpi-val" style="color:var(--ec-success)">${rd.summary.passCount}</div></div><div class="ec-card"><div class="ec-kpi-label">Fail</div><div class="ec-kpi-val" style="color:var(--ec-danger)">${rd.summary.failCount}</div></div><div class="ec-card"><div class="ec-kpi-label">Absent</div><div class="ec-kpi-val">${rd.summary.absCount}</div></div><div class="ec-card"><div class="ec-kpi-label">Pass %</div><div class="ec-kpi-val">${rd.summary.passPct}%</div></div></div>`;
     if (tab === 'suite_rep_subj') return hdr + `<table><thead><tr><th>Subject</th><th>Appeared</th><th>Passed</th><th>Failed</th><th>Absent</th><th>Highest</th><th>Average</th><th>Pass %</th></tr></thead><tbody>${rd.subjectStats.map(s=>`<tr><td><b>${esc(s.subject)}</b></td><td>${s.total}</td><td>${s.pass}</td><td>${s.fail}</td><td>${s.absent}</td><td>${s.highest}</td><td>${s.avg}</td><td><b>${s.passPct}%</b></td></tr>`).join('')}</tbody></table>`;
     if (tab === 'suite_rep_grade') return hdr + `<table><thead><tr><th>Letter Grade</th><th>A+</th><th>A</th><th>A-</th><th>B</th><th>C</th><th>D</th><th>F</th><th>Absent (A)</th></tr></thead><tbody><tr><td><b>Student Count</b></td><td>${rd.gradeCounts['A+']}</td><td>${rd.gradeCounts.A}</td><td>${rd.gradeCounts['A-']}</td><td>${rd.gradeCounts.B}</td><td>${rd.gradeCounts.C}</td><td>${rd.gradeCounts.D}</td><td>${rd.gradeCounts.F}</td><td>${rd.gradeCounts.A_ABS}</td></tr></tbody></table>`;
-    if (tab === 'suite_rep_single') return hdr + rd.rows.map(r => `<div style="border:1px solid var(--ec-border);padding:14px;margin-bottom:14px;page-break-inside:avoid"><b>Roll: ${r.roll} | ${esc(r.name)}</b> (GPA: <b>${r.finalGpa.toFixed(2)}</b>, Grade: <b>${esc(r.letterGrade)}</b>, Merit: ${r.meritPosition || '-'})<table style="margin-top:6px"><thead><tr><th>Subject</th><th>Marks</th><th>Grade</th><th>GPA</th><th>Status</th></tr></thead><tbody>${rd.subjects.map(s=>{const x=r.subjects[s.id];return `<tr><td>${esc(s.subject_name)}</td><td>${x?.status==='Absent'?'A':(x?.total??'-')}</td><td>${esc(x?.grade||'-')}</td><td>${x?.gpa??'-'}</td><td>${esc(x?.failReason||x?.status||'-')}</td></tr>`;}).join('')}</tbody></table></div>`).join('');
+    if (tab === 'suite_rep_single') {
+      return hdr + rd.rows.map(r => {
+        const stu4th = r.fourthSubject || r.fourth_subject || '';
+        const stuGrp = r.groupName || r.group_name || 'General';
+        return `<div style="border:1.5px solid var(--ec-navy);border-radius:0 0 12px 0;padding:15px;margin-bottom:16px;page-break-inside:avoid">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--ec-border)">
+            <div><b>Roll: ${r.roll} | ${esc(r.name)}</b> <small style="color:var(--ec-muted)">(${esc(stuGrp)})</small>${stu4th ? ` • <small>4th: <b>${esc(stu4th)}</b></small>` : ''}</div>
+            <div>GPA: <b>${r.finalGpa.toFixed(2)}</b> • Grade: <b>${esc(r.letterGrade)}</b> • Merit: <b>${r.meritPosition || '-'}</b></div>
+          </div>
+          <table style="margin-top:4px"><thead><tr><th>Subject</th><th>Marks</th><th>Grade</th><th>GPA</th><th>Status</th></tr></thead><tbody>
+            ${rd.subjects.map(s => {
+              const x = r.subjects[s.id];
+              const is4thRow = s.subject_role === 'fourth' || x?.isFourth || (stu4th && stu4th.toLowerCase() === String(s.subject_name).toLowerCase());
+              if (is4thRow && (!x || !x.entered) && (!stu4th || stu4th.toLowerCase() !== String(s.subject_name).toLowerCase())) return '';
+              return `<tr><td>${esc(s.subject_name)} ${is4thRow ? '<span class="badge badge-warn">4th</span>' : ''}</td><td>${x?.status==='Absent'?'A':(x?.total??'-')}</td><td>${esc(x?.grade||'-')}</td><td>${x?.gpa??'-'}</td><td>${esc(x?.failReason||x?.status||'-')}</td></tr>`;
+            }).join('')}
+          </tbody></table>
+        </div>`;
+      }).join('');
+    }
     let rows = rd.rows; if (tab === 'suite_rep_merit') rows = rows.filter(r => r.status === 'Pass');
     const isSplit = tab === 'suite_rep_tab2', isGpa = tab === 'suite_rep_tab3', isLand = tab === 'suite_rep_tab4';
     return (isLand ? `<style>@page{size:A4 landscape;margin:8mm}</style>` : '') + hdr + `<div class="ec-table-wrap"><table><thead><tr><th>Pos</th><th>Roll</th><th>Name</th>${tab!=='suite_rep_merit'&&tab!=='suite_rep_pf'?rd.subjects.map(s=>`<th>${esc(s.subject_name)}</th>`).join(''):''}<th>Total</th><th>GPA</th><th>Grade</th><th>Status</th></tr></thead><tbody>
@@ -501,6 +560,14 @@ window.EduCoreExamSuite = {
 
   onMarksClassChange(cls) {
     this.f.className = cls;
+    this.sheet = null;
+    this.customSubjMode = false;
+    this.syncDefaultMarksSubject();
+    window.EC.renderApp();
+  },
+
+  onMarksGroupChange(grp) {
+    this.f.groupName = grp;
     this.sheet = null;
     this.customSubjMode = false;
     this.syncDefaultMarksSubject();
@@ -543,6 +610,21 @@ window.EduCoreExamSuite = {
     window.EC.renderApp();
   },
 
+  selectFourthPreset() {
+    const fourthOpts = [
+      ['Agriculture Studies (কৃষিশিক্ষা)', '134', 'fourth', ''],
+      ['Home Science (গার্হস্থ্য বিজ্ঞান)', '151', 'fourth', ''],
+      ['Higher Mathematics (উচ্চতর গণিত)', '126', 'fourth', '']
+    ];
+    for (const [subjectName, subjectCode, subjectRole, mergeCode] of fourthOpts) {
+      if (!this.draftSubjects.some(d => d.subjectName.toLowerCase() === subjectName.toLowerCase())) {
+        this.draftSubjects.push({ subjectName, subjectCode, subjectRole, serialNo: this.draftSubjects.length + 1, mergeCode });
+      }
+    }
+    this.toast('৪র্থ বিষয় অপশন (কৃষি, গার্হস্থ্য, উচ্চতর গণিত) টেবিলে যোগ হয়েছে!');
+    window.EC.renderApp();
+  },
+
   toggleDraftSubj(subjectName, subjectCode, ck) {
     if (ck) {
       if (!this.draftSubjects.some(d => d.subjectName.toLowerCase() === subjectName.toLowerCase())) {
@@ -568,7 +650,7 @@ window.EduCoreExamSuite = {
         method: 'POST',
         body: JSON.stringify({ className: this.setupClass, groupName: this.setupGroup, items: this.draftSubjects })
       });
-      this.toast(`Saved ${r.count} subjects for ${this.setupClass}!`);
+      this.toast(`Saved ${r.count} subjects for ${this.setupClass} (${this.setupGroup})!`);
       this.meta = null; await this.ensureMeta(); window.EC.renderApp();
     } catch (err) { this.toast(err.message, true); }
   },
@@ -621,7 +703,12 @@ window.EduCoreExamSuite = {
   applyBulk4th() {
     const val = document.getElementById('bulk4thSel').value;
     if (!val || !this.fourthData) return;
-    this.fourthData.students.forEach(st => { this.fourthData.assignments[st.id] = val; });
+    const grpNorm = String(this.fourthGroup || 'All').toLowerCase();
+    this.fourthData.students.forEach(st => {
+      if (grpNorm === 'all' || String(st.group_name || 'General').toLowerCase() === grpNorm) {
+        this.fourthData.assignments[st.id] = val;
+      }
+    });
     window.EC.renderApp();
   },
   async saveFourthSubjects() {
