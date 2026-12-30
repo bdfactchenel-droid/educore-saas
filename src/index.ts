@@ -22,7 +22,7 @@ const DEFAULT_RULES: GradeRule[] = [
   { min: 0, max: 32, grade: 'F', gpa: 0.0 }
 ];
 const DEFAULT_FEATURES: Record<string, number> = { admissions: 1, attendance: 1, diary: 1, accounts: 1, exams: 1, hr: 1, cms: 1, lms: 1 };
-const STANDARD_SESSIONS = ['2024', '2025', '2026', '2027', '2028', '2026-2027', '2027-2028'];
+const STANDARD_SESSIONS = ['2024', '2025', '2026', '2027', '2028', '2025-2026', '2026-2027', '2027-2028'];
 const DEFAULT_MAINT_TITLE = 'সিস্টেম আপডেটের কাজ চলছে';
 const DEFAULT_MAINT_MSG = 'দুঃখিত! নতুন ফিচার ও সিস্টেম উন্নয়নের কাজ চলমান থাকায় অ্যাপ এবং ওয়েবসাইট সাময়িকভাবে বন্ধ রয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।';
 const isAdmin = (r: string) => ['super_admin', 'institution_admin', 'school_admin', 'principal', 'vice_principal'].includes(r);
@@ -134,6 +134,12 @@ async function getPlatformState(db: D1Database) {
   }
 }
 
+async function ensureExtraSchema(db: D1Database) {
+  await db.prepare("ALTER TABLE notices ADD COLUMN category TEXT DEFAULT 'বিজ্ঞপ্তি'").run().catch(() => {});
+  await db.prepare("ALTER TABLE notices ADD COLUMN body TEXT DEFAULT ''").run().catch(() => {});
+  await db.prepare("ALTER TABLE academic_sessions ADD COLUMN section_label TEXT DEFAULT ''").run().catch(() => {});
+}
+
 async function ensureAcademicTables(db: D1Database) {
   const stmts = [
     `CREATE TABLE IF NOT EXISTS question_bank (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, class_name TEXT NOT NULL, subject_name TEXT NOT NULL, chapter TEXT DEFAULT '', topic TEXT DEFAULT '', q_type TEXT NOT NULL, difficulty TEXT DEFAULT 'Medium', question_text TEXT NOT NULL, options_json TEXT DEFAULT '[]', correct_answer TEXT DEFAULT '', marks REAL DEFAULT 1, tags TEXT DEFAULT '', created_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
@@ -151,6 +157,7 @@ async function ensureAcademicTables(db: D1Database) {
 
 async function ensureDefaultSessions(db: D1Database, tid: string) {
   try {
+    await ensureExtraSchema(db);
     const { results } = await db.prepare('SELECT session_name, is_current FROM academic_sessions WHERE tenant_id = ?').bind(tid).all<any>();
     const existing = new Set((results || []).map((r: any) => String(r.session_name)));
     const hasCurrent = (results || []).some((r: any) => Number(r.is_current) === 1);
@@ -294,7 +301,7 @@ app.post('/api/super/tenants', requireAuth, async (c) => {
     c.env.DB.prepare('INSERT INTO tenants (id, name, subdomain, eiin, phone, address, plan_name, monthly_fee, expires_at, features_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(tid, name, cleanSub, eiin || '', phone || '', address || '', planName || 'Pro Monthly', Number(monthlyFee || 2500), exp, JSON.stringify(DEFAULT_FEATURES)),
     c.env.DB.prepare("INSERT INTO users (id, tenant_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?, 'institution_admin')").bind(crypto.randomUUID(), tid, adminName, adminEmail.trim().toLowerCase(), await hashPassword(adminPassword, c.env.JWT_SECRET)),
     c.env.DB.prepare("INSERT INTO branches (id, tenant_id, name, code, is_main) VALUES ('main', ?, 'Main Campus', 'MAIN', 1)").bind(tid),
-    ...STANDARD_SESSIONS.map(s => c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), tid, s, s === '2026' ? 1 : 0)),
+    ...STANDARD_SESSIONS.map(s => c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), tid, s, ['2026', '2026-2027', '2025-2026'].includes(s) ? 1 : 0)),
     c.env.DB.prepare('INSERT INTO notices (id, tenant_id, title, published_date) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), tid, `${name} — Online Portal Active`, new Date().toISOString().slice(0, 10))
   ]);
   return c.json({ success: true, tenantId: tid, subdomain: cleanSub });
@@ -789,7 +796,26 @@ app.post('/api/school/diaries', requireAuth, async (c) => { const { className, s
 app.post('/api/school/fees', requireAuth, async (c) => { const tid = c.get('user').tenantId, { studentUid, studentName, feeMonth, amount, paymentMethod } = await c.req.json(), rno = 'INV-' + Math.floor(100000 + Math.random() * 900000); await c.env.DB.batch([c.env.DB.prepare('INSERT INTO fee_invoices (id, tenant_id, receipt_no, student_uid, student_name, fee_month, amount, payment_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), tid, rno, studentUid || 'CASH', studentName, feeMonth, Number(amount), paymentMethod), c.env.DB.prepare("INSERT INTO ledger_entries (id, tenant_id, entry_type, category, description, amount, entry_date) VALUES (?, ?, 'Income', 'Student Fee', ?, ?, ?)").bind(crypto.randomUUID(), tid, `${studentName} (${feeMonth})`, Number(amount), new Date().toISOString().slice(0, 10))]); return c.json({ success: true, receiptNo: rno }); });
 app.post('/api/school/ledger', requireAuth, async (c) => { const { entryType, category, description, amount, entryDate } = await c.req.json(); await c.env.DB.prepare('INSERT INTO ledger_entries (id, tenant_id, entry_type, category, description, amount, entry_date) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), c.get('user').tenantId, entryType, category, description, Number(amount), entryDate).run(); return c.json({ success: true }); });
 app.patch('/api/school/settings', requireAuth, async (c) => { const { motto, principalName, principalMsg, brandColor, phone, resultPublished } = await c.req.json(); await c.env.DB.prepare('UPDATE tenants SET motto = COALESCE(?, motto), principal_name = COALESCE(?, principal_name), principal_msg = COALESCE(?, principal_msg), brand_color = COALESCE(?, brand_color), phone = COALESCE(?, phone), result_published = COALESCE(?, result_published) WHERE id = ?').bind(motto ?? null, principalName ?? null, principalMsg ?? null, brandColor ?? null, phone ?? null, resultPublished ?? null, c.get('user').tenantId).run(); return c.json({ success: true }); });
-app.post('/api/school/notices', requireAuth, async (c) => { const { title } = await c.req.json(); await c.env.DB.prepare('INSERT INTO notices (id, tenant_id, title, published_date) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), c.get('user').tenantId, title, new Date().toISOString().slice(0, 10)).run(); return c.json({ success: true }); });
+
+// Rich News & Notices (supports category & detailed body)
+app.post('/api/school/notices', requireAuth, async (c) => {
+  const u = c.get('user');
+  if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  await ensureExtraSchema(c.env.DB);
+  const { title, category, body, publishedDate } = await c.req.json();
+  if (!String(title || '').trim()) return c.json({ error: 'শিরোনাম লিখুন।' }, 400);
+  await c.env.DB.prepare('INSERT INTO notices (id, tenant_id, title, category, body, published_date) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), u.tenantId, String(title).trim(), String(category || 'সংবাদ').trim(), String(body || '').trim(), publishedDate || new Date().toISOString().slice(0, 10))
+    .run();
+  return c.json({ success: true });
+});
+app.delete('/api/school/notices/:id', requireAuth, async (c) => {
+  const u = c.get('user');
+  if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  await c.env.DB.prepare('DELETE FROM notices WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId).run();
+  return c.json({ success: true });
+});
+
 app.post('/api/school/routines', requireAuth, async (c) => { const tid = c.get('user').tenantId, { className, dayName, timeSlot, subject, teacherName } = await c.req.json(); if (await c.env.DB.prepare('SELECT id FROM routines WHERE tenant_id = ? AND day_name = ? AND time_slot = ? AND teacher_name = ?').bind(tid, dayName, timeSlot, teacherName).first()) return c.json({ error: `Clash: ${teacherName} busy` }, 409); await c.env.DB.prepare('INSERT INTO routines (id, tenant_id, class_name, day_name, time_slot, subject, teacher_name) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), tid, className, dayName, timeSlot, subject, teacherName).run(); return c.json({ success: true }); });
 app.post('/api/school/staff', requireAuth, async (c) => { const { name, designation, phone, basicSalary } = await c.req.json(); await c.env.DB.prepare('INSERT INTO staff (id, tenant_id, name, designation, phone, basic_salary) VALUES (?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), c.get('user').tenantId, name, designation, phone, Number(basicSalary)).run(); return c.json({ success: true }); });
 app.post('/api/school/staff/:id/pay', requireAuth, async (c) => { const tid = c.get('user').tenantId, { month } = await c.req.json(), st = await c.env.DB.prepare('SELECT * FROM staff WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), tid).first<any>(); if (!st) return c.json({ error: 'Not found' }, 404); await c.env.DB.batch([c.env.DB.prepare('UPDATE staff SET last_paid_month = ? WHERE id = ?').bind(month, st.id), c.env.DB.prepare("INSERT INTO ledger_entries (id, tenant_id, entry_type, category, description, amount, entry_date) VALUES (?, ?, 'Expense', 'Staff Payroll', ?, ?, ?)").bind(crypto.randomUUID(), tid, `Salary: ${st.name} (${month})`, st.basic_salary, new Date().toISOString().slice(0, 10))]); return c.json({ success: true }); });
@@ -817,6 +843,8 @@ app.delete('/api/school/web-blocks/:id', requireAuth, async (c) => {
   await c.env.DB.prepare('DELETE FROM custom_web_blocks WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId).run();
   return c.json({ success: true });
 });
+
+// Multi-Active Sessions Support (for School + Inter 1st Year + Inter 2nd Year simultaneously)
 app.get('/api/school/sessions', requireAuth, async (c) => {
   const u = c.get('user'); if (!u.tenantId) return c.json({ error: 'Forbidden' }, 403);
   await ensureDefaultSessions(c.env.DB, u.tenantId);
@@ -825,20 +853,26 @@ app.get('/api/school/sessions', requireAuth, async (c) => {
 });
 app.post('/api/school/sessions', requireAuth, async (c) => {
   const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
-  const { sessionName, makeCurrent } = await c.req.json(), clean = String(sessionName || '').trim();
+  await ensureExtraSchema(c.env.DB);
+  const { sessionName, sectionLabel, makeCurrent, exclusive } = await c.req.json(), clean = String(sessionName || '').trim();
   if (!clean) return c.json({ error: 'Session name required' }, 400);
-  if (makeCurrent) await c.env.DB.prepare('UPDATE academic_sessions SET is_current = 0 WHERE tenant_id = ?').bind(u.tenantId).run();
+  if (makeCurrent && exclusive) await c.env.DB.prepare('UPDATE academic_sessions SET is_current = 0 WHERE tenant_id = ?').bind(u.tenantId).run();
   const id = crypto.randomUUID();
-  await c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, ?)').bind(id, u.tenantId, clean, makeCurrent ? 1 : 0).run();
+  await c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, section_label, is_current) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, u.tenantId, clean, String(sectionLabel || '').trim(), makeCurrent ? 1 : 0).run();
   return c.json({ success: true, id });
 });
 app.patch('/api/school/sessions/:id/activate', requireAuth, async (c) => {
   const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
-  await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE academic_sessions SET is_current = 0 WHERE tenant_id = ?').bind(u.tenantId),
-    c.env.DB.prepare('UPDATE academic_sessions SET is_current = 1 WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId)
-  ]);
-  return c.json({ success: true });
+  const body = await c.req.json().catch(() => ({}));
+  const row = await c.env.DB.prepare('SELECT is_current FROM academic_sessions WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId).first<any>();
+  if (!row) return c.json({ error: 'Session not found' }, 404);
+  const nextVal = typeof body.active === 'number' ? (body.active ? 1 : 0) : (Number(row.is_current) === 1 ? 0 : 1);
+  if (body.exclusive && nextVal === 1) {
+    await c.env.DB.prepare('UPDATE academic_sessions SET is_current = 0 WHERE tenant_id = ?').bind(u.tenantId).run();
+  }
+  await c.env.DB.prepare('UPDATE academic_sessions SET is_current = ? WHERE id = ? AND tenant_id = ?').bind(nextVal, c.req.param('id'), u.tenantId).run();
+  return c.json({ success: true, is_current: nextVal });
 });
 
 // ---------- MODULAR API ROUTES ----------
@@ -884,16 +918,51 @@ app.get('/api/public/:sub/result', async (c) => {
   const t = await c.env.DB.prepare('SELECT id, name, result_published FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
   if (!t) return c.json({ error: 'Not found' }, 404);
   if (!t.result_published) return c.json({ error: 'Results locked.' }, 403);
-  const roll = Number(c.req.query('roll')), cls = String(c.req.query('class') || '').trim();
-  let { results } = await c.env.DB.prepare('SELECT s.roll, s.name as student_name, st.subject_name as subject, c.total_obtained as obtained_marks, c.grade, c.gpa FROM combined_subject_results c JOIN students s ON c.student_id = s.id JOIN exam_mark_structures st ON c.structure_id = st.id WHERE c.tenant_id = ? AND s.roll = ? AND s.class_name = ?').bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
+
+  const roll = Number(c.req.query('roll'));
+  const cls = String(c.req.query('class') || '').trim();
+  const examFilter = String(c.req.query('exam') || '').trim();
+
+  let { results } = await c.env.DB.prepare(
+    `SELECT s.roll, s.student_uid, s.name as student_name, st.subject_name as subject,
+            c.total_obtained as obtained_marks, c.total_full as full_marks, c.grade, c.gpa,
+            COALESCE(e.exam_name, 'Annual Examination') as exam_name, c.exam_id
+     FROM combined_subject_results c
+     JOIN students s ON c.student_id = s.id
+     JOIN exam_mark_structures st ON c.structure_id = st.id
+     LEFT JOIN exams e ON c.exam_id = e.id
+     WHERE c.tenant_id = ? AND s.roll = ? AND s.class_name = ? ${examFilter ? 'AND e.exam_name = ?' : ''}
+     ORDER BY e.rowid DESC, COALESCE(st.serial_no, 1) ASC`
+  ).bind(...(examFilter ? [t.id, roll, cls, examFilter] : [t.id, roll, cls])).all<any>().catch(() => ({ results: [] }));
+
   if (!results.length) {
-    const single = await c.env.DB.prepare('SELECT s.roll, s.name as student_name, st.subject_name as subject, r.total_obtained as obtained_marks, r.grade, r.gpa FROM subject_result_records r JOIN students s ON r.student_id = s.id JOIN exam_mark_structures st ON r.structure_id = st.id WHERE r.tenant_id = ? AND s.roll = ? AND s.class_name = ?').bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
+    const single = await c.env.DB.prepare(
+      `SELECT s.roll, s.student_uid, s.name as student_name, st.subject_name as subject,
+              r.total_obtained as obtained_marks, r.total_full as full_marks, r.grade, r.gpa,
+              COALESCE(e.exam_name, 'Annual Examination') as exam_name, r.exam_id
+       FROM subject_result_records r
+       JOIN students s ON r.student_id = s.id
+       JOIN exam_mark_structures st ON r.structure_id = st.id
+       LEFT JOIN exams e ON r.exam_id = e.id
+       WHERE r.tenant_id = ? AND s.roll = ? AND s.class_name = ? ${examFilter ? 'AND e.exam_name = ?' : ''}
+       ORDER BY e.rowid DESC, COALESCE(st.serial_no, 1) ASC`
+    ).bind(...(examFilter ? [t.id, roll, cls, examFilter] : [t.id, roll, cls])).all<any>().catch(() => ({ results: [] }));
     results = single.results;
   }
+
   if (!results.length) {
-    const legacy = await c.env.DB.prepare('SELECT roll, student_name, subject, obtained_marks, grade, gpa FROM exam_marks WHERE tenant_id = ? AND roll = ? AND class_name = ?').bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
+    const legacy = await c.env.DB.prepare(
+      `SELECT roll, '' as student_uid, student_name, subject, obtained_marks, full_marks, grade, gpa, exam_name
+       FROM exam_marks WHERE tenant_id = ? AND roll = ? AND class_name = ? ${examFilter ? 'AND exam_name = ?' : ''}`
+    ).bind(...(examFilter ? [t.id, roll, cls, examFilter] : [t.id, roll, cls])).all<any>().catch(() => ({ results: [] }));
     results = legacy.results;
   }
+
+  if (!examFilter && results.length > 1 && results[0]?.exam_id) {
+    const latestExamId = results[0].exam_id;
+    results = results.filter((r: any) => !r.exam_id || r.exam_id === latestExamId);
+  }
+
   return c.json({ school: t.name, results });
 });
 app.route('/', pwaIconsApp);
