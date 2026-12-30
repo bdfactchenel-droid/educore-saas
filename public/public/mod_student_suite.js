@@ -235,7 +235,6 @@ window.EduCoreStudentSuite = {
     return '';
   },
 
-  // Unified Collegiate Plum Header Banner
   banner(title, sub, rightHtml = '', accent = 'var(--ec-navy)') {
     const { esc } = window.EC;
     return `<div class="ec-card" style="background:linear-gradient(120deg,#FFFFFF 0%,var(--ec-side-active) 100%);border:1px solid var(--ec-border);border-left:4px solid ${accent};display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:15px 20px">
@@ -280,7 +279,6 @@ window.EduCoreStudentSuite = {
     else this.reloadList();
   },
 
-  // 1. ADD NEW STUDENT
   renderAdd() {
     const { esc } = window.EC, d = this.data;
     const classes = d.masterClasses?.length ? d.masterClasses : ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR'];
@@ -391,7 +389,6 @@ window.EduCoreStudentSuite = {
       </div>`;
   },
 
-  // 2. UPDATE STUDENT BASIC INFO
   renderBasicUpdate() {
     const { esc } = window.EC;
     const q = this.basicSearch.trim().toLowerCase();
@@ -422,7 +419,6 @@ window.EduCoreStudentSuite = {
       </div>`;
   },
 
-  // 3. STUDENT PROFILE UPDATE (Tap Name directly on mobile to Edit)
   renderProfileUpdate() {
     const { esc } = window.EC;
     const pq = this.profSearch.trim().toLowerCase();
@@ -577,7 +573,6 @@ window.EduCoreStudentSuite = {
       </div>`;
   },
 
-  // 4. EXCEL / CSV IMPORT WITH NEW/UPDATE BADGE
   renderExcel() {
     const { esc } = window.EC, d = this.data;
     const classes = d.masterClasses?.length ? d.masterClasses : ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR'];
@@ -641,7 +636,6 @@ window.EduCoreStudentSuite = {
       </div>`;
   },
 
-  // 5. UPLOAD PHOTO
   renderPhotos() {
     const { esc } = window.EC, list = this.data.students;
     return `
@@ -657,7 +651,6 @@ window.EduCoreStudentSuite = {
       </div>`;
   },
 
-  // 6. MIGRATE STUDENT
   renderMigrate() {
     const d = this.data, list = d.students, { esc } = window.EC;
     const classes = d.masterClasses?.length ? d.masterClasses : ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'Graduated'];
@@ -674,7 +667,6 @@ window.EduCoreStudentSuite = {
       ${this.pickTable(list)}`;
   },
 
-  // 7. PROTECTED SAFE DELETE + SCHOOL TRASH + AUTO BACKUP VAULT
   renderDelete() {
     const d = this.data, list = d.students, delList = d.deletedStudents || [], backups = d.autoBackups || [], { esc } = window.EC;
     const tabs = [
@@ -752,7 +744,7 @@ window.EduCoreStudentSuite = {
     </tbody></table></div>`;
   },
 
-  // 8. ALL 16 STUDENT REPORTS
+  // 8. ALL 16 STUDENT REPORTS (With Ceremonial Official Testimonial, TC & Prottoyon Design)
   renderReportShell(tab) {
     const { esc } = window.EC, r = this.rep, stds = r.students, t = r.tenant;
     const titles = {
@@ -780,12 +772,29 @@ window.EduCoreStudentSuite = {
     else if (tab === 'ss_rep_tclist') body = hdr + `<table><thead><tr><th>Cert Code</th><th>Student</th><th>Class</th><th>Roll</th><th>Issue Date</th><th>Verify</th></tr></thead><tbody>${r.tcList.map(x=>`<tr><td><b>${esc(x.cert_code)}</b></td><td>${esc(x.student_name)}</td><td>${esc(x.class_name)}</td><td>${x.roll}</td><td>${esc(x.issue_date)}</td><td><a target="_blank" href="/verify/${esc(x.cert_code)}">Verify</a></td></tr>`).join('') || '<tr><td colspan="6">No TCs issued yet.</td></tr>'}</tbody></table>`;
     else {
       const docType = tab === 'ss_rep_tc' ? 'Transfer Certificate' : tab === 'ss_rep_testimonial' ? 'Testimonial' : 'Prottoyon Potro';
+      const boards = ['Sylhet', 'Dhaka', 'Cumilla', 'Rajshahi', 'Chattogram', 'Jashore', 'Dinajpur', 'Barishal', 'Mymensingh', 'Madrasah', 'Technical'];
       return `
-        ${this.banner(titles[tab], 'Generate, Save to Registry & Print with QR Code')}
-        <div class="ec-card"><form onsubmit="EduCoreStudentSuite.issueAndPrintDoc(event,'${docType}')"><div class="ec-grid">
-          <div><label>Student</label><select name="studentId">${stds.map(s=>`<option value="${s.id}">#${s.roll} ${esc(s.name)} (${esc(s.class_name)})</option>`).join('')}</select></div>
-          ${tab==='ss_rep_testimonial'?`<div><label>Board Roll</label><input name="boardRoll"></div><div><label>Board Reg</label><input name="boardReg"></div><div><label>GPA</label><input name="gpa" placeholder="5.00"></div>`:`<div><label>Reason / Remarks</label><input name="reason" value="অধ্যয়নরত নিয়মিত শিক্ষার্থী / Good Moral Character"></div>`}
-        </div><button class="btn btn-primary" type="submit">Issue &amp; Print ${docType}</button></form></div>`;
+        ${this.banner(titles[tab], 'Generate, Save to Registry & Print Official QR-Verified Document')}
+        <div class="ec-card">
+          <form onsubmit="EduCoreStudentSuite.issueAndPrintDoc(event,'${docType}')">
+            <div class="ec-grid">
+              <div><label>Student *</label><select name="studentId">${stds.map(s=>`<option value="${s.id}">#${s.roll} ${esc(s.name)} (${esc(s.class_name)})</option>`).join('')}</select></div>
+              ${tab === 'ss_rep_testimonial' ? `
+                <div><label>Examination Name</label><select name="examName"><option>SSC Examination</option><option>HSC Examination</option><option>Dakhil Examination</option><option>Alim Examination</option><option>Annual Examination</option></select></div>
+                <div><label>Education Board</label><select name="boardName">${boards.map(b=>`<option>${b}</option>`).join('')}</select></div>
+                <div><label>Passing Year</label><input name="passingYear" value="${new Date().getFullYear()}"></div>
+                <div><label>Board Roll</label><input name="boardRoll" placeholder="e.g. 323839"></div>
+                <div><label>Board Reg No</label><input name="boardReg" placeholder="e.g. 2116599434"></div>
+                <div><label>GPA</label><input name="gpa" placeholder="e.g. 5.00"></div>
+                <div><label>Conduct / Character</label><select name="conduct"><option>Excellent</option><option selected>Good</option><option>Satisfactory</option></select></div>
+              ` : `
+                <div><label>Reason / Remarks</label><input name="reason" value="অধ্যয়নরত নিয়মিত শিক্ষার্থী / Good Moral Character"></div>
+                ${tab === 'ss_rep_tc' ? `<div><label>Dues Cleared</label><select name="duesCleared"><option>Yes</option><option>No</option></select></div>` : ''}
+              `}
+            </div>
+            <button class="btn btn-primary" type="submit" style="margin-top:6px">Issue &amp; Print ${docType}</button>
+          </form>
+        </div>`;
     }
 
     return `
@@ -1054,22 +1063,103 @@ window.EduCoreStudentSuite = {
     a.href = URL.createObjectURL(new Blob(['\uFEFF' + l.join('\n')], { type: 'text/csv;charset=utf-8;' }));
     a.download = 'esif-board-export.csv'; a.click();
   },
+
+  // Ceremonial, High-Contrast Official Testimonial / TC / Prottoyon Print
   async issueAndPrintDoc(e, docType) {
-    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
     const st = this.rep.students.find(x => x.id === f.studentId), t = this.rep.tenant;
+    const { esc, S } = window.EC;
     try {
       const res = await window.EC.api('/api/student-suite/issue-doc', { method: 'POST', body: JSON.stringify({ ...f, docType }) });
-      const qr = `https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(location.origin + '/verify/' + res.certCode)}`;
-      const isBn = docType === 'Prottoyon Potro';
-      window.EC.S.printHtml = `<div id="printZone" class="print-sheet" style="max-width:740px;margin:auto;padding:34px;border:3px double var(--ec-navy)">
-        <div style="display:flex;justify-content:space-between;align-items:center"><img src="/logo.svg" style="width:55px"><div style="text-align:center"><h2 style="margin:0">${window.EC.esc(t.name)}</h2><small>EIIN: ${window.EC.esc(t.eiin)} | ${window.EC.esc(t.address||'')}</small><h3 style="margin-top:8px;text-decoration:underline">${isBn ? 'প্রত্যয়নপত্র (Prottoyon Potro)' : docType.toUpperCase()}</h3></div><img src="${qr}" style="width:68px"></div>
-        <p style="margin-top:24px;font-size:15px;line-height:2">${isBn
-          ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, <b>${window.EC.esc(st.name_bn||st.name)}</b>, পিতা: <b>${window.EC.esc(st.father_name_bn||st.father_name)}</b>, মাতা: <b>${window.EC.esc(st.mother_name_bn||st.mother_name)}</b>, শ্রেণি: <b>${window.EC.esc(st.class_name)}</b>, শাখা: <b>${window.EC.esc(st.section)}</b>, রোল: <b>${st.roll}</b> — অত্র প্রতিষ্ঠানের একজন নিয়মিত শিক্ষার্থী। ${window.EC.esc(f.reason||'')}`
-          : `This is to certify that <b>${window.EC.esc(st.name)}</b> (ID: <b>${window.EC.esc(st.student_uid)}</b>), son/daughter of <b>${window.EC.esc(st.father_name)}</b> and <b>${window.EC.esc(st.mother_name)}</b>, Class: <b>${window.EC.esc(st.class_name)}</b>, Roll: <b>${st.roll}</b>${f.boardRoll ? `, Board Roll: <b>${window.EC.esc(f.boardRoll)}</b>, Reg: <b>${window.EC.esc(f.boardReg)}</b>, GPA: <b>${window.EC.esc(f.gpa)}</b>` : ''}. ${window.EC.esc(f.reason||'')}`
-        }</p>
-        <div style="margin-top:46px;display:flex;justify-content:space-between"><span>No: <b>${res.certCode}</b></span><span><b>Principal / Headmaster</b></span></div>
-      </div>`;
-      await this.loadReports(); window.EC.renderApp();
+      const qr = `https://api.qrserver.com/v1/create-qr-code/?size=85x85&data=${encodeURIComponent(location.origin + '/verify/' + res.certCode)}`;
+      const logo = S.data?.branding?.logoData || (S.data?.tenant?.subdomain ? '/api/branding/logo/' + encodeURIComponent(S.data.tenant.subdomain) : '/logo.svg');
+      const sigObj = (S.data?.branding?.signatures || []).find(x => ['principal', 'head', 'headmaster'].includes(x.role_key)) || (S.data?.branding?.signatures || [])[0];
+      const issueDate = new Date().toISOString().slice(0, 10);
+
+      if (docType === 'Testimonial') {
+        S.printHtml = `
+          <style>@page{size:A4 landscape;margin:10mm}</style>
+          <div id="printZone" style="max-width:960px;margin:auto;background:#FFF;border:6px double #1E1921;padding:10px;color:#0F172A">
+            <div style="border:1.5px solid #8C6D32;padding:28px 36px;position:relative;background:linear-gradient(180deg,#FFFFFF 0%,#FDFBF7 100%)">
+              <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #68246D;padding-bottom:14px;margin-bottom:16px;gap:16px">
+                <img src="${esc(logo)}" onerror="this.src='/logo.svg'" style="width:68px;height:68px;object-fit:contain">
+                <div style="text-align:center;flex:1">
+                  <h1 style="margin:0;font-family:'Newsreader','Noto Serif Bengali',serif;font-size:26px;color:#240A27;letter-spacing:.02em">${esc(t.name)}</h1>
+                  <div style="font-size:13px;color:#334155;margin-top:3px">${esc(t.address || 'Bangladesh')} &nbsp;|&nbsp; EIIN: <b>${esc(t.eiin || 'N/A')}</b> ${t.phone ? `&nbsp;|&nbsp; Phone: ${esc(t.phone)}` : ''}</div>
+                  <div style="display:inline-block;margin-top:10px;background:#68246D;color:#FFF;padding:4px 24px;font-size:15px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;border-radius:2px">TESTIMONIAL</div>
+                </div>
+                <img src="${qr}" style="width:70px;height:70px;border:1px solid #CBD5E1;padding:2px;background:#FFF">
+              </div>
+
+              <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:18px;color:#334155">
+                <span>Ref No: <b style="color:#0F172A">${esc(res.certCode)}</b></span>
+                <span>Student ID: <b style="color:#0F172A">${esc(st.student_uid)}</b></span>
+                <span>Date of Issue: <b style="color:#0F172A">${esc(issueDate)}</b></span>
+              </div>
+
+              <p style="font-family:'Newsreader',Georgia,serif;font-size:16.5px;line-height:2.05;text-align:justify;color:#0F172A;margin:10px 0 26px">
+                This is to certify that <b>${esc(st.name)}</b>, son/daughter of <b>${esc(st.father_name || 'N/A')}</b> and <b>${esc(st.mother_name || 'N/A')}</b>, residing at <b>${esc(st.present_address || t.address || 'Bangladesh')}</b>, was a bonafide student of this institution in Class <b>${esc(st.class_name)}</b> (${esc(st.group_name || 'General')} Group), Class Roll No. <b>${st.roll}</b>.
+                He/She duly appeared at the <b>${esc(f.examName || 'SSC Examination')}</b> of <b>${esc(f.passingYear || new Date().getFullYear())}</b> under the Board of Intermediate &amp; Secondary Education, <b>${esc(f.boardName || 'Sylhet')}</b>, bearing Roll No. <b>${esc(f.boardRoll || st.roll)}</b>, Registration No. <b>${esc(f.boardReg || st.reg_no || st.student_uid)}</b>, and secured GPA <b>${esc(f.gpa || 'Passed')}</b>.
+                <br><br>
+                According to our office records, his/her date of birth is <b>${esc(st.dob || 'N/A')}</b>. During his/her stay in this institution, his/her conduct and moral character were found to be <b>${esc(f.conduct || 'Good')}</b>. I wish him/her every success in life.
+              </p>
+
+              <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:34px;padding-top:10px">
+                <div style="text-align:center;min-width:150px">
+                  <div style="border-top:1.5px solid #334155;padding-top:4px;font-size:12.5px;font-weight:700">Prepared By / Office</div>
+                </div>
+                <div style="text-align:center;font-size:11px;color:#64748B">
+                  Verify online at: ${esc(location.origin)}/verify/${esc(res.certCode)}
+                </div>
+                <div style="text-align:center;min-width:190px">
+                  ${sigObj?.sig_data ? `<img src="${esc(sigObj.sig_data)}" style="max-height:42px;display:block;margin:0 auto 4px">` : '<div style="height:38px"></div>'}
+                  <div style="border-top:1.5px solid #0F172A;padding-top:4px;font-size:13px;font-weight:700;color:#240A27">Principal / Headmaster</div>
+                  <div style="font-size:11.5px;color:#475569">${esc(t.name)}</div>
+                </div>
+              </div>
+            </div>
+          </div>`;
+      } else {
+        const isBn = docType === 'Prottoyon Potro';
+        S.printHtml = `
+          <style>@page{size:A4 portrait;margin:14mm}</style>
+          <div id="printZone" style="max-width:740px;margin:auto;background:#FFF;border:5px double #240A27;padding:8px;color:#0F172A">
+            <div style="border:1px solid #8C6D32;padding:28px 30px">
+              <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #68246D;padding-bottom:12px;margin-bottom:16px;gap:12px">
+                <img src="${esc(logo)}" onerror="this.src='/logo.svg'" style="width:60px;height:60px;object-fit:contain">
+                <div style="text-align:center;flex:1">
+                  <h2 style="margin:0;font-family:'Noto Serif Bengali','Newsreader',serif;font-size:22px;color:#240A27">${esc(t.name)}</h2>
+                  <small style="font-size:12.5px;color:#334155">EIIN: <b>${esc(t.eiin || 'N/A')}</b> | ${esc(t.address || '')}</small>
+                  <div style="margin-top:8px"><span style="background:#68246D;color:#FFF;padding:3px 18px;font-size:14px;font-weight:700;border-radius:2px">${isBn ? 'প্রত্যয়নপত্র (Prottoyon Potro)' : docType.toUpperCase()}</span></div>
+                </div>
+                <img src="${qr}" style="width:66px;height:66px;border:1px solid #CBD5E1;padding:2px">
+              </div>
+
+              <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:20px;color:#334155">
+                <span>স্মারক / Ref: <b>${esc(res.certCode)}</b></span>
+                <span>তারিখ / Date: <b>${esc(issueDate)}</b></span>
+              </div>
+
+              <p style="font-size:16px;line-height:2.15;text-align:justify;color:#0F172A;margin-bottom:36px">${isBn
+                ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, <b>${esc(st.name_bn||st.name)}</b> (আইডি: <b>${esc(st.student_uid)}</b>), পিতা: <b>${esc(st.father_name_bn||st.father_name||'—')}</b>, মাতা: <b>${esc(st.mother_name_bn||st.mother_name||'—')}</b>, শ্রেণি: <b>${esc(st.class_name)}</b>, শাখা: <b>${esc(st.section)}</b>, রোল নম্বর: <b>${st.roll}</b>, শিক্ষাবর্ষ: <b>${esc(st.session_year||'2026')}</b> — অত্র প্রতিষ্ঠানের একজন নিয়মিত শিক্ষার্থী। ${st.dob ? `অফিস নথি অনুযায়ী তার জন্ম তারিখ <b>${esc(st.dob)}</b>।` : ''} ${esc(f.reason||'')}<br><br>আমি তার উজ্জ্বল ভবিষ্যৎ ও সর্বাঙ্গীণ মঙ্গল কামনা করি।`
+                : `This is to certify that <b>${esc(st.name)}</b> (Student ID: <b>${esc(st.student_uid)}</b>), son/daughter of <b>${esc(st.father_name||'N/A')}</b> and <b>${esc(st.mother_name||'N/A')}</b>, was a student of Class <b>${esc(st.class_name)}</b> (Section: <b>${esc(st.section)}</b>, Roll: <b>${st.roll}</b>) during session <b>${esc(st.session_year||'2026')}</b>. ${f.duesCleared ? `All institutional dues cleared: <b>${esc(f.duesCleared)}</b>. ` : ''}${esc(f.reason||'')}`
+              }</p>
+
+              <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:42px">
+                <div style="text-align:center;min-width:140px"><div style="border-top:1.5px solid #334155;padding-top:4px;font-size:12px;font-weight:700">Office / Class Teacher</div></div>
+                <div style="text-align:center;min-width:180px">
+                  ${sigObj?.sig_data ? `<img src="${esc(sigObj.sig_data)}" style="max-height:40px;display:block;margin:0 auto 4px">` : '<div style="height:36px"></div>'}
+                  <div style="border-top:1.5px solid #0F172A;padding-top:4px;font-size:13px;font-weight:700;color:#240A27">অধ্যক্ষ / প্রধান শিক্ষক</div>
+                  <div style="font-size:11.5px;color:#475569">${esc(t.name)}</div>
+                </div>
+              </div>
+            </div>
+          </div>`;
+      }
+      await this.loadReports();
+      window.EC.renderApp();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) { this.toast(err.message, 'err'); }
   }
 };
