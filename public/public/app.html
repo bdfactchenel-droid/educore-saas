@@ -6,67 +6,454 @@
   <link rel="icon" href="/logo.svg" type="image/svg+xml">
   <link rel="manifest" id="appManifest" href="/manifest.json">
   <meta name="theme-color" content="#68246D">
-  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Newsreader:wght@600;700&family=Noto+Serif+Bengali:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Newsreader:ital,wght@0,600;0,700;1,600&family=Noto+Serif+Bengali:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    :root{--ec-bg:#F8F7FA;--ec-surface:#FFFFFF;--ec-navy:#68246D;--ec-navy-2:#46154A;--ec-plum-ink:#240A27;--ec-side:#FFFFFF;--ec-side-border:#E5DFEA;--ec-side-active:#F6F1F7;--ec-teal:#0F766E;--ec-gold:#8C6D32;--ec-text:#1E1921;--ec-muted:#5C5561;--ec-border:#E5DFEA;--ec-danger:#9F1239;--ec-success:#047857;--ec-warn:#B45309;--ec-radius:4px}
+    :root{
+      --ec-bg:#F6F4F8;
+      --ec-surface:#FFFFFF;
+      --ec-navy:#68246D;
+      --ec-navy-2:#46154A;
+      --ec-plum-ink:#1F0822;
+      --ec-side:#FFFFFF;
+      --ec-side-border:#E6DFEC;
+      --ec-side-active:#F5EEF7;
+      --ec-teal:#0F766E;
+      --ec-gold:#A4813B;
+      --ec-gold-soft:#FBF7EE;
+      --ec-text:#1D1821;
+      --ec-muted:#5E5566;
+      --ec-border:#E5DFEA;
+      --ec-danger:#9F1239;
+      --ec-success:#047857;
+      --ec-warn:#B45309;
+      --ec-radius:6px;
+      --ec-shadow-sm:0 1px 2px rgba(31,8,34,.04),0 4px 12px -4px rgba(31,8,34,.05);
+      --ec-shadow-md:0 10px 28px -10px rgba(31,8,34,.12),0 2px 6px rgba(31,8,34,.04);
+      --ec-shadow-lg:0 24px 64px -16px rgba(31,8,34,.22)
+    }
     *{box-sizing:border-box;margin:0;padding:0}
-    body{font-family:'Plus Jakarta Sans','Hind Siliguri',system-ui,sans-serif;background:var(--ec-bg);color:var(--ec-text);font-size:13.5px;line-height:1.55;-webkit-font-smoothing:antialiased}
+    ::-webkit-scrollbar{width:6px;height:6px}
+    ::-webkit-scrollbar-track{background:transparent}
+    ::-webkit-scrollbar-thumb{background:#D4C8DC;border-radius:99px}
+    ::-webkit-scrollbar-thumb:hover{background:var(--ec-navy)}
+    body{
+      font-family:'Plus Jakarta Sans','Hind Siliguri',system-ui,sans-serif;
+      background:
+        radial-gradient(900px 420px at 85% -6%,rgba(104,36,109,.06),transparent 65%),
+        radial-gradient(700px 380px at 10% 105%,rgba(164,129,59,.05),transparent 60%),
+        var(--ec-bg);
+      color:var(--ec-text);
+      font-size:13.5px;
+      line-height:1.58;
+      -webkit-font-smoothing:antialiased;
+      text-rendering:optimizeLegibility
+    }
     .ec-shell{display:flex;min-height:100vh}
-    .ec-sidebar{width:276px;background:var(--ec-side);border-right:1px solid var(--ec-side-border);display:flex;flex-direction:column;flex-shrink:0}
-    .ec-brand{padding:14px 16px;border-bottom:1px solid var(--ec-side-border);background:#FFF;display:flex;align-items:center;gap:11px}
-    .ec-brand-logo{width:36px;height:36px;background:#FFF;padding:3px;border-radius:3px;border:1px solid var(--ec-border);object-fit:contain;flex-shrink:0}
-    .ec-brand-title{font-family:'Newsreader','Noto Serif Bengali',serif;font-size:17px;font-weight:700;color:var(--ec-plum-ink);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
-    .ec-brand-sub{font-size:10.5px;color:var(--ec-muted);display:block;font-weight:600}
-    .ec-nav-scroll{flex:1;overflow-y:auto;padding:10px 10px 18px}
-    .ec-nav-grp{font-size:10px;font-weight:800;color:#7C7284;text-transform:uppercase;letter-spacing:.08em;padding:13px 10px 5px}
-    .ec-nav-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7.5px 10px;border-radius:0 0 10px 0;border:1px solid transparent;border-left:3px solid transparent;background:transparent;color:#332C38;font:inherit;font-size:12.8px;font-weight:500;cursor:pointer;text-align:left;margin-bottom:2px;transition:all .14s}
-    .ec-nav-item:hover{background:#FAF7FB;color:var(--ec-navy)}
-    .ec-nav-item.active{background:var(--ec-side-active);color:var(--ec-navy);font-weight:700;border-color:#EADFF0;border-left-color:var(--ec-navy)}
-    .ec-nav-lhs{display:flex;align-items:center;gap:9px;min-width:0} .ec-nav-lhs span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .ec-nav-lhs svg{flex-shrink:0;color:#6E6476} .ec-nav-item.active .ec-nav-lhs svg{color:var(--ec-navy)}
-    .ec-chev{font-size:11px;color:#8D8394} .ec-subnav{margin-left:14px;padding-left:9px;border-left:1px solid #E5DFEA;margin-bottom:4px} .ec-subnav .ec-nav-item{font-size:12.2px;padding:5.5px 9px} .ec-subnav-2{margin-left:10px;padding-left:8px;border-left:1px dashed #D6CDDD;margin-bottom:4px}
-    .ec-side-foot{padding:11px 14px;border-top:1px solid var(--ec-side-border);background:#FAF8FB;font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+
+    /* Sidebar — Collegiate Editorial Navigation */
+    .ec-sidebar{
+      width:280px;
+      background:linear-gradient(180deg,#FFFFFF 0%,#FCFBFD 100%);
+      border-right:1px solid var(--ec-side-border);
+      display:flex;
+      flex-direction:column;
+      flex-shrink:0;
+      position:relative;
+      z-index:50
+    }
+    .ec-brand{
+      padding:15px 16px;
+      border-bottom:1px solid var(--ec-side-border);
+      background:linear-gradient(135deg,#FFFFFF 0%,#FAF7FC 100%);
+      display:flex;
+      align-items:center;
+      gap:12px;
+      position:relative
+    }
+    .ec-brand::after{
+      content:'';
+      position:absolute;
+      left:0;right:0;bottom:0;height:2px;
+      background:linear-gradient(90deg,var(--ec-navy),var(--ec-gold),transparent);
+      opacity:.35
+    }
+    .ec-brand-logo{
+      width:40px;height:40px;
+      background:#FFF;
+      padding:4px;
+      border-radius:0 0 10px 0;
+      border:1px solid #E2D9EA;
+      box-shadow:0 3px 10px rgba(104,36,109,.08);
+      object-fit:contain;
+      flex-shrink:0
+    }
+    .ec-brand-title{
+      font-family:'Newsreader','Noto Serif Bengali',serif;
+      font-size:17.5px;
+      font-weight:700;
+      letter-spacing:-.01em;
+      color:var(--ec-plum-ink);
+      display:block;
+      overflow:hidden;
+      text-overflow:ellipsis;
+      white-space:nowrap;
+      max-width:190px
+    }
+    .ec-brand-sub{
+      font-size:10.5px;
+      color:var(--ec-gold);
+      display:block;
+      font-weight:700;
+      letter-spacing:.03em;
+      text-transform:uppercase
+    }
+    .ec-nav-scroll{flex:1;overflow-y:auto;padding:10px 10px 20px}
+    .ec-nav-grp{
+      font-size:9.8px;
+      font-weight:800;
+      color:#867B90;
+      text-transform:uppercase;
+      letter-spacing:.11em;
+      padding:14px 10px 6px;
+      display:flex;
+      align-items:center;
+      gap:6px
+    }
+    .ec-nav-grp::after{content:'';flex:1;height:1px;background:#EFE9F3}
+    .ec-nav-item{
+      width:100%;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:8px;
+      padding:8px 11px;
+      border-radius:0 0 11px 0;
+      border:1px solid transparent;
+      border-left:3px solid transparent;
+      background:transparent;
+      color:#352D3B;
+      font:inherit;
+      font-size:12.8px;
+      font-weight:500;
+      cursor:pointer;
+      text-align:left;
+      margin-bottom:2px;
+      transition:all .16s cubic-bezier(.4,0,.2,1)
+    }
+    .ec-nav-item:hover{
+      background:#F9F5FB;
+      color:var(--ec-navy);
+      transform:translateX(2px)
+    }
+    .ec-nav-item.active{
+      background:linear-gradient(90deg,var(--ec-side-active) 0%,rgba(245,238,247,.55) 100%);
+      color:var(--ec-navy);
+      font-weight:700;
+      border-color:#E7D8EE;
+      border-left-color:var(--ec-navy);
+      box-shadow:0 2px 8px rgba(104,36,109,.06)
+    }
+    .ec-nav-lhs{display:flex;align-items:center;gap:9px;min-width:0}
+    .ec-nav-lhs span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .ec-nav-lhs svg{flex-shrink:0;color:#786E82;transition:color .16s}
+    .ec-nav-item:hover .ec-nav-lhs svg,.ec-nav-item.active .ec-nav-lhs svg{color:var(--ec-navy)}
+    .ec-chev{font-size:11px;color:#8D8394}
+    .ec-subnav{margin-left:14px;padding-left:9px;border-left:1.5px solid #E5DFEA;margin-bottom:4px}
+    .ec-subnav .ec-nav-item{font-size:12.2px;padding:6px 9px}
+    .ec-subnav-2{margin-left:10px;padding-left:8px;border-left:1px dashed #D6CDDD;margin-bottom:4px}
+    .ec-side-foot{
+      padding:12px 14px;
+      border-top:1px solid var(--ec-side-border);
+      background:linear-gradient(180deg,#FAF8FC 0%,#F4EFF8 100%);
+      font-size:12px;
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      gap:8px
+    }
+    .ec-avatar{
+      width:32px;height:32px;
+      border-radius:0 0 9px 0;
+      background:linear-gradient(135deg,var(--ec-navy),var(--ec-navy-2));
+      color:#FFF;
+      font-family:'Newsreader',serif;
+      font-weight:700;
+      font-size:14px;
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      flex-shrink:0;
+      box-shadow:0 3px 8px rgba(104,36,109,.2)
+    }
+
+    /* Main Workspace & Glass Topbar */
     .ec-main{flex:1;min-width:0;display:flex;flex-direction:column}
-    .ec-topbar{min-height:58px;background:rgba(255,255,255,.97);backdrop-filter:blur(10px);border-bottom:1px solid var(--ec-border);border-top:3px solid var(--ec-navy);padding:8px 20px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;position:sticky;top:0;z-index:40}
-    .ec-top-search{width:210px;padding:6.5px 11px;border-radius:2px;border:1px solid #D1C9D5;background:#FCFBFC;font-size:12.5px}
-    .ec-content{padding:22px 24px;max-width:1420px;width:100%;margin:0 auto}
-    .ec-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:14px;margin-bottom:16px}
-    .ec-card{background:#FFF;border:1px solid var(--ec-border);border-radius:var(--ec-radius);padding:18px;margin-bottom:16px;box-shadow:0 1px 3px rgba(36,10,39,.03)}
-    .ec-kpi-grid .ec-card{border-top:3px solid var(--ec-navy);margin-bottom:0} .ec-kpi-grid .ec-card:nth-child(2){border-top-color:var(--ec-teal)} .ec-kpi-grid .ec-card:nth-child(3){border-top-color:var(--ec-gold)} .ec-kpi-grid .ec-card:nth-child(4){border-top-color:#4C1D95} .ec-kpi-grid .ec-card:nth-child(5){border-top-color:#047857} .ec-kpi-grid .ec-card:nth-child(6){border-top-color:#9F1239}
-    .ec-kpi-label{font-size:11px;font-weight:700;color:var(--ec-muted);text-transform:uppercase;letter-spacing:.04em}
-    .ec-kpi-val{font-family:'Newsreader','Noto Serif Bengali',serif;font-size:25px;font-weight:700;color:var(--ec-plum-ink);margin-top:4px;font-variant-numeric:tabular-nums}
-    .ec-kpi-sub{font-size:11.5px;color:var(--ec-navy);margin-top:3px;font-weight:600}
-    .ec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:12px}
+    .ec-topbar{
+      min-height:60px;
+      background:rgba(255,255,255,.88);
+      backdrop-filter:blur(14px);
+      -webkit-backdrop-filter:blur(14px);
+      border-bottom:1px solid rgba(229,223,234,.9);
+      border-top:3px solid var(--ec-navy);
+      padding:8px 22px;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:12px;
+      flex-wrap:wrap;
+      position:sticky;
+      top:0;
+      z-index:40;
+      box-shadow:0 4px 20px -12px rgba(31,8,34,.12)
+    }
+    .ec-top-search{
+      width:230px;
+      padding:7px 12px;
+      border-radius:0 0 10px 0;
+      border:1px solid #D7CFE0;
+      background:#FAF8FC;
+      font-size:12.5px;
+      transition:all .16s
+    }
+    .ec-top-search:focus{width:270px;background:#FFF;border-color:var(--ec-navy);box-shadow:0 0 0 3px rgba(104,36,109,.1)}
+    .ec-content{padding:24px 26px;max-width:1440px;width:100%;margin:0 auto}
+
+    /* Cards & KPI Grid */
+    .ec-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:15px;margin-bottom:18px}
+    .ec-card{
+      background:var(--ec-surface);
+      border:1px solid var(--ec-border);
+      border-radius:var(--ec-radius);
+      padding:20px;
+      margin-bottom:16px;
+      box-shadow:var(--ec-shadow-sm);
+      transition:box-shadow .2s ease,border-color .2s ease
+    }
+    .ec-kpi-grid .ec-card{
+      border-top:3px solid var(--ec-navy);
+      border-radius:0 0 14px 0;
+      margin-bottom:0;
+      position:relative;
+      overflow:hidden;
+      background:linear-gradient(180deg,#FFFFFF 0%,#FCFAFD 100%);
+      transition:transform .18s ease,box-shadow .18s ease
+    }
+    .ec-kpi-grid .ec-card:hover{transform:translateY(-2px);box-shadow:var(--ec-shadow-md)}
+    .ec-kpi-grid .ec-card:nth-child(2){border-top-color:var(--ec-teal)}
+    .ec-kpi-grid .ec-card:nth-child(3){border-top-color:var(--ec-gold)}
+    .ec-kpi-grid .ec-card:nth-child(4){border-top-color:#4C1D95}
+    .ec-kpi-grid .ec-card:nth-child(5){border-top-color:#047857}
+    .ec-kpi-grid .ec-card:nth-child(6){border-top-color:#9F1239}
+    .ec-kpi-label{font-size:10.8px;font-weight:800;color:var(--ec-muted);text-transform:uppercase;letter-spacing:.06em}
+    .ec-kpi-val{font-family:'Newsreader','Noto Serif Bengali',serif;font-size:27px;font-weight:700;color:var(--ec-plum-ink);margin-top:5px;line-height:1.15;font-variant-numeric:tabular-nums}
+    .ec-kpi-sub{font-size:11.5px;color:var(--ec-navy);margin-top:5px;font-weight:600}
+
+    /* Executive Hero Banner */
+    .ec-hero-card{
+      background:
+        radial-gradient(520px 240px at 92% 15%,rgba(197,160,89,.22),transparent 65%),
+        radial-gradient(400px 240px at 15% 110%,rgba(162,76,168,.28),transparent 60%),
+        linear-gradient(128deg,#1A071E 0%,#3E1143 52%,#68246D 100%)!important;
+      color:#FFF;
+      border:1px solid rgba(255,255,255,.12)!important;
+      border-radius:0 0 22px 0!important;
+      padding:24px 26px!important;
+      box-shadow:0 18px 40px -16px rgba(36,10,39,.45)!important;
+      position:relative;
+      overflow:hidden
+    }
+    .ec-hero-card::before{
+      content:'';
+      position:absolute;
+      inset:0;
+      background-image:linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px);
+      background-size:28px 28px;
+      pointer-events:none;
+      opacity:.55
+    }
+    .ec-hero-card > *{position:relative;z-index:1}
+
+    .ec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:13px;margin-bottom:13px}
     .ec-quick-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-    h2,h3,h4{color:var(--ec-plum-ink)} h2,h3{font-family:'Newsreader','Noto Serif Bengali',serif}
-    label{display:block;font-size:11.5px;font-weight:700;color:var(--ec-muted);margin-bottom:4px}
-    input,select,textarea{width:100%;padding:8px 10px;border:1px solid #D1C9D5;border-radius:2px;font:inherit;font-size:13px;background:#FCFBFC;color:var(--ec-text)}
-    input:focus,select:focus,textarea:focus{outline:none;background:#FFF;border-color:var(--ec-navy);box-shadow:0 0 0 3px rgba(104,36,109,.1)}
-    input[type="color"]{padding:3px 5px;height:36px;cursor:pointer} input[type="range"]{padding:0;background:transparent;border:none;box-shadow:none}
-    .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7.5px 14px;border-radius:0 0 12px 0;border:1px solid transparent;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;text-decoration:none;transition:all .15s;white-space:nowrap}
-    .btn-primary{background:var(--ec-navy);color:#FFF} .btn-primary:hover{background:var(--ec-navy-2)}
-    .btn-outline{background:#FFF;border-color:#D1C9D5;color:var(--ec-text)} .btn-outline:hover{background:var(--ec-side-active);border-color:var(--ec-navy);color:var(--ec-navy)}
-    .btn-danger{background:#FFF1F2;border-color:#FECDD3;color:var(--ec-danger)} .btn-success{background:#ECFDF5;border-color:#A7F3D0;color:var(--ec-success)} .btn-sm{padding:5px 10px;font-size:11.5px;border-radius:0 0 9px 0}
-    .ec-table-wrap{overflow-x:auto;border:1px solid var(--ec-border);border-radius:var(--ec-radius);background:#FFF}
+    h2,h3,h4{color:var(--ec-plum-ink);letter-spacing:-.01em}
+    h2,h3{font-family:'Newsreader','Noto Serif Bengali',serif}
+    label{display:block;font-size:11.5px;font-weight:700;color:var(--ec-muted);margin-bottom:5px;letter-spacing:.01em}
+    input,select,textarea{
+      width:100%;
+      padding:8.5px 11px;
+      border:1px solid #D5CCD9;
+      border-radius:3px;
+      font:inherit;
+      font-size:13px;
+      background:#FCFBFE;
+      color:var(--ec-text);
+      transition:border-color .15s,box-shadow .15s,background .15s
+    }
+    input:focus,select:focus,textarea:focus{
+      outline:none;
+      background:#FFF;
+      border-color:var(--ec-navy);
+      box-shadow:0 0 0 3px rgba(104,36,109,.12)
+    }
+    input[type="color"]{padding:3px 5px;height:38px;cursor:pointer}
+    input[type="range"]{padding:0;background:transparent;border:none;box-shadow:none}
+
+    /* Durham Signature Chamfered Buttons */
+    .btn{
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      gap:6px;
+      padding:8px 15px;
+      border-radius:0 0 12px 0;
+      border:1px solid transparent;
+      font:inherit;
+      font-size:12.5px;
+      font-weight:700;
+      cursor:pointer;
+      text-decoration:none;
+      transition:all .16s cubic-bezier(.4,0,.2,1);
+      white-space:nowrap
+    }
+    .btn:active{transform:scale(.97)}
+    .btn-primary{
+      background:linear-gradient(135deg,var(--ec-navy) 0%,var(--ec-navy-2) 100%);
+      color:#FFF;
+      box-shadow:0 3px 10px -2px rgba(104,36,109,.35)
+    }
+    .btn-primary:hover{
+      background:linear-gradient(135deg,#762B7C 0%,var(--ec-navy) 100%);
+      box-shadow:0 6px 16px -4px rgba(104,36,109,.45);
+      transform:translateY(-1px)
+    }
+    .btn-outline{background:#FFF;border-color:#D5CCDD;color:var(--ec-text)}
+    .btn-outline:hover{background:var(--ec-side-active);border-color:var(--ec-navy);color:var(--ec-navy)}
+    .btn-danger{background:#FFF1F2;border-color:#FECDD3;color:var(--ec-danger)}
+    .btn-danger:hover{background:#FFE4E6;border-color:#FDA4AF}
+    .btn-success{background:#ECFDF5;border-color:#A7F3D0;color:var(--ec-success)}
+    .btn-success:hover{background:#D1FAE5;border-color:#6EE7B7}
+    .btn-sm{padding:5.5px 11px;font-size:11.5px;border-radius:0 0 9px 0}
+
+    /* Tables */
+    .ec-table-wrap{
+      overflow-x:auto;
+      border:1px solid var(--ec-border);
+      border-radius:var(--ec-radius);
+      background:#FFF;
+      box-shadow:var(--ec-shadow-sm)
+    }
     table{width:100%;border-collapse:collapse;text-align:left}
-    th{background:#F8F6FA;padding:10px 12px;font-size:11px;font-weight:700;color:var(--ec-plum-ink);border-bottom:1px solid var(--ec-border);text-transform:uppercase;white-space:nowrap}
-    td{padding:9px 12px;border-bottom:1px solid #F1EDF4;font-size:12.5px;vertical-align:middle}
-    .sheet-input{width:66px;padding:5px;text-align:center;border:1px solid #D1C9D5;border-radius:2px;font-weight:700;background:#FFF} .sheet-input.invalid{border-color:#9F1239;background:#FFF1F2;color:#9F1239}
-    .badge{display:inline-block;padding:2px 9px;border-radius:0 0 8px 0;font-size:11px;font-weight:700} .badge-ok{background:#DCFCE7;color:#166534} .badge-err{background:#FFE4E6;color:#9F1239} .badge-warn{background:#FEF3C7;color:#92400E}
-    .tabs-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;border-bottom:1px solid var(--ec-border);padding-bottom:10px}
-    .chk{display:inline-flex;align-items:center;gap:6px;margin-right:10px;font-size:12px} .chk input{width:auto}
-    .print-sheet{border:2px solid var(--ec-navy);padding:20px;background:#FFF;border-radius:2px;margin-top:10px}
-    .ec-mobile-btn{display:none} .ec-backdrop{display:none;position:fixed;inset:0;background:rgba(36,10,39,.45);z-index:75} .ec-backdrop.open{display:block}
+    th{
+      background:linear-gradient(180deg,#FAF8FC 0%,#F3EFF7 100%);
+      padding:11px 13px;
+      font-size:10.8px;
+      font-weight:800;
+      color:var(--ec-plum-ink);
+      border-bottom:1.5px solid #E3DBE9;
+      text-transform:uppercase;
+      letter-spacing:.05em;
+      white-space:nowrap
+    }
+    td{padding:10px 13px;border-bottom:1px solid #F2EEF6;font-size:12.6px;vertical-align:middle}
+    tbody tr{transition:background .12s}
+    tbody tr:hover{background:#FCF9FD}
+    .sheet-input{width:66px;padding:5px;text-align:center;border:1px solid #D1C9D5;border-radius:3px;font-weight:700;background:#FFF}
+    .sheet-input.invalid{border-color:#9F1239;background:#FFF1F2;color:#9F1239}
+
+    .badge{display:inline-flex;align-items:center;gap:4px;padding:2.5px 9.5px;border-radius:0 0 8px 0;font-size:11px;font-weight:700;letter-spacing:.01em}
+    .badge-ok{background:#DCFCE7;color:#166534}
+    .badge-err{background:#FFE4E6;color:#9F1239}
+    .badge-warn{background:#FEF3C7;color:#92400E}
+    .tabs-bar{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:15px;border-bottom:1px solid var(--ec-border);padding-bottom:11px}
+    .chk{display:inline-flex;align-items:center;gap:6px;margin-right:10px;font-size:12px}
+    .chk input{width:auto}
+    .print-sheet{border:2px solid var(--ec-navy);padding:22px;background:#FFF;border-radius:0 0 14px 0;margin-top:10px}
+    .ec-mobile-btn{display:none}
+    .ec-backdrop{display:none;position:fixed;inset:0;background:rgba(26,7,30,.48);backdrop-filter:blur(2px);z-index:75}
+    .ec-backdrop.open{display:block}
     .ec-toast-wrap{position:fixed;top:16px;right:16px;z-index:120;display:flex;flex-direction:column;gap:8px;max-width:340px;pointer-events:none}
-    .ec-toast{pointer-events:auto;padding:10px 14px;border-radius:0 0 12px 0;font-size:13px;font-weight:600;box-shadow:0 12px 28px rgba(36,10,39,.22)}
-    .ec-toast-ok{background:#065F46;color:#ECFDF5} .ec-toast-err{background:#9F1239;color:#FFF1F2}
-    .auth-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(145deg,#F8F7FA 0%,#EFEAF2 100%)}
-    .auth-box{width:100%;max-width:860px;background:#FFF;border-radius:2px;overflow:hidden;display:grid;grid-template-columns:1fr 1fr;box-shadow:0 24px 60px rgba(36,10,39,.14);border:1px solid var(--ec-border)}
-    .auth-left{background:linear-gradient(155deg,#1C0A20 0%,#3D1241 52%,#68246D 100%);color:#F8F7FA;padding:34px 30px;display:flex;flex-direction:column;justify-content:space-between}
-    .auth-right{padding:34px 30px;background:#FFF;display:flex;flex-direction:column;justify-content:center}
-    .auth-pill{display:inline-block;padding:4px 10px;border-radius:0 0 10px 0;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.28);color:#F3E8FF;font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:14px}
-    @media(max-width:900px){.ec-sidebar{position:fixed;left:-286px;top:0;bottom:0;z-index:80;transition:left .2s}.ec-sidebar.open{left:0;box-shadow:6px 0 28px rgba(36,10,39,.2)}.ec-mobile-btn{display:inline-flex}.ec-content{padding:14px}.ec-top-search{display:none}}
-    @media(max-width:760px){.auth-box{grid-template-columns:1fr}.auth-left,.auth-right{padding:24px 20px}}
-    @media print{body *{visibility:hidden}#printZone,#printZone *{visibility:visible}#printZone{position:absolute;left:0;top:0;width:100%;background:#FFF}.no-print{display:none!important}}
+    .ec-toast{pointer-events:auto;padding:11px 15px;border-radius:0 0 12px 0;font-size:13px;font-weight:600;box-shadow:0 14px 30px rgba(31,8,34,.25);border-left:3px solid rgba(255,255,255,.6)}
+    .ec-toast-ok{background:#065F46;color:#ECFDF5}
+    .ec-toast-err{background:#9F1239;color:#FFF1F2}
+
+    /* Editorial Auth / Login Experience */
+    .auth-wrap{
+      min-height:100vh;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:24px;
+      background:
+        radial-gradient(800px 420px at 15% 15%,rgba(104,36,109,.12),transparent 60%),
+        radial-gradient(700px 400px at 85% 90%,rgba(164,129,59,.10),transparent 60%),
+        linear-gradient(145deg,#F7F5F9 0%,#EDE6F2 100%)
+    }
+    .auth-box{
+      width:100%;
+      max-width:900px;
+      background:#FFF;
+      border-radius:0 0 24px 0;
+      overflow:hidden;
+      display:grid;
+      grid-template-columns:1.05fr 1fr;
+      box-shadow:var(--ec-shadow-lg);
+      border:1px solid #DFD5E7
+    }
+    .auth-left{
+      background:
+        radial-gradient(380px 260px at 85% 15%,rgba(197,160,89,.24),transparent 65%),
+        linear-gradient(155deg,#19061C 0%,#3E1143 52%,#68246D 100%);
+      color:#F8F7FA;
+      padding:38px 34px;
+      display:flex;
+      flex-direction:column;
+      justify-content:space-between;
+      position:relative;
+      overflow:hidden
+    }
+    .auth-left::before{
+      content:'';
+      position:absolute;
+      inset:0;
+      background-image:linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px);
+      background-size:26px 26px;
+      pointer-events:none
+    }
+    .auth-left > *{position:relative;z-index:1}
+    .auth-right{padding:38px 34px;background:#FFF;display:flex;flex-direction:column;justify-content:center}
+    .auth-pill{
+      display:inline-block;
+      padding:4.5px 11px;
+      border-radius:0 0 10px 0;
+      background:rgba(255,255,255,.12);
+      border:1px solid rgba(255,255,255,.28);
+      color:#F5E8FA;
+      font-size:10.5px;
+      font-weight:800;
+      letter-spacing:.08em;
+      text-transform:uppercase;
+      margin-bottom:16px
+    }
+
+    @media(max-width:900px){
+      .ec-sidebar{position:fixed;left:-290px;top:0;bottom:0;z-index:80;transition:left .22s cubic-bezier(.4,0,.2,1)}
+      .ec-sidebar.open{left:0;box-shadow:10px 0 36px rgba(31,8,34,.25)}
+      .ec-mobile-btn{display:inline-flex}
+      .ec-content{padding:15px}
+      .ec-top-search{display:none}
+      .ec-topbar{padding:8px 14px}
+    }
+    @media(max-width:760px){
+      .auth-box{grid-template-columns:1fr;border-radius:0 0 18px 0}
+      .auth-left,.auth-right{padding:26px 22px}
+    }
+    @media print{
+      html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#FFF!important}
+      body *{visibility:hidden}
+      #printZone,#printZone *{visibility:visible}
+      #printZone{position:absolute;left:0;top:0;width:100%;background:#FFF}
+      .no-print{display:none!important}
+    }
   </style>
   <script src="/mod_academics.js?v=5"></script>
   <script src="/mod_campus.js?v=5"></script>
@@ -149,7 +536,7 @@ async function checkSystemStatus(isBoot=false){
 }
 function renderMaintenance(){
   const m=S.maintenance||{title:'সিস্টেম আপডেটের কাজ চলছে',message:'দুঃখিত! সাময়িকভাবে সিস্টেম বন্ধ রয়েছে। কিছুক্ষণ পর চেষ্টা করুন।'};
-  document.getElementById('root').innerHTML=`<div class="auth-wrap"><div class="ec-card" style="max-width:520px;width:100%;text-align:center;padding:36px 28px;border-top:5px solid var(--ec-navy)"><span class="badge badge-warn" style="margin-bottom:12px">SYSTEM MAINTENANCE</span><h2 style="font-size:24px;margin-bottom:10px">${esc(m.title)}</h2><p style="color:var(--ec-muted);line-height:1.75;margin-bottom:22px">${esc(m.message)}</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn btn-primary" onclick="location.reload()">পুনরায় চেষ্টা করুন</button><button class="btn btn-outline" onclick="S.maintenance=null;location.href='/app.html?admin=1'">Super Admin Login</button></div></div></div>`;
+  document.getElementById('root').innerHTML=`<div class="auth-wrap"><div class="ec-card" style="max-width:520px;width:100%;text-align:center;padding:38px 30px;border-top:5px solid var(--ec-navy);border-radius:0 0 20px 0;box-shadow:var(--ec-shadow-lg)"><span class="badge badge-warn" style="margin-bottom:14px">SYSTEM MAINTENANCE</span><h2 style="font-size:25px;margin-bottom:10px">${esc(m.title)}</h2><p style="color:var(--ec-muted);line-height:1.75;margin-bottom:24px">${esc(m.message)}</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn btn-primary" onclick="location.reload()">পুনরায় চেষ্টা করুন</button><button class="btn btn-outline" onclick="S.maintenance=null;location.href='/app.html?admin=1'">Super Admin Login</button></div></div></div>`;
 }
 setInterval(()=>checkSystemStatus(false),25000);
 window.EC = { S, api, esc, refreshData, renderApp, toast: showToast, goTab };
@@ -196,7 +583,7 @@ function topSearchJump(e){
 
 function renderAuth(init){
   const title=S.schoolInfo?esc(S.schoolInfo.name):'EduCore',sub=S.schoolInfo?(S.schoolInfo.motto||'Official Academic Portal'):(init?'Collegiate Education Management System':'First-Time Super Admin Setup'),authLogo=S.schoolInfo?.logoUrl||'/logo.svg';
-  document.getElementById('root').innerHTML=`<div class="auth-wrap"><div class="auth-box"><div class="auth-left"><div><span class="auth-pill">${S.schoolInfo?'Institution Portal':'Collegiate Suite'}</span><div style="display:flex;align-items:center;gap:14px;margin-bottom:16px"><img src="${esc(authLogo)}" onerror="this.src='/logo.svg'" style="width:48px;height:48px;background:#FFF;padding:5px;border-radius:2px;object-fit:contain"><div><h2 style="color:#FFF;font-size:21px;line-height:1.2">${title}</h2><small style="color:#E9D5F0;font-size:12px">${esc(sub)}</small></div></div><div style="height:1px;background:rgba(255,255,255,.3);margin-bottom:14px"></div><p style="font-size:13px;color:#EDE7F0;line-height:1.65">Unified platform for Student Records, Board-Standard Results, Accounts, Attendance, Library, Transport &amp; Role Portals.</p></div><div style="border-top:1px solid rgba(255,255,255,.15);padding-top:14px;margin-top:20px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:#E2D4EC"><span>Admin • Principal • Teacher • Student</span>${S.schoolInfo?`<a href="/s/${esc(S.schoolInfo.subdomain)}" style="color:#FFF;text-decoration:underline">Website ↗</a>`:`<a href="/" style="color:#FFF;text-decoration:underline">Directory ↗</a>`}</div></div><div class="auth-right"><h3 style="font-size:21px;margin-bottom:4px">${init?'Sign in to your account':'Create Master Account'}</h3><p style="font-size:12.5px;color:var(--ec-muted);margin-bottom:18px">${init?'Enter your institutional email and password.':'Initialize primary administrator.'}</p><form onsubmit="${init?'doLogin(event)':'doSetup(event)'}">${!init?'<div style="margin-bottom:12px"><label>Full Name</label><input name="name" required></div>':''}<div style="margin-bottom:12px"><label>Email</label><input name="email" type="email" required></div><div style="margin-bottom:18px"><label>Password</label><input name="password" type="password" required minlength="6"></div><button class="btn btn-primary" style="width:100%;padding:10px">${init?'Sign In →':'Create Master Account →'}</button></form>${S.user&&S.user.role==='super_admin'?`<button class="btn btn-outline" style="width:100%;margin-top:10px" onclick="refreshData()">Return to Super Admin</button>`:''}</div></div></div>`;
+  document.getElementById('root').innerHTML=`<div class="auth-wrap"><div class="auth-box"><div class="auth-left"><div><span class="auth-pill">${S.schoolInfo?'Institution Portal':'Collegiate Suite'}</span><div style="display:flex;align-items:center;gap:15px;margin-bottom:18px"><img src="${esc(authLogo)}" onerror="this.src='/logo.svg'" style="width:52px;height:52px;background:#FFF;padding:5px;border-radius:0 0 12px 0;box-shadow:0 6px 16px rgba(0,0,0,.22);object-fit:contain"><div><h2 style="color:#FFF;font-size:22px;line-height:1.2">${title}</h2><small style="color:#E9D5F0;font-size:12px">${esc(sub)}</small></div></div><div style="height:1px;background:linear-gradient(90deg,rgba(197,160,89,.7),rgba(255,255,255,.15));margin-bottom:16px"></div><p style="font-size:13.2px;color:#EDE7F0;line-height:1.7">Unified collegiate platform for Student Records, Board-Standard Results, Accounts, Attendance, Library, Transport &amp; Role Portals.</p></div><div style="border-top:1px solid rgba(255,255,255,.16);padding-top:14px;margin-top:24px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:#E2D4EC"><span>Admin • Principal • Teacher • Student</span>${S.schoolInfo?`<a href="/s/${esc(S.schoolInfo.subdomain)}" style="color:#F5E8FA;font-weight:700;text-decoration:underline">Website ↗</a>`:`<a href="/" style="color:#F5E8FA;font-weight:700;text-decoration:underline">Directory ↗</a>`}</div></div><div class="auth-right"><h3 style="font-size:23px;margin-bottom:5px">${init?'Sign in to your account':'Create Master Account'}</h3><p style="font-size:12.5px;color:var(--ec-muted);margin-bottom:20px">${init?'Enter your institutional email and password.':'Initialize primary administrator.'}</p><form onsubmit="${init?'doLogin(event)':'doSetup(event)'}">${!init?'<div style="margin-bottom:13px"><label>Full Name</label><input name="name" required></div>':''}<div style="margin-bottom:13px"><label>Email</label><input name="email" type="email" required></div><div style="margin-bottom:20px"><label>Password</label><input name="password" type="password" required minlength="6"></div><button class="btn btn-primary" style="width:100%;padding:10.5px">${init?'Sign In →':'Create Master Account →'}</button></form>${S.user&&S.user.role==='super_admin'?`<button class="btn btn-outline" style="width:100%;margin-top:10px" onclick="refreshData()">Return to Super Admin</button>`:''}</div></div></div>`;
 }
 async function doSetup(e){e.preventDefault();const f=e.target;try{await api('/api/auth/setup',{method:'POST',body:JSON.stringify({name:f.name.value,email:f.email.value,password:f.password.value})});showToast('Created! Sign in.');boot();}catch(err){showToast(err.message,'err');}}
 async function doLogin(e){e.preventDefault();const f=e.target;try{const r=await api('/api/auth/login',{method:'POST',body:JSON.stringify({email:f.email.value,password:f.password.value})});S.token=r.token;S.user=r.user;S.superToken='';S.tab=['student','parent','teacher'].includes(r.user.role)?'portal':'dashboard';localStorage.setItem('ec_token',r.token);localStorage.setItem('ec_user',JSON.stringify(r.user));localStorage.removeItem('ec_super_token');await refreshData();}catch(err){showToast(err.message,'err');}}
@@ -218,7 +605,8 @@ function buildSidebarNav(role,f){
 
 function renderApp(){
   const role=S.user?.role||'',isSuper=role==='super_admin',f=S.data?.features||{},schoolName=isSuper?'Super Admin Console':(S.data?.tenant?.name||'Loading...'),subDomain=S.data?.tenant?.subdomain||'',smsBal=S.data?.tenant?.sms_balance??0,brandLogo=isSuper?'/logo.svg':getSchoolLogo();
-  document.getElementById('root').innerHTML=`<div class="ec-backdrop" id="sideBackdrop" onclick="toggleSide(false)"></div><div class="ec-shell"><aside class="ec-sidebar" id="side"><div class="ec-brand"><img class="ec-brand-logo" src="${esc(brandLogo)}" onerror="this.src='/logo.svg'" alt=""><div><span class="ec-brand-title">${isSuper?'EduCore':esc(S.data?.tenant?.name||'EduCore')}</span><span class="ec-brand-sub">${isSuper?'Master SaaS Control':(S.data?.tenant?.eiin?'EIIN: '+esc(S.data.tenant.eiin):'Collegiate Ecosystem')}</span></div></div><div class="ec-nav-scroll">${buildSidebarNav(role,f)}</div><div class="ec-side-foot"><div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b style="color:var(--ec-plum-ink);display:block">${esc(S.user?.name||'')}</b><small style="color:var(--ec-muted)">${esc(role)}</small></div><button class="btn btn-outline btn-sm" onclick="logout()">Exit</button></div></aside><div class="ec-main"><header class="ec-topbar"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><button class="btn btn-outline btn-sm ec-mobile-btn" onclick="toggleSide()">Menu</button><b style="font-family:'Newsreader','Noto Serif Bengali',serif;color:var(--ec-plum-ink);font-size:16px">${esc(schoolName)}</b>${!isSuper&&subDomain?`<input class="ec-top-search" placeholder="Search student & Enter..." onkeydown="topSearchJump(event)"><a class="btn btn-outline btn-sm" target="_blank" href="/s/${esc(subDomain)}">Website ↗</a>`:''}${S.superToken?`<button class="btn btn-primary btn-sm" onclick="backToSuper()">← Super Admin</button>`:''}</div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${!isSuper?`<button class="btn btn-outline btn-sm" onclick="goTab('cfg_messaging')">SMS: ${smsBal}</button>`:''}<button class="btn btn-outline btn-sm" onclick="toggleLang()">${S.lang==='en'?'বাংলা':'EN'}</button><span style="font-size:12px;color:var(--ec-muted);font-weight:600">${esc(S.user?.name||'')}</span><button class="btn btn-danger btn-sm" onclick="logout()">Logout</button></div></header><div class="ec-content">${S.printHtml?`<div class="ec-card no-print" style="border-top:3px solid var(--ec-navy)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>Print Preview</b><div><button class="btn btn-primary btn-sm" onclick="window.print()">Print / PDF</button> <button class="btn btn-outline btn-sm" onclick="S.printHtml='';renderApp()">Close</button></div></div></div>${S.printHtml}`:''}${isSuper?viewSuper():viewSchool()}</div></div></div>`;
+  const userInit=(S.user?.name||'U').trim().charAt(0).toUpperCase();
+  document.getElementById('root').innerHTML=`<div class="ec-backdrop" id="sideBackdrop" onclick="toggleSide(false)"></div><div class="ec-shell"><aside class="ec-sidebar" id="side"><div class="ec-brand"><img class="ec-brand-logo" src="${esc(brandLogo)}" onerror="this.src='/logo.svg'" alt=""><div><span class="ec-brand-title">${isSuper?'EduCore':esc(S.data?.tenant?.name||'EduCore')}</span><span class="ec-brand-sub">${isSuper?'Master SaaS Control':(S.data?.tenant?.eiin?'EIIN: '+esc(S.data.tenant.eiin):'Collegiate Ecosystem')}</span></div></div><div class="ec-nav-scroll">${buildSidebarNav(role,f)}</div><div class="ec-side-foot"><div style="display:flex;align-items:center;gap:9px;min-width:0"><div class="ec-avatar">${esc(userInit)}</div><div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b style="color:var(--ec-plum-ink);display:block;font-size:12.5px">${esc(S.user?.name||'')}</b><small style="color:var(--ec-muted);text-transform:capitalize">${esc(role)}</small></div></div><button class="btn btn-outline btn-sm" onclick="logout()">Exit</button></div></aside><div class="ec-main"><header class="ec-topbar"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn btn-outline btn-sm ec-mobile-btn" onclick="toggleSide()">Menu</button><b style="font-family:'Newsreader','Noto Serif Bengali',serif;color:var(--ec-plum-ink);font-size:17px">${esc(schoolName)}</b>${!isSuper&&subDomain?`<input class="ec-top-search" placeholder="Search student & Enter..." onkeydown="topSearchJump(event)"><a class="btn btn-outline btn-sm" target="_blank" href="/s/${esc(subDomain)}">Website ↗</a>`:''}${S.superToken?`<button class="btn btn-primary btn-sm" onclick="backToSuper()">← Super Admin</button>`:''}</div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${!isSuper?`<button class="btn btn-outline btn-sm" style="border-color:#E7D9C1;background:var(--ec-gold-soft);color:#785B20" onclick="goTab('cfg_messaging')">SMS: ${smsBal}</button>`:''}<button class="btn btn-outline btn-sm" onclick="toggleLang()">${S.lang==='en'?'বাংলা':'EN'}</button><span style="font-size:12px;color:var(--ec-muted);font-weight:600">${esc(S.user?.name||'')}</span><button class="btn btn-danger btn-sm" onclick="logout()">Logout</button></div></header><div class="ec-content">${S.printHtml?`<div class="ec-card no-print" style="border-top:3px solid var(--ec-navy)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>Print Preview</b><div><button class="btn btn-primary btn-sm" onclick="window.print()">Print / PDF</button> <button class="btn btn-outline btn-sm" onclick="S.printHtml='';renderApp()">Close</button></div></div></div>${S.printHtml}`:''}${isSuper?viewSuper():viewSchool()}</div></div></div>`;
 }
 
 function viewSuper(){
@@ -271,14 +659,14 @@ function viewSchool(){
     d.students.forEach(s=>{cm[s.class_name]=(cm[s.class_name]||0)+1;});
     const actSessTxt=getActiveSessionsText();
     return `
-      <div class="ec-card" style="background:linear-gradient(125deg,#1C0A20 0%,#3D1241 58%,#68246D 100%);color:#FFF;border:none;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px">
+      <div class="ec-card ec-hero-card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px">
         <div>
-          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#E9D5F0">Executive Overview • Active Sessions: ${esc(actSessTxt)}</div>
-          <h2 style="color:#FFF;font-size:22px;margin-top:2px">${esc(d.tenant.name)}</h2>
-          <div style="font-size:12.5px;color:#E2D4EC">${esc(d.tenant.motto||'Collegiate Management System')}</div>
+          <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.11em;color:#F3DCAA">Executive Overview • Active Sessions: ${esc(actSessTxt)}</div>
+          <h2 style="color:#FFF;font-size:24px;margin-top:4px;line-height:1.2">${esc(d.tenant.name)}</h2>
+          <div style="font-size:12.5px;color:#E9DDF2;margin-top:3px">${esc(d.tenant.motto||'Collegiate Management System')}</div>
         </div>
         <div class="ec-quick-bar">
-          <button class="btn btn-sm" style="background:#FFF;color:var(--ec-navy)" onclick="goTab('ss_add')">+ Add Student</button>
+          <button class="btn btn-sm" style="background:#FFF;color:var(--ec-navy);box-shadow:0 4px 12px rgba(0,0,0,.18)" onclick="goTab('ss_add')">+ Add Student</button>
           <button class="btn btn-sm" style="background:rgba(255,255,255,.14);color:#FFF;border-color:rgba(255,255,255,.35)" onclick="goTab('suite_marks')">Marks Input</button>
           <button class="btn btn-sm" style="background:rgba(255,255,255,.14);color:#FFF;border-color:rgba(255,255,255,.35)" onclick="goTab('cms')">Publish News</button>
           <a class="btn btn-sm" style="background:rgba(255,255,255,.14);color:#FFF;border-color:rgba(255,255,255,.35)" target="_blank" href="/s/${esc(d.tenant.subdomain)}">Public Site ↗</a>
@@ -311,7 +699,7 @@ function viewSchool(){
       <div class="ec-grid" style="grid-template-columns:repeat(auto-fit,minmax(310px,1fr))">
         <div class="ec-card">
           <h4>Class-wise Students</h4>
-          <div style="margin-top:10px">${Object.entries(cm).map(([c,n])=>`<div style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;font-size:12px"><span><b>${esc(c)}</b></span><b>${n}</b></div><div style="height:6px;background:#EFEAF2;border-radius:2px"><div style="height:6px;background:var(--ec-navy);border-radius:2px;width:${Math.min(100,(n/Math.max(1,d.students.length))*100)}%"></div></div></div>`).join('')||'No students.'}</div>
+          <div style="margin-top:10px">${Object.entries(cm).map(([c,n])=>`<div style="margin-bottom:9px"><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px"><span><b>${esc(c)}</b></span><b>${n}</b></div><div style="height:7px;background:#EFEAF2;border-radius:99px;overflow:hidden"><div style="height:7px;background:linear-gradient(90deg,var(--ec-navy),var(--ec-gold));border-radius:99px;width:${Math.min(100,(n/Math.max(1,d.students.length))*100)}%"></div></div></div>`).join('')||'No students.'}</div>
         </div>
         <div class="ec-card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
@@ -319,14 +707,14 @@ function viewSchool(){
             <button class="btn btn-outline btn-sm" onclick="goTab('backup')">+ New</button>
           </div>
           <small style="color:var(--ec-muted);display:block;margin-bottom:8px">স্কুল ও কলেজের একাধিক শিক্ষাবর্ষ একসাথে চালু রাখা যাবে:</small>
-          <div>${d.sessions.map(ss=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #F1EDF4"><div><b>${esc(ss.session_name)}</b> ${ss.section_label?`<small style="color:var(--ec-muted)">(${esc(ss.section_label)})</small>`:''}</div><button class="btn btn-sm ${ss.is_current?'btn-success':'btn-outline'}" onclick="toggleSession('${ss.id}')">${ss.is_current?'Active ✓':'Inactive'}</button></div>`).join('')}</div>
+          <div>${d.sessions.map(ss=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid #F1EDF4"><div><b>${esc(ss.session_name)}</b> ${ss.section_label?`<small style="color:var(--ec-muted)">(${esc(ss.section_label)})</small>`:''}</div><button class="btn btn-sm ${ss.is_current?'btn-success':'btn-outline'}" onclick="toggleSession('${ss.id}')">${ss.is_current?'Active ✓':'Inactive'}</button></div>`).join('')}</div>
         </div>
         <div class="ec-card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
             <h4>Latest Website News &amp; Notices</h4>
             <button class="btn btn-outline btn-sm" onclick="goTab('cms')">+ Publish</button>
           </div>
-          <div>${(d.notices||[]).slice(0,5).map(n=>`<div style="padding:7px 0;border-bottom:1px solid #F1EDF4"><span class="badge badge-ok" style="margin-right:5px">${esc(n.category||'বিজ্ঞপ্তি')}</span><b>${esc(n.title)}</b><div style="font-size:11px;color:var(--ec-muted)">${esc(n.published_date)}</div></div>`).join('')||'<span style="color:var(--ec-muted)">No notices yet.</span>'}</div>
+          <div>${(d.notices||[]).slice(0,5).map(n=>`<div style="padding:8px 0;border-bottom:1px solid #F1EDF4"><span class="badge badge-ok" style="margin-right:6px">${esc(n.category||'বিজ্ঞপ্তি')}</span><b>${esc(n.title)}</b><div style="font-size:11px;color:var(--ec-muted);margin-top:2px">${esc(n.published_date)}</div></div>`).join('')||'<span style="color:var(--ec-muted)">No notices yet.</span>'}</div>
         </div>
       </div>`;
   }
