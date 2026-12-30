@@ -22,11 +22,13 @@ const DEFAULT_RULES: GradeRule[] = [
   { min: 0, max: 32, grade: 'F', gpa: 0.0 }
 ];
 const DEFAULT_FEATURES: Record<string, number> = { admissions: 1, attendance: 1, diary: 1, accounts: 1, exams: 1, hr: 1, cms: 1, lms: 1 };
-const STANDARD_SESSIONS = ['2024', '2025', '2026', '2027', '2028', '2025-2026', '2026-2027', '2027-2028'];
+const STANDARD_SESSIONS = ['2026', '2027', '2026-2027'];
 const DEFAULT_MAINT_TITLE = 'সিস্টেম আপডেটের কাজ চলছে';
 const DEFAULT_MAINT_MSG = 'দুঃখিত! নতুন ফিচার ও সিস্টেম উন্নয়নের কাজ চলমান থাকায় অ্যাপ এবং ওয়েবসাইট সাময়িকভাবে বন্ধ রয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।';
 const isAdmin = (r: string) => ['super_admin', 'institution_admin', 'school_admin', 'principal', 'vice_principal'].includes(r);
 const isExamAdmin = (r: string) => isAdmin(r) || r === 'exam_controller';
+
+let extraSchemaDone = false;
 
 async function hashPassword(password: string, secret: string) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${password}::${secret.slice(0, 12)}`));
@@ -135,9 +137,11 @@ async function getPlatformState(db: D1Database) {
 }
 
 async function ensureExtraSchema(db: D1Database) {
+  if (extraSchemaDone) return;
   await db.prepare("ALTER TABLE notices ADD COLUMN category TEXT DEFAULT 'বিজ্ঞপ্তি'").run().catch(() => {});
   await db.prepare("ALTER TABLE notices ADD COLUMN body TEXT DEFAULT ''").run().catch(() => {});
   await db.prepare("ALTER TABLE academic_sessions ADD COLUMN section_label TEXT DEFAULT ''").run().catch(() => {});
+  extraSchemaDone = true;
 }
 
 async function ensureAcademicTables(db: D1Database) {
@@ -155,21 +159,17 @@ async function ensureAcademicTables(db: D1Database) {
   await db.batch(stmts.map(s => db.prepare(s)));
 }
 
-async function ensureDefaultSessions(db: D1Database, tid: string) {
+async function seedSessionsIfEmpty(db: D1Database, tid: string) {
   try {
     await ensureExtraSchema(db);
-    const { results } = await db.prepare('SELECT session_name, is_current FROM academic_sessions WHERE tenant_id = ?').bind(tid).all<any>();
-    const existing = new Set((results || []).map((r: any) => String(r.session_name)));
-    const hasCurrent = (results || []).some((r: any) => Number(r.is_current) === 1);
-    const missing = STANDARD_SESSIONS.filter(s => !existing.has(s));
-    if (missing.length) {
-      await db.batch(
-        missing.map(s =>
-          db.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, ?)')
-            .bind(crypto.randomUUID(), tid, s, !hasCurrent && s === '2026' ? 1 : 0)
-        )
-      );
-    }
+    const { results } = await db.prepare('SELECT id FROM academic_sessions WHERE tenant_id = ? LIMIT 1').bind(tid).all<any>();
+    if (results && results.length > 0) return;
+    await db.batch(
+      STANDARD_SESSIONS.map(s =>
+        db.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, ?)')
+          .bind(crypto.randomUUID(), tid, s, ['2026', '2026-2027'].includes(s) ? 1 : 0)
+      )
+    );
   } catch { /* ignore */ }
 }
 
@@ -301,7 +301,7 @@ app.post('/api/super/tenants', requireAuth, async (c) => {
     c.env.DB.prepare('INSERT INTO tenants (id, name, subdomain, eiin, phone, address, plan_name, monthly_fee, expires_at, features_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(tid, name, cleanSub, eiin || '', phone || '', address || '', planName || 'Pro Monthly', Number(monthlyFee || 2500), exp, JSON.stringify(DEFAULT_FEATURES)),
     c.env.DB.prepare("INSERT INTO users (id, tenant_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?, 'institution_admin')").bind(crypto.randomUUID(), tid, adminName, adminEmail.trim().toLowerCase(), await hashPassword(adminPassword, c.env.JWT_SECRET)),
     c.env.DB.prepare("INSERT INTO branches (id, tenant_id, name, code, is_main) VALUES ('main', ?, 'Main Campus', 'MAIN', 1)").bind(tid),
-    ...STANDARD_SESSIONS.map(s => c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), tid, s, ['2026', '2026-2027', '2025-2026'].includes(s) ? 1 : 0)),
+    ...STANDARD_SESSIONS.map(s => c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), tid, s, ['2026', '2026-2027'].includes(s) ? 1 : 0)),
     c.env.DB.prepare('INSERT INTO notices (id, tenant_id, title, published_date) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), tid, `${name} — Online Portal Active`, new Date().toISOString().slice(0, 10))
   ]);
   return c.json({ success: true, tenantId: tid, subdomain: cleanSub });
@@ -698,8 +698,8 @@ app.patch('/api/exams/:examId/state', requireAuth, async (c) => {
 
 app.get('/api/school/dashboard', requireAuth, async (c) => {
   const tid = c.get('user').tenantId!, bf = c.req.query('branch') || '', sf = c.req.query('session') || '', today = new Date().toISOString().slice(0, 10);
-  await ensureDefaultSessions(c.env.DB, tid);
-  const [tenant, branches, sessions, students, apps, att, fees, ledger, exams, subjects, routines, staff, notices, diaries, tickets, users, customModules, customRecords, auditLogs, brandRow, brandSigs] = await Promise.all([
+  await ensureExtraSchema(c.env.DB);
+  const [tenant, branches, sessionsRes, students, apps, att, fees, ledger, exams, subjects, routines, staff, notices, diaries, tickets, users, customModules, customRecords, auditLogs, brandRow, brandSigs] = await Promise.all([
     c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(tid).first<any>(),
     c.env.DB.prepare('SELECT * FROM branches WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, session_name DESC').bind(tid).all(),
@@ -722,10 +722,16 @@ app.get('/api/school/dashboard', requireAuth, async (c) => {
     c.env.DB.prepare('SELECT logo_data FROM tenant_branding WHERE tenant_id = ?').bind(tid).first<any>().catch(() => null),
     c.env.DB.prepare('SELECT role_key, signer_name, sig_data FROM brand_signatures WHERE tenant_id = ?').bind(tid).all<any>().catch(() => ({ results: [] }))
   ]);
+  let sessionList = sessionsRes.results || [];
+  if (!sessionList.length) {
+    await seedSessionsIfEmpty(c.env.DB, tid);
+    const re = await c.env.DB.prepare('SELECT * FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, session_name DESC').bind(tid).all();
+    sessionList = re.results || [];
+  }
   let stds = students.results;
   if (bf && bf !== 'all') stds = stds.filter((s: any) => (s.branch_id || 'main') === bf);
   if (sf && sf !== 'all') stds = stds.filter((s: any) => (s.session_year || '2026') === sf);
-  return c.json({ tenant, branding: { logoData: brandRow?.logo_data || '', signatures: brandSigs?.results || [] }, features: parseJson(tenant?.features_json, DEFAULT_FEATURES), branches: branches.results, sessions: sessions.results, students: stds, admissions: apps.results, stats: { presentToday: att.results.find((a: any) => a.status === 'Present')?.cnt || 0, absentToday: att.results.find((a: any) => a.status === 'Absent')?.cnt || 0 }, fees: fees.results, ledger: ledger.results, exams: exams.results, subjects: subjects.results, routines: routines.results, staff: staff.results, notices: notices.results, diaries: diaries.results, tickets: tickets.results, users: users.results, customModules: customModules.results, customRecords: customRecords.results, auditLogs: auditLogs.results });
+  return c.json({ tenant, branding: { logoData: brandRow?.logo_data || '', signatures: brandSigs?.results || [] }, features: parseJson(tenant?.features_json, DEFAULT_FEATURES), branches: branches.results, sessions: sessionList, students: stds, admissions: apps.results, stats: { presentToday: att.results.find((a: any) => a.status === 'Present')?.cnt || 0, absentToday: att.results.find((a: any) => a.status === 'Absent')?.cnt || 0 }, fees: fees.results, ledger: ledger.results, exams: exams.results, subjects: subjects.results, routines: routines.results, staff: staff.results, notices: notices.results, diaries: diaries.results, tickets: tickets.results, users: users.results, customModules: customModules.results, customRecords: customRecords.results, auditLogs: auditLogs.results });
 });
 
 app.post('/api/school/branches', requireAuth, async (c) => { const { name, code } = await c.req.json(); await c.env.DB.prepare('INSERT INTO branches (id, tenant_id, name, code) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), c.get('user').tenantId, name, code.toUpperCase()).run(); return c.json({ success: true }); });
@@ -797,7 +803,6 @@ app.post('/api/school/fees', requireAuth, async (c) => { const tid = c.get('user
 app.post('/api/school/ledger', requireAuth, async (c) => { const { entryType, category, description, amount, entryDate } = await c.req.json(); await c.env.DB.prepare('INSERT INTO ledger_entries (id, tenant_id, entry_type, category, description, amount, entry_date) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), c.get('user').tenantId, entryType, category, description, Number(amount), entryDate).run(); return c.json({ success: true }); });
 app.patch('/api/school/settings', requireAuth, async (c) => { const { motto, principalName, principalMsg, brandColor, phone, resultPublished } = await c.req.json(); await c.env.DB.prepare('UPDATE tenants SET motto = COALESCE(?, motto), principal_name = COALESCE(?, principal_name), principal_msg = COALESCE(?, principal_msg), brand_color = COALESCE(?, brand_color), phone = COALESCE(?, phone), result_published = COALESCE(?, result_published) WHERE id = ?').bind(motto ?? null, principalName ?? null, principalMsg ?? null, brandColor ?? null, phone ?? null, resultPublished ?? null, c.get('user').tenantId).run(); return c.json({ success: true }); });
 
-// Rich News & Notices (supports category & detailed body)
 app.post('/api/school/notices', requireAuth, async (c) => {
   const u = c.get('user');
   if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
@@ -844,10 +849,10 @@ app.delete('/api/school/web-blocks/:id', requireAuth, async (c) => {
   return c.json({ success: true });
 });
 
-// Multi-Active Sessions Support (for School + Inter 1st Year + Inter 2nd Year simultaneously)
+// Multi-Active Sessions Support (Add, Toggle, Delete)
 app.get('/api/school/sessions', requireAuth, async (c) => {
   const u = c.get('user'); if (!u.tenantId) return c.json({ error: 'Forbidden' }, 403);
-  await ensureDefaultSessions(c.env.DB, u.tenantId);
+  await seedSessionsIfEmpty(c.env.DB, u.tenantId);
   const { results } = await c.env.DB.prepare('SELECT * FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, session_name DESC').bind(u.tenantId).all().catch(() => ({ results: [] }));
   return c.json({ sessions: results });
 });
@@ -873,6 +878,11 @@ app.patch('/api/school/sessions/:id/activate', requireAuth, async (c) => {
   }
   await c.env.DB.prepare('UPDATE academic_sessions SET is_current = ? WHERE id = ? AND tenant_id = ?').bind(nextVal, c.req.param('id'), u.tenantId).run();
   return c.json({ success: true, is_current: nextVal });
+});
+app.delete('/api/school/sessions/:id', requireAuth, async (c) => {
+  const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  await c.env.DB.prepare('DELETE FROM academic_sessions WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId).run();
+  return c.json({ success: true });
 });
 
 // ---------- MODULAR API ROUTES ----------
