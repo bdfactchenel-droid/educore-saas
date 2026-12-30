@@ -1,275 +1,1233 @@
 import { Hono } from 'hono';
 
-type Bindings = { DB: D1Database; ASSETS: Fetcher; JWT_SECRET: string; AI?: any; GOOGLE_VERIFY?: string };
-export const publicSiteApp = new Hono<{ Bindings: Bindings }>();
-
-const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]!));
-const safeHex = (c: unknown, fb = '#68246D') => { const v = String(c ?? '').trim(); return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v) ? v : fb; };
-const formatDateShort = (raw: string | null | undefined) => {
-  if (!raw) return { day: '--', mon: '---' };
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return { day: raw.slice(8, 10) || '--', mon: raw.slice(5, 7) || '---' };
-  return { day: String(d.getDate()).padStart(2, '0'), mon: ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][d.getMonth()] };
+type PublicEnv = {
+  Bindings: { DB: D1Database; GOOGLE_VERIFY?: string };
 };
 
-const BD_EMERGENCY_HELPLINES = [
-  { code: '999', titleBn: 'জাতীয় জরুরি সেবা', titleEn: 'Police, Fire & Ambulance (24/7)', tag: 'জরুরি সেবা', color: '#9F1239' },
-  { code: '333', titleBn: 'সরকারি তথ্য ও সেবা', titleEn: 'National Info & Citizen Services', tag: 'তথ্য বাতায়ন', color: '#68246D' },
-  { code: '109', titleBn: 'নারী ও শিশু নির্যাতন প্রতিরোধ', titleEn: 'Violence Prevention Helpline', tag: 'সুরক্ষা সেবা', color: '#7E22CE' },
-  { code: '1098', titleBn: 'শিশু সহায়তা হেল্পলাইন', titleEn: 'National Child Helpline', tag: 'শিশু সুরক্ষা', color: '#0F766E' },
-  { code: '102', titleBn: 'ফায়ার সার্ভিস ও সিভিল ডিফেন্স', titleEn: 'Fire & Rescue (Alt: 16163)', tag: 'অগ্নি নির্বাপণ', color: '#B91C1C' },
-  { code: '16263', titleBn: 'স্বাস্থ্য বাতায়ন', titleEn: '24/7 Govt. Medical Advice', tag: 'স্বাস্থ্য সেবা', color: '#047857' },
-  { code: '106', titleBn: 'দুদক হটলাইন', titleEn: 'Anti-Corruption Commission', tag: 'অভিযোগ কেন্দ্র', color: '#3730A3' },
-  { code: '1090', titleBn: 'দুর্যোগের আগাম বার্তা', titleEn: 'Disaster & Weather Warning', tag: 'আবহাওয়া সতর্কতা', color: '#92400E' }
-];
+export const publicSiteApp = new Hono<PublicEnv>();
 
-async function checkMaintenance(db: D1Database) {
-  try {
-    const { results } = await db.prepare('SELECT key, value FROM platform_settings').all<any>();
-    const map: Record<string, string> = {};
-    for (const r of results || []) map[r.key] = String(r.value ?? '');
-    if (map.maintenance_mode === '1') {
-      return {
-        active: true,
-        title: map.maintenance_title || 'সিস্টেম আপডেটের কাজ চলছে',
-        message: map.maintenance_msg || 'দুঃখিত! নতুন ফিচার ও সিস্টেম উন্নয়নের জন্য অ্যাপ এবং ওয়েবসাইট সাময়িকভাবে বন্ধ রয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।'
-      };
-    }
-  } catch { /* ignore */ }
-  return { active: false, title: '', message: '' };
-}
+const esc = (s: unknown) =>
+  String(s ?? '').replace(/[&<>"']/g, (m) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]!)
+  );
 
-function renderMaintenanceHtml(title: string, message: string, schoolName = 'EduCore Academic Portal') {
-  return `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} — ${esc(schoolName)}</title>
-  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&family=Newsreader:wght@700&display=swap" rel="stylesheet">
-  <style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#F8F7FA;font-family:'Hind Siliguri',system-ui,sans-serif;color:#1E1921}.box{max-width:540px;width:100%;background:#FFF;border:1px solid #E4DFE6;border-top:5px solid #68246D;padding:36px 30px;text-align:center;box-shadow:0 20px 50px rgba(36,10,39,.09)}.pill{display:inline-block;background:#F6F1F7;color:#68246D;font-size:11.5px;font-weight:700;padding:4px 12px;border-radius:0 0 10px 0;margin-bottom:14px}h1{font-family:'Newsreader','Hind Siliguri',serif;color:#240A27;font-size:25px;margin:0 0 12px}p{color:#5C5561;font-size:15px;line-height:1.75;margin:0 0 22px}.btn{display:inline-block;background:#68246D;color:#FFF;padding:10px 20px;text-decoration:none;font-weight:700;border-radius:0 0 14px 0;border:none;cursor:pointer;font:inherit}.sub{margin-top:22px;padding-top:14px;border-top:1px solid #E4DFE6;font-size:12px;color:#8D8394;display:flex;justify-content:space-between;align-items:center}</style></head>
-  <body><div class="box"><span class="pill">SYSTEM MAINTENANCE</span><h1>${esc(title)}</h1><p>${esc(message)}</p><button class="btn" onclick="location.reload()">পুনরায় চেষ্টা করুন ↻</button><div class="sub"><span>${esc(schoolName)}</span><a href="/app.html?admin=1" style="color:#68246D;text-decoration:underline">Admin Console</a></div></div>
-  <script>setInterval(()=>{fetch('/api/system/status').then(r=>r.json()).then(d=>{if(!d.maintenance)location.reload();}).catch(()=>{});},12000);</script></body></html>`;
-}
+const safeHex = (color: unknown, fallback = '#0B1F3A') => {
+  const val = String(color ?? '').trim();
+  return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(val) ? val : fallback;
+};
 
-function crestFallbackSvg(initial: string) {
-  return `<svg class="du-crest-fallback" viewBox="0 0 64 72" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8 7H56V35C56 50.5 44 60.5 32 65C20 60.5 8 50.5 8 35V7Z" fill="#68246D"/><path d="M8 7H56V21H8V7Z" fill="#46154A"/><text x="32" y="42" text-anchor="middle" fill="#FFFFFF" font-family="Georgia,serif" font-size="22" font-weight="700">${esc(initial)}</text></svg>`;
-}
+const safeJs = (v: unknown) =>
+  JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
-async function renderSchoolPage(c: any, sub: string) {
-  const db = c.env.DB;
-  const maint = await checkMaintenance(db);
-  const t = await db.prepare('SELECT * FROM tenants WHERE subdomain = ?').bind(sub).first<any>();
-  if (maint.active) return c.html(renderMaintenanceHtml(maint.title, maint.message, t?.name || sub), 503);
-  if (!t) return c.html(renderNotFoundPage(sub), 404);
-  if (t.subscription_status && t.subscription_status !== 'active') return c.html(renderSuspendedPage(t.name), 402);
+const getInitials = (name: unknown) => {
+  const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'T';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+};
 
-  const [noticesRes, blocksRes, staffRes, stdCountRow, sessionRow, branchRow, brandRow, sigRow] = await Promise.all([
-    db.prepare('SELECT id, title, published_date FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 15').bind(t.id).all<any>().catch(() => ({ results: [] })),
-    db.prepare('SELECT id, title, content, created_at FROM custom_web_blocks WHERE tenant_id = ? ORDER BY rowid ASC').bind(t.id).all<any>().catch(() => ({ results: [] })),
-    db.prepare('SELECT name, designation FROM staff WHERE tenant_id = ? ORDER BY rowid ASC LIMIT 12').bind(t.id).all<any>().catch(() => ({ results: [] })),
-    db.prepare("SELECT COUNT(*) as cnt FROM students WHERE tenant_id = ? AND is_deleted = 0 AND status = 'Active'").bind(t.id).first<any>().catch(() => ({ cnt: 0 })),
-    db.prepare('SELECT session_name FROM academic_sessions WHERE tenant_id = ? AND is_current = 1 LIMIT 1').bind(t.id).first<any>().catch(() => null),
-    db.prepare('SELECT COUNT(*) as cnt FROM branches WHERE tenant_id = ?').bind(t.id).first<any>().catch(() => ({ cnt: 1 })),
-    db.prepare('SELECT logo_data FROM tenant_branding WHERE tenant_id = ?').bind(t.id).first<any>().catch(() => null),
-    db.prepare("SELECT signer_name, sig_data FROM brand_signatures WHERE tenant_id = ? AND (role_key = 'principal' OR role_key = 'head') LIMIT 1").bind(t.id).first<any>().catch(() => null)
+const safeUrl = (url: unknown, fallback = '/logo.svg') => {
+  const s = String(url ?? '').trim();
+  if (!s) return fallback;
+  if (s.startsWith('/') || s.startsWith('https://') || s.startsWith('http://') || s.startsWith('data:image/')) return s;
+  return fallback;
+};
+
+publicSiteApp.get('/robots.txt', (c) => {
+  const origin = new URL(c.req.url).origin;
+  return c.text(`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${origin}/sitemap.xml\n`);
+});
+
+publicSiteApp.get('/sitemap.xml', async (c) => {
+  const origin = new URL(c.req.url).origin;
+  const { results: tenants } = await c.env.DB.prepare(
+    "SELECT subdomain FROM tenants WHERE subscription_status = 'active'"
+  )
+    .all<any>()
+    .catch(() => ({ results: [] }));
+  const urls = [`${origin}/`, ...tenants.map((t: any) => `${origin}/s/${t.subdomain}`)];
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+    .map((u) => `  <url><loc>${esc(u)}</loc><changefreq>daily</changefreq></url>`)
+    .join('\n')}\n</urlset>`;
+  return c.body(xml, 200, {
+    'Content-Type': 'application/xml; charset=utf-8',
+    'Cache-Control': 'public, max-age=300',
+  });
+});
+
+publicSiteApp.get('/api/public/:sub/admission-status', async (c) => {
+  const t = await c.env.DB.prepare('SELECT id FROM tenants WHERE subdomain = ?')
+    .bind(c.req.param('sub'))
+    .first<any>();
+  if (!t) return c.json({ error: 'প্রতিষ্ঠান পাওয়া যায়নি।' }, 404);
+
+  const rawPhone = String(c.req.query('phone') || '').replace(/[^\d]/g, '');
+  const phone11 = rawPhone.length > 11 ? rawPhone.slice(-11) : rawPhone;
+  if (phone11.length < 10) {
+    return c.json({ error: 'কমপক্ষে ১০ সংখ্যার সঠিক মোবাইল নম্বর লিখুন।' }, 400);
+  }
+
+  const { results } = await c.env.DB.prepare(
+    `SELECT applicant_name, target_class, status, created_at
+     FROM admissions
+     WHERE tenant_id = ?
+       AND REPLACE(REPLACE(REPLACE(guardian_phone, '+88', ''), '-', ''), ' ', '') LIKE ?
+     ORDER BY created_at DESC LIMIT 5`
+  )
+    .bind(t.id, `%${phone11}`)
+    .all<any>()
+    .catch(() => ({ results: [] }));
+
+  return c.json({ applications: results });
+});
+
+export async function renderSchoolWebsite(c: any, sub: string) {
+  const t = await c.env.DB.prepare('SELECT * FROM tenants WHERE subdomain = ?').bind(sub).first<any>();
+  if (!t) {
+    return c.html(
+      `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>প্রতিষ্ঠান পাওয়া যায়নি</title></head>
+      <body style="font-family:system-ui,sans-serif;background:#F6F7FA;color:#111827;display:grid;place-items:center;min-height:100vh;margin:0;padding:20px;text-align:center">
+        <div style="background:#FFF;border:1px solid #DDE2E8;border-radius:4px;padding:32px;max-width:420px">
+          <h2 style="margin:0 0 8px;font-size:20px">প্রতিষ্ঠানটি পাওয়া যায়নি</h2>
+          <p style="margin:0 0 18px;color:#5B6472;font-size:14px">অনুগ্রহ করে সঠিক ঠিকানা যাচাই করুন অথবা মূল পোর্টালে ফিরে যান।</p>
+          <a href="/" style="display:inline-block;background:#0B1F3A;color:#FFF;text-decoration:none;padding:9px 18px;border-radius:4px;font-weight:600;font-size:14px">মূল পাতায় ফিরুন</a>
+        </div>
+      </body></html>`,
+      404
+    );
+  }
+
+  const [notices, routines, staff, webBlocks, stdCount, sessions, branches, studentClasses, examsRes] = await Promise.all([
+    c.env.DB.prepare('SELECT * FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 20')
+      .bind(t.id)
+      .all<any>()
+      .catch(() => ({ results: [] })),
+    c.env.DB.prepare('SELECT * FROM routines WHERE tenant_id = ? LIMIT 100')
+      .bind(t.id)
+      .all<any>()
+      .catch(() => ({ results: [] })),
+    c.env.DB.prepare('SELECT name, designation FROM staff WHERE tenant_id = ? LIMIT 24')
+      .bind(t.id)
+      .all<any>()
+      .catch(() => ({ results: [] })),
+    c.env.DB.prepare('SELECT * FROM custom_web_blocks WHERE tenant_id = ? ORDER BY rowid DESC')
+      .bind(t.id)
+      .all<any>()
+      .catch(() => ({ results: [] })),
+    c.env.DB.prepare('SELECT COUNT(*) as cnt FROM students WHERE tenant_id = ? AND is_deleted = 0')
+      .bind(t.id)
+      .first<any>()
+      .catch(() => ({ cnt: 0 })),
+    c.env.DB.prepare('SELECT session_name, is_current FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, rowid DESC LIMIT 10')
+      .bind(t.id)
+      .all<any>()
+      .catch(() => ({ results: [] })),
+    c.env.DB.prepare('SELECT name, code, is_main FROM branches WHERE tenant_id = ? ORDER BY is_main DESC LIMIT 8')
+      .bind(t.id)
+      .all<any>()
+      .catch(() => ({ results: [] })),
+    c.env.DB.prepare('SELECT DISTINCT class_name FROM students WHERE tenant_id = ? AND is_deleted = 0')
+      .bind(t.id)
+      .all<any>()
+      .catch(() => ({ results: [] })),
+    c.env.DB.prepare('SELECT DISTINCT exam_name FROM exams WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 12')
+      .bind(t.id)
+      .all<any>()
+      .catch(() => ({ results: [] })),
   ]);
 
-  const notices = noticesRes.results || [], webBlocks = blocksRes.results || [], staffList = staffRes.results || [];
-  const studentCount = Number(stdCountRow?.cnt || 0), currentSession = sessionRow?.session_name || String(new Date().getFullYear()), branchCount = Math.max(1, Number(branchRow?.cnt || 1));
-  const rawBrand = safeHex(t.brand_color, '#68246D'), isLegacyDefault = ['#0B1F3A', '#0F2942', '#002147', '#0F766E'].includes(rawBrand.toUpperCase()), primaryBrand = isLegacyDefault ? '#68246D' : rawBrand;
-  const hasInlineLogo = brandRow?.logo_data && String(brandRow.logo_data).startsWith('data:image/'), logoSrc = hasInlineLogo ? brandRow.logo_data : `/api/branding/logo/${encodeURIComponent(t.subdomain)}`, initial = (t.name || 'E').trim().charAt(0).toUpperCase();
-  const principalName = t.principal_name || 'অধ্যক্ষ / প্রধান শিক্ষক', principalMsg = t.principal_msg || 'জ্ঞান, শৃঙ্খলা এবং নৈতিক উৎকর্ষের সমন্বয়ে আমরা প্রতিটি শিক্ষার্থীকে আগামী দিনের যোগ্য, মানবিক ও সৃজনশীল নাগরিক হিসেবে গড়ে তুলতে প্রতিশ্রুতিবদ্ধ।', motto = t.motto || 'Knowledge, Character & Academic Excellence';
+  const brand = safeHex(t.brand_color, '#0B1F3A');
+  const origin = new URL(c.req.url).origin;
+  const pageUrl = `${origin}/s/${encodeURIComponent(sub)}`;
+  const logoSrc = t.logo_url ? safeUrl(t.logo_url, '/logo.svg') : `/api/branding/logo/${encodeURIComponent(sub)}`;
+  const ogLogo = logoSrc.startsWith('http') ? logoSrc : `${origin}/logo.svg`;
+  const desc = `${t.name} — EIIN: ${t.eiin || 'N/A'}. ${
+    t.motto || 'অফিশিয়াল শিক্ষা পোর্টাল, সংবাদ ও নোটিশ বোর্ড, ক্লাস রুটিন, অনলাইন ভর্তি ও ফলাফল।'
+  }`;
+  const gVerify = c.env.GOOGLE_VERIFY
+    ? `<meta name="google-site-verification" content="${esc(c.env.GOOGLE_VERIFY)}">`
+    : '';
+  const latestNotice = notices.results[0]?.title || `${t.name}-এর অফিশিয়াল ওয়েব পোর্টালে স্বাগতম।`;
 
-  return c.html(`<!DOCTYPE html>
+  const activeSessions = sessions.results.filter((s: any) => Number(s.is_current) === 1).map((s: any) => s.session_name);
+  const currentSessionText = activeSessions.length
+    ? activeSessions.join(' · ')
+    : (sessions.results[0]?.session_name || String(new Date().getFullYear()));
+
+  const defaultClasses = ['SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'INTER 1ST YEAR', 'INTER 2ND YEAR'];
+  const routineClasses = Array.from(
+    new Set(routines.results.map((r: any) => String(r.class_name || '').trim()).filter(Boolean))
+  );
+  const stdClsList = studentClasses.results
+    .map((s: any) => String(s.class_name || '').trim())
+    .filter(Boolean);
+  const routineDays = Array.from(
+    new Set(routines.results.map((r: any) => String(r.day_name || '').trim()).filter(Boolean))
+  );
+  const allClasses = Array.from(new Set([...stdClsList, ...routineClasses, ...defaultClasses]));
+
+  const examNames = Array.from(
+    new Set([
+      ...examsRes.results.map((e: any) => String(e.exam_name || '').trim()).filter(Boolean),
+      'Annual Examination',
+      'Half Yearly Examination',
+      'Pre-Test Examination',
+      'Test Examination',
+    ])
+  );
+
+  const newsCategories = Array.from(
+    new Set(notices.results.map((n: any) => String(n.category || 'বিজ্ঞপ্তি').trim()).filter(Boolean))
+  );
+
+  const jsonLd = safeJs({
+    '@context': 'https://schema.org',
+    '@type': 'EducationalOrganization',
+    name: t.name,
+    url: pageUrl,
+    logo: ogLogo,
+    telephone: t.phone || undefined,
+    address: t.address
+      ? { '@type': 'PostalAddress', streetAddress: t.address, addressCountry: 'BD' }
+      : undefined,
+  });
+
+  const html = `<!DOCTYPE html>
 <html lang="bn">
 <head>
-  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-  <title>${esc(t.name)} — Official Portal</title>
-  <link rel="manifest" href="/manifest/${encodeURIComponent(t.subdomain)}.json">
-  <meta name="theme-color" content="${primaryBrand}">
-  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,600;0,6..72,700;1,6..72,400&family=Noto+Serif+Bengali:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${esc(t.name)} | অফিশিয়াল ওয়েব পোর্টাল</title>
+  <meta name="description" content="${esc(desc)}">
+  <meta name="theme-color" content="${brand}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="${esc(t.name)}">
+  <meta property="og:title" content="${esc(t.name)}">
+  <meta property="og:description" content="${esc(desc)}">
+  <meta property="og:url" content="${esc(pageUrl)}">
+  <meta property="og:image" content="${esc(ogLogo)}">
+  <meta name="twitter:card" content="summary">
+  <link rel="canonical" href="${esc(pageUrl)}">
+  ${gVerify}
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Serif+Bengali:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+  <script type="application/ld+json">${jsonLd}</script>
   <style>
-    :root{--plum:${primaryBrand};--plum-deep:#3D1241;--plum-ink:#240A27;--plum-tint:#F6F1F7;--plum-tint-2:#EFE6F2;--bg:#FFFFFF;--bg-soft:#F8F7FA;--ink:#1E1921;--muted:#5C5561;--line:#E4DFE6;--font-sans:'Plus Jakarta Sans','Hind Siliguri',system-ui,sans-serif;--font-serif:'Newsreader','Noto Serif Bengali',Georgia,serif}
-    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0} html{scroll-behavior:smooth}
-    body{font-family:var(--font-sans);background:var(--bg);color:var(--ink);font-size:15.5px;line-height:1.65;-webkit-font-smoothing:antialiased}
-    a{color:inherit;text-decoration:none}.container{max-width:1180px;margin:0 auto;padding:0 24px}
-    .du-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:11px 22px;font-family:var(--font-sans);font-size:14px;font-weight:700;border-radius:0 0 18px 0;border:1.5px solid transparent;cursor:pointer;transition:all .18s;white-space:nowrap}
-    .du-btn-plum{background:var(--plum);color:#FFF;border-color:var(--plum)}.du-btn-plum:hover{background:var(--plum-deep)}
-    .du-btn-outline{background:#FFF;color:var(--ink);border-color:var(--plum)}.du-btn-outline:hover{background:var(--plum-tint);color:var(--plum)}
-    .du-btn-ghost-white{background:rgba(255,255,255,.06);color:#FFF;border-color:rgba(255,255,255,.75)}.du-btn-ghost-white:hover{background:#FFF;color:var(--plum-ink)}
-    .du-topbar{background:var(--bg-soft);border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
-    .du-topbar-inner{display:flex;justify-content:space-between;align-items:center;min-height:36px;padding:5px 0;gap:12px;flex-wrap:wrap}
-    .du-top-meta,.du-top-links{display:flex;gap:14px;flex-wrap:wrap;align-items:center}.du-top-meta strong{color:var(--ink)}
-    .du-sos-chip{background:#9F1239;color:#FFF!important;padding:2px 9px;border-radius:0 0 8px 0;font-weight:700;font-size:11.5px}
-    .du-header{background:#FFF;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:60}
-    .du-header-inner{display:flex;align-items:center;justify-content:space-between;min-height:76px;padding:10px 0;gap:16px}
-    .du-brand{display:flex;align-items:center;gap:13px;min-width:0}
-    .du-logo-box{width:50px;height:50px;flex-shrink:0;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#FFF;border:1px solid var(--line);border-radius:2px;padding:3px}
-    .du-logo-box img{width:100%;height:100%;object-fit:contain;display:block}.du-crest-fallback{width:100%;height:100%;display:none}
-    .du-brand-name{font-family:var(--font-serif);font-size:clamp(18px,2vw,23px);font-weight:700;color:var(--ink);line-height:1.15}
-    .du-brand-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px}
-    .du-nav{display:flex;align-items:center;gap:18px}.du-nav a{font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap}.du-nav a:hover{color:var(--plum)}
-    .du-icon-btn{background:transparent;border:1px solid var(--line);width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink);border-radius:2px}.du-menu-btn{display:none}
-    .du-hero{position:relative;background:radial-gradient(900px 420px at 82% 22%,rgba(168,85,247,.22),transparent 65%),linear-gradient(125deg,#190C1D 0%,#2D1233 48%,#471A4E 100%);color:#FFF;padding:64px 0 60px;overflow:hidden}
-    .du-hero-arch{position:absolute;right:-40px;top:-20px;width:520px;height:520px;opacity:.08;pointer-events:none}
-    .du-hero-content{position:relative;z-index:2;max-width:780px}
-    .du-hero-kicker{font-size:12.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#E9D5F0;margin-bottom:14px}
-    .du-hero h1{font-size:clamp(30px,4.4vw,52px);font-weight:800;line-height:1.12;color:#FFF;margin-bottom:20px}
-    .du-hero-rule{width:100%;max-width:540px;height:1px;background:rgba(255,255,255,.42);margin-bottom:18px}
-    .du-hero p{font-size:16px;color:#ECE7EF;max-width:620px;margin-bottom:28px}.du-hero-actions{display:flex;gap:12px;flex-wrap:wrap}
-    .du-ticker{background:var(--plum-tint);border-bottom:1px solid var(--line);display:flex;align-items:center;font-size:13.5px}
-    .du-ticker-inner{display:flex;align-items:center;width:100%;overflow:hidden}
-    .du-ticker-badge{background:var(--plum);color:#FFF;font-size:11.5px;font-weight:700;padding:9px 16px;flex-shrink:0}
-    .du-ticker-track{flex:1;overflow:hidden;white-space:nowrap;padding:7px 16px;color:var(--plum-ink);font-weight:600}
-    .du-ticker-move{display:inline-block;padding-left:100%;animation:duTicker 36s linear infinite}@keyframes duTicker{0%{transform:translateX(0)}100%{transform:translateX(-100%)}}
-    .du-search-band{background:#FFF;padding:44px 0 40px;border-bottom:1px solid var(--line)}.du-search-wrap{max-width:760px}
-    .du-sec-title{font-size:clamp(23px,2.6vw,30px);font-weight:800;color:var(--ink);line-height:1.2;margin-bottom:16px}
-    .du-search-box{display:flex;max-width:680px;margin-bottom:14px}.du-search-box input{flex:1;padding:13px 16px;border:1.5px solid #C8C0CC;border-right:none;font:inherit;outline:none}
-    .du-search-submit{background:var(--plum);color:#FFF;border:none;padding:0 22px;border-radius:0 0 18px 0;cursor:pointer}
-    .du-popular-links{font-size:13.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:12px;margin-bottom:20px}.du-popular-links a{color:var(--plum);text-decoration:underline;font-weight:600}
-    .du-section{padding:54px 0}.du-section-alt{background:var(--bg-soft);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-    .du-discover-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:26px}
-    .du-story-card{background:#FFF;border:1px solid var(--line);display:flex;flex-direction:column}
-    .du-story-visual{height:150px;padding:20px 22px;display:flex;flex-direction:column;justify-content:space-between;color:#FFF;background:linear-gradient(135deg,var(--plum-ink),var(--plum))}
-    .du-story-visual.alt{background:linear-gradient(135deg,#27272A,#4C1D95)}.du-story-visual.teal{background:linear-gradient(135deg,#134E4A,#0F766E)}
-    .du-story-tag{align-self:flex-start;background:rgba(255,255,255,.16);padding:3px 10px;font-size:11px;font-weight:700;text-transform:uppercase}
-    .du-story-body{padding:22px;flex:1;display:flex;flex-direction:column;justify-content:space-between}
-    .du-story-link{font-size:13.5px;font-weight:700;color:var(--plum);text-decoration:underline}
-    .du-hybrid-grid,.du-mosaic-wrap,.du-forms-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
-    .du-panel,.du-principal-box,.du-form-box,.bd-gov-panel{background:#FFF;border:1px solid var(--line);border-top:4px solid var(--plum);padding:24px}
-    .du-panel{padding:0}.du-panel-head{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
-    .du-notice-list{list-style:none;max-height:340px;overflow-y:auto}.du-notice-row{display:flex;gap:14px;padding:13px 22px;border-bottom:1px solid #F1EDF3}
-    .du-date-pill{min-width:48px;text-align:center;padding:4px 6px;background:var(--plum-tint);border:1px solid var(--plum-tint-2)}.du-date-pill b{display:block;font-size:16px;color:var(--plum)}.du-date-pill span{display:block;font-size:10px;font-weight:700;color:var(--muted)}
-    .du-principal-top{display:flex;align-items:center;gap:16px;padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--line)}
-    .du-seal-wrap{width:66px;height:66px;border:1px solid var(--line);padding:4px;background:#FFF;display:flex;align-items:center;justify-content:center}.du-seal-wrap img{width:100%;height:100%;object-fit:contain}
-    .du-quote{font-family:var(--font-serif);font-size:18px;line-height:1.75;white-space:pre-line}
-    .du-mosaic-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px}.du-mosaic-tile{min-height:160px;padding:20px;display:flex;flex-direction:column;justify-content:flex-end;color:#FFF}
-    .du-tile-1{background:linear-gradient(155deg,#2E1035,#581C61)}.du-tile-2{background:linear-gradient(155deg,#1E293B,#334155)}.du-tile-3{background:linear-gradient(155deg,#5B1E63,#832B8D)}.du-tile-4{background:linear-gradient(155deg,#0F3D3E,#115E59)}
-    .du-tile-pill{align-self:flex-start;background:rgba(255,255,255,.95);color:var(--ink);font-size:12px;font-weight:700;padding:4px 10px;margin-bottom:8px}.du-tile-val{font-size:28px;font-weight:800}
-    .du-faculty-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin-top:20px}.du-faculty-card{background:#FFF;border:1px solid var(--line);padding:14px;display:flex;align-items:center;gap:12px}
-    .du-avatar{width:40px;height:40px;background:var(--plum);color:#FFF;font-weight:700;display:flex;align-items:center;justify-content:center;border-radius:0 0 12px 0;flex-shrink:0}
-    .du-field{margin-bottom:14px}.du-field label{display:block;font-size:12.5px;font-weight:700;margin-bottom:5px}.du-field input,.du-field select{width:100%;padding:10px 12px;border:1.5px solid #D1C9D5;font:inherit;background:#FFF}
-    .du-alert{margin-top:14px;padding:12px 14px;font-size:13.5px;font-weight:600;display:none}.du-alert-ok{background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46}.du-alert-err{background:#FEF2F2;border:1px solid #FECACA;color:#991B1B}
-    .du-transcript{margin-top:18px;border:2px solid var(--plum);padding:18px;background:#FCFBFC}.du-transcript table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:10px}.du-transcript th{background:var(--plum);color:#FFF;padding:7px 10px;text-align:left}.du-transcript td{padding:7px 10px;border-bottom:1px solid var(--line)}
-    .bd-gov-top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-bottom:16px;margin-bottom:18px;border-bottom:1px solid var(--line)}
-    .bd-gov-pill{display:inline-flex;align-items:center;gap:8px;background:#ECFDF5;color:#065F46;border:1px solid #A7F3D0;padding:5px 12px;font-size:12px;font-weight:700}
-    .bd-hl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(245px,1fr));gap:12px}
-    .bd-hl-card{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;background:var(--bg-soft);border:1px solid var(--line);border-left:4px solid var(--hl)}
-    .bd-hl-num{background:var(--hl);color:#FFF;font-weight:800;font-size:18px;padding:6px 12px;border-radius:0 0 12px 0;flex-shrink:0}
-    .du-footer{background:#FFF;border-top:1px solid var(--line);padding:44px 0 34px;font-size:13.5px}
-    .du-footer-cta-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:20px;padding-bottom:32px;border-bottom:1px solid var(--line);margin-bottom:32px}
-    .du-footer-cols{display:grid;grid-template-columns:repeat(5,1fr);gap:24px;margin-bottom:32px}.du-footer-col::before{content:"";display:block;width:24px;height:2px;background:var(--ink);margin-bottom:10px}
-    .du-footer-col h4{font-size:14px;font-weight:700;margin-bottom:12px}.du-footer-col ul{list-style:none}.du-footer-col li{margin-bottom:7px;color:var(--muted);font-size:13px}
-    .du-footer-brand{padding-top:20px;border-top:1px solid var(--line);display:flex;justify-content:space-between;flex-wrap:wrap;gap:20px}
-    @media(max-width:920px){.du-hybrid-grid,.du-mosaic-wrap,.du-forms-grid{grid-template-columns:1fr}.du-footer-cols{grid-template-columns:repeat(2,1fr)}.du-nav{display:none;position:absolute;top:100%;left:0;right:0;background:#FFF;flex-direction:column;align-items:flex-start;padding:16px 24px 22px;gap:12px;border-bottom:2px solid var(--plum)}.du-nav.open{display:flex}.du-menu-btn{display:inline-flex}}
-    @media print{body *{visibility:hidden}#transcriptPrintZone,#transcriptPrintZone *{visibility:visible}#transcriptPrintZone{position:absolute;left:0;top:0;width:100%;background:#FFF}}
+    :root{
+      --brand:${brand};
+      --brand-dark:color-mix(in srgb, ${brand} 82%, #000);
+      --brand-soft:color-mix(in srgb, ${brand} 8%, #FFF);
+      --accent:#C89B3C;
+      --bg:#F6F7FA;
+      --surface:#FFFFFF;
+      --ink:#111827;
+      --muted:#525C6A;
+      --line:#DDE2EA;
+      --radius:5px;
+    }
+    *{box-sizing:border-box;margin:0;padding:0}
+    html{scroll-behavior:smooth}
+    body{
+      font-family:'Hind Siliguri','Plus Jakarta Sans',system-ui,sans-serif;
+      background:var(--bg);
+      color:var(--ink);
+      font-size:15px;
+      line-height:1.65;
+      -webkit-font-smoothing:antialiased;
+    }
+    a{color:inherit}
+    .container{max-width:1180px;margin:auto;padding:0 18px}
+
+    /* Top Strip */
+    .gov-strip{background:#091426;color:#CBD5E1;font-size:12.5px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+    .gov-inner{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+    .gov-meta{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+
+    /* Institutional Masthead */
+    .inst-header{
+      background:linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%);
+      color:#FFFFFF;
+      padding:26px 0;
+      border-bottom:3px solid var(--accent);
+    }
+    .inst-inner{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+    .inst-brand{display:flex;align-items:center;gap:16px;min-width:0}
+    .inst-logo{
+      width:70px;height:70px;object-fit:contain;background:#FFF;padding:6px;
+      border-radius:6px;border:2px solid rgba(255,255,255,.35);flex-shrink:0;
+    }
+    .inst-title{font-family:'Noto Serif Bengali','Hind Siliguri',serif;font-size:clamp(21px,2.8vw,28px);font-weight:700;line-height:1.25}
+    .inst-meta{font-size:13.8px;color:rgba(255,255,255,.88);margin-top:3px}
+    .hero-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .portal-btn{
+      background:var(--accent);color:#091426 !important;
+      padding:9px 17px;border-radius:4px;text-decoration:none;
+      font-weight:700;font-size:13.5px;white-space:nowrap;
+      display:inline-flex;align-items:center;gap:6px;transition:filter .15s;
+    }
+    .portal-btn:hover{filter:brightness(1.06)}
+    .hero-ghost{
+      color:#FFFFFF !important;border:1px solid rgba(255,255,255,.38);
+      padding:8px 15px;border-radius:4px;text-decoration:none;
+      font-weight:600;font-size:13.5px;transition:background .15s;
+    }
+    .hero-ghost:hover{background:rgba(255,255,255,.12)}
+
+    /* Sticky Navbar */
+    .navbar{background:#FFFFFF;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:40}
+    .nav-inner{display:flex;align-items:center;justify-content:space-between;min-height:46px}
+    .nav-links{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+    .nav-links::-webkit-scrollbar{display:none}
+    .nav-links a{
+      padding:11px 13px;text-decoration:none;font-size:13.5px;font-weight:600;
+      color:#334155;border-bottom:2px solid transparent;white-space:nowrap;transition:color .15s, border-color .15s;
+    }
+    .nav-links a:hover{color:var(--brand);border-bottom-color:var(--brand)}
+    .nav-toggle{
+      display:none;align-items:center;gap:6px;background:#FFF;color:var(--ink);
+      border:1px solid var(--line);width:auto;padding:6px 11px;margin:0;
+      border-radius:4px;font-size:13px;font-weight:600;cursor:pointer;
+    }
+
+    /* Announcement Strip */
+    .ticker-bar{background:#FAF7F0;border-bottom:1px solid #EAE2D0;padding:8px 0;font-size:13.5px}
+    .ticker-inner{display:flex;align-items:center;gap:12px;overflow:hidden}
+    .ticker-tag{
+      border-left:3px solid #B45309;padding-left:8px;color:#92400E;
+      font-size:12px;font-weight:700;white-space:nowrap;flex-shrink:0;
+    }
+    .ticker-text{font-weight:600;color:#1F2937;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+    .ticker-text:hover{color:var(--brand);text-decoration:underline}
+
+    /* Fact Bar */
+    .fact-bar{
+      margin:20px auto 0;background:var(--surface);border:1px solid var(--line);
+      border-radius:var(--radius);display:grid;grid-template-columns:repeat(4,1fr);
+    }
+    .fact-item{padding:14px 18px;border-right:1px solid var(--line)}
+    .fact-item:last-child{border-right:none}
+    .fact-label{font-size:12px;color:var(--muted);font-weight:600}
+    .fact-val{font-size:18px;font-weight:700;color:var(--ink);margin-top:2px;font-variant-numeric:tabular-nums}
+
+    /* Main Grid */
+    .wrap{margin:20px auto 40px;display:grid;grid-template-columns:1.62fr 1fr;gap:20px;align-items:start}
+    .panel{
+      background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+      margin-bottom:20px;overflow:hidden;scroll-margin-top:60px;
+    }
+    .panel-head{
+      background:#FAFBFD;border-bottom:1px solid var(--line);padding:12px 18px;
+      font-size:16px;font-weight:700;color:var(--ink);
+      display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;
+    }
+    .panel-sub{font-size:12px;color:var(--muted);font-weight:500}
+    .panel-body{padding:18px}
+
+    /* News & Notices */
+    .news-filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+    .cat-pill{
+      width:auto;margin:0;padding:4px 11px;font-size:12px;font-weight:600;border-radius:4px;
+      background:#F3F5F8;color:#334155;border:1px solid var(--line);cursor:pointer;
+    }
+    .cat-pill.active{background:var(--brand);color:#FFF;border-color:var(--brand)}
+    .notice-row{
+      padding:12px 10px;border-bottom:1px solid #EEF1F4;display:flex;
+      gap:12px;align-items:flex-start;justify-content:space-between;
+      cursor:pointer;transition:background .12s;border-radius:4px;
+    }
+    .notice-row:hover{background:#F8FAFC}
+    .notice-row:last-child{border-bottom:none}
+    .notice-left{display:flex;gap:12px;align-items:flex-start;min-width:0}
+    .date-tag{
+      background:var(--brand-soft);border:1px solid color-mix(in srgb, var(--brand) 22%, transparent);
+      color:var(--brand);font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:4px;
+      white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums;
+    }
+    .cat-badge{
+      display:inline-block;background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;
+      font-size:11px;font-weight:700;padding:1px 7px;border-radius:3px;margin-right:6px;
+    }
+    .notice-title{font-weight:700;color:var(--ink);font-size:14.8px;line-height:1.4}
+    .notice-excerpt{font-size:13px;color:var(--muted);margin-top:3px}
+    .notice-arrow{color:var(--brand);font-size:12.5px;font-weight:600;white-space:nowrap;padding-top:2px}
+
+    /* About & Sessions */
+    .info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+    .info-box{border:1px solid #EEF1F4;background:#FAFBFD;border-radius:4px;padding:12px 14px}
+    .info-box h4{font-size:13px;color:var(--muted);margin-bottom:6px;font-weight:600}
+    .chip-wrap{display:flex;flex-wrap:wrap;gap:6px}
+    .chip{font-size:12px;font-weight:600;padding:2px 8px;border-radius:4px;background:#FFF;border:1px solid var(--line);color:#374151}
+    .chip.active{background:var(--brand-soft);border-color:color-mix(in srgb, var(--brand) 30%, transparent);color:var(--brand)}
+
+    /* Tabs */
+    .tabs{display:flex;border-bottom:1px solid var(--line);margin-bottom:14px;gap:4px}
+    .tab-btn{
+      width:auto;margin:0;background:transparent;color:var(--muted);border:none;
+      border-bottom:2px solid transparent;border-radius:0;padding:8px 12px;font-size:13.5px;
+    }
+    .tab-btn:hover{background:transparent;color:var(--brand)}
+    .tab-btn.active{color:var(--brand);border-bottom-color:var(--brand);font-weight:700}
+
+    /* Forms */
+    label.flabel{display:block;font-size:12.5px;font-weight:600;color:#374151;margin-bottom:4px}
+    input,select,button{
+      width:100%;padding:9px 11px;margin:0 0 12px;
+      border:1px solid #CBD5E1;border-radius:4px;font-family:inherit;font-size:14px;
+      background:#FFF;color:var(--ink);transition:border-color .15s;
+    }
+    input:focus,select:focus{outline:none;border-color:var(--brand)}
+    button{
+      background:var(--brand);color:#FFF;font-weight:600;border:none;
+      cursor:pointer;padding:10px 16px;border-radius:4px;transition:background .15s;
+    }
+    button:hover{background:var(--brand-dark)}
+    button:disabled{opacity:.6;cursor:not-allowed}
+
+    /* Tables */
+    .filter-bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+    .filter-bar select{width:auto;min-width:135px;margin:0;padding:7px 10px;font-size:13px}
+    table{width:100%;border-collapse:collapse;font-size:13.5px}
+    th{background:#F8FAFC;color:#374151;font-weight:700;padding:9px 11px;border-bottom:1px solid var(--line);border-top:1px solid var(--line);text-align:left;white-space:nowrap}
+    td{padding:9px 11px;border-bottom:1px solid #EEF1F4}
+    tbody tr:hover{background:#FAFBFD}
+    .badge-cls{display:inline-block;background:var(--brand-soft);color:var(--brand);font-weight:700;font-size:12px;padding:1px 7px;border-radius:4px;white-space:nowrap}
+
+    /* Board-Standard Online Result Sheet */
+    .res-grid{display:grid;grid-template-columns:1.1fr 1.1fr 0.8fr auto;gap:10px;align-items:end}
+    .marksheet-box{
+      margin-top:14px;border:2px solid var(--brand);border-radius:4px;background:#FFFFFF;padding:18px;
+    }
+    .ms-top{
+      display:flex;justify-content:space-between;align-items:center;gap:12px;
+      border-bottom:2px solid var(--brand);padding-bottom:12px;margin-bottom:14px;
+    }
+    .ms-info-grid{
+      display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;
+      background:#FAFBFD;border:1px solid var(--line);padding:10px 12px;border-radius:4px;
+      margin-bottom:14px;font-size:13.5px;
+    }
+    .ms-summary{
+      margin-top:14px;padding:12px 14px;background:#FAFBFD;border:1px solid var(--line);
+      border-radius:4px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;
+    }
+    .ms-status-pill{padding:3px 12px;border-radius:4px;font-weight:700;font-size:13px}
+    .ms-pass{background:#ECFDF5;color:#065F46;border:1px solid #A7F3D0}
+    .ms-fail{background:#FEF2F2;color:#991B1B;border:1px solid #FECACA}
+    .grade-pill{background:#ECFDF5;color:#065F46;border:1px solid #A7F3D0;padding:1px 8px;border-radius:4px;font-weight:700;font-size:12px}
+    .grade-pill.fail{background:#FEF2F2;color:#991B1B;border-color:#FECACA}
+    .btn-sm{width:auto;padding:6px 12px;margin:0;font-size:12.5px;background:#374151}
+    .btn-outline{width:auto;padding:6px 12px;margin:0;font-size:12.5px;background:#FFF;color:#374151;border:1px solid var(--line)}
+    .btn-outline:hover{background:#F8FAFC}
+
+    /* Staff List */
+    .staff-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #EEF1F4}
+    .staff-row:last-child{border-bottom:none;padding-bottom:0}
+    .staff-row:first-child{padding-top:0}
+    .avatar{
+      width:36px;height:36px;border-radius:50%;background:#F3F5F8;border:1px solid var(--line);
+      color:var(--brand);display:grid;place-items:center;font-weight:700;font-size:12.5px;flex-shrink:0;
+    }
+
+    /* Principal */
+    .quote-box{border-left:3px solid var(--accent);padding:2px 0 2px 14px;color:#374151;font-size:14.2px;text-align:justify}
+
+    /* Modal */
+    .modal-backdrop{
+      position:fixed;inset:0;background:rgba(15,23,42,.55);
+      display:none;align-items:center;justify-content:center;padding:16px;z-index:80;
+    }
+    .modal-backdrop.open{display:flex}
+    .modal{background:#FFF;border:1px solid var(--line);border-radius:6px;max-width:640px;width:100%;box-shadow:0 20px 40px rgba(15,23,42,.22);overflow:hidden}
+    .modal-head{padding:16px 20px;background:#FAFBFD;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+    .modal-body{padding:20px;max-height:72vh;overflow-y:auto}
+    .modal-foot{padding:12px 20px;background:#FAFBFD;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}
+    .modal-close{width:auto;margin:0;padding:4px 9px;background:#E5E7EB;color:#111827;border-radius:4px;font-size:13px}
+
+    .alert{padding:10px 12px;border-radius:4px;font-size:13.5px;font-weight:600;margin-top:8px}
+    .alert-ok{background:#ECFDF5;color:#065F46;border:1px solid #A7F3D0}
+    .alert-err{background:#FEF2F2;color:#991B1B;border:1px solid #FECACA}
+    .alert-warn{background:#FFFBEB;color:#92400E;border:1px solid #FDE68A}
+
+    footer{background:#091426;color:#CBD5E1;padding:28px 0;font-size:13.5px;border-top:3px solid var(--accent)}
+    .foot-inner{display:flex;justify-content:space-between;flex-wrap:wrap;gap:18px;align-items:center}
+
+    @media(max-width:920px){
+      .fact-bar{grid-template-columns:repeat(2,1fr)}
+      .fact-item:nth-child(2){border-right:none}
+      .fact-item:nth-child(1),.fact-item:nth-child(2){border-bottom:1px solid var(--line)}
+      .wrap{grid-template-columns:1fr}
+      .res-grid{grid-template-columns:1fr 1fr}
+    }
+    @media(max-width:640px){
+      .res-grid{grid-template-columns:1fr}
+      .nav-toggle{display:inline-flex}
+      .nav-links{display:none;flex-direction:column;width:100%;padding-bottom:8px}
+      .nav-links.open{display:flex}
+      .nav-inner{flex-wrap:wrap;padding-top:6px;padding-bottom:6px}
+      .fact-val{font-size:16px}
+    }
+    @media print{
+      .gov-strip,.navbar,.ticker-bar,.hero-actions,.news-filters,.filter-bar,.btn-sm,.btn-outline,aside,footer,.res-grid,.modal-foot,.modal-close{display:none !important}
+      .wrap{display:block;margin:0}
+      .panel{border:none}
+    }
   </style>
 </head>
 <body>
-  <div class="du-topbar"><div class="container du-topbar-inner">
-    <div class="du-top-meta">${t.eiin?`<span>EIIN: <strong>${esc(t.eiin)}</strong></span>`:''}<span>Session: <strong>${esc(currentSession)}</strong></span>${t.phone?`<span>Contact: <strong><a href="tel:${esc(t.phone)}">${esc(t.phone)}</a></strong></span>`:''}</div>
-    <div class="du-top-links"><button id="pubInstallBtn" style="display:none;background:var(--plum);color:#FFF;border:none;padding:2px 10px;border-radius:0 0 8px 0;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer" onclick="installSchoolApp()">Install App 📱</button><a href="#verify-cert">Certificate Verify</a><a href="/app.html?school=${encodeURIComponent(t.subdomain)}">Portal Login</a><a href="#emergency-helpline" class="du-sos-chip">জরুরি সেবা ৯৯৯</a></div>
-  </div></div>
-
-  <header class="du-header"><div class="container du-header-inner">
-    <a href="/s/${encodeURIComponent(t.subdomain)}" class="du-brand"><div class="du-logo-box"><img src="${esc(logoSrc)}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">${crestFallbackSvg(initial)}</div><div class="du-brand-text"><div class="du-brand-name">${esc(t.name)}</div><div class="du-brand-sub">${esc(motto)}</div></div></a>
-    <nav class="du-nav" id="duNav"><a href="#quick-search">Search</a><a href="#discover">Discover</a><a href="#notices">Notices</a><a href="#admission">Admission</a><a href="#results">Results</a><a href="#emergency-helpline">জরুরি সেবা</a><a class="du-btn du-btn-plum" style="padding:8px 18px;font-size:13px" href="/app.html?school=${encodeURIComponent(t.subdomain)}">Portal Login →</a></nav>
-    <button class="du-icon-btn du-menu-btn" onclick="document.getElementById('duNav').classList.toggle('open')">☰</button>
-  </div></header>
-
-  <section class="du-hero"><div class="container"><div class="du-hero-content">
-    <div class="du-hero-kicker">${esc(currentSession)} Academic Year • ${esc(t.address||'Bangladesh')}</div>
-    <h1>${esc(t.name)}</h1><div class="du-hero-rule"></div>
-    <p>${esc(motto)}। জ্ঞান, শৃঙ্খলা এবং আধুনিক শিক্ষাব্যবস্থার সমন্বয়ে একটি নির্ভরযোগ্য শিক্ষাপ্রতিষ্ঠান।</p>
-    <div class="du-hero-actions"><a href="#admission" class="du-btn du-btn-ghost-white">অনলাইন ভর্তি আবেদন →</a><a href="#results" class="du-btn du-btn-plum">পরীক্ষার ফলাফল দেখুন →</a></div>
-  </div></div></section>
-
-  <div class="du-ticker"><div class="container du-ticker-inner"><span class="du-ticker-badge">বিজ্ঞপ্তি</span><div class="du-ticker-track"><div class="du-ticker-move">${esc(notices.length?notices.slice(0,5).map((n:any)=>`[${n.published_date||''}] ${n.title}`).join('   •   '):`${t.name} — অনলাইন ভর্তি ও একাডেমিক পোর্টাল চালু রয়েছে।`)}</div></div></div></div>
-
-  <section class="du-search-band" id="quick-search"><div class="container"><div class="du-search-wrap">
-    <h2 class="du-sec-title">তথ্য, নোটিশ বা সার্টিফিকেট খুঁজুন</h2>
-    <form class="du-search-box" onsubmit="handleQuickSearch(event)"><input id="quickSearchInput" placeholder="নোটিশের শিরোনাম, রোল অথবা সার্টিফিকেট কোড (CERT-...) লিখুন..."><button type="submit" class="du-search-submit">🔍</button></form>
-    <div id="quickSearchFeedback" style="font-size:13.5px;color:var(--plum);font-weight:600;margin-bottom:10px"></div>
-    <div class="du-popular-links"><span>জনপ্রিয় সেবা:</span><a href="#admission">অনলাইন ভর্তি</a><a href="#results">পরীক্ষার ফলাফল</a><a href="#notices">নোটিশ বোর্ড</a><a href="#verify-cert">সার্টিফিকেট যাচাই</a><a href="#emergency-helpline">জরুরি সেবা ৯৯৯</a></div>
-  </div></div></section>
-
-  <section class="du-section" id="discover"><div class="container"><h2 class="du-sec-title" style="margin-bottom:22px">Discover</h2>
-    <div class="du-discover-grid">${webBlocks.length?webBlocks.map((b:any,i:number)=>`<article class="du-story-card"><div class="du-story-visual ${i%3===1?'alt':(i%3===2?'teal':'')}"><span class="du-story-tag">Campus Highlight</span><strong style="font-size:19px">${esc(b.title)}</strong></div><div class="du-story-body"><p style="color:var(--muted);white-space:pre-line;margin-bottom:12px">${esc(b.content)}</p><a href="#admission" class="du-story-link">আরও জানুন →</a></div></article>`).join(''):`<article class="du-story-card"><div class="du-story-visual"><span class="du-story-tag">Academic Standard</span><strong style="font-size:19px">সৃজনশীল পাঠদান ও ল্যাব সুবিধা</strong></div><div class="du-story-body"><p style="color:var(--muted);margin-bottom:12px">জাতীয় শিক্ষাক্রম ও বোর্ডের নীতিমালা অনুসরণে নিয়মিত ক্লাস, ল্যাব ও সৃজনশীল মূল্যায়ন।</p><a href="#admission" class="du-story-link">ভর্তি আবেদন করুন →</a></div></article><article class="du-story-card"><div class="du-story-visual alt"><span class="du-story-tag">Digital Ecosystem</span><strong style="font-size:19px">অভিভাবক ও শিক্ষার্থী পোর্টাল</strong></div><div class="du-story-body"><p style="color:var(--muted);margin-bottom:12px">রুটিন, ডিজিটাল ডায়েরি, উপস্থিতি ও ফি রিসিপ্ট অনলাইনে যেকোনো সময় দেখা যায়।</p><a href="/app.html?school=${encodeURIComponent(t.subdomain)}" class="du-story-link">পোর্টালে লগইন করুন →</a></div></article><article class="du-story-card"><div class="du-story-visual teal"><span class="du-story-tag">Examination &amp; Merit</span><strong style="font-size:19px">বোর্ড মানের ফলাফল ও ট্রান্সক্রিপ্ট</strong></div><div class="du-story-body"><p style="color:var(--muted);margin-bottom:12px">CQ, MCQ ও প্র্যাকটিক্যাল আলাদা পাস নীতিমালা ও তাৎক্ষণিক একাডেমিক ট্রান্সক্রিপ্ট।</p><a href="#results" class="du-story-link">ফলাফল দেখুন →</a></div></article>`}</div>
-  </div></section>
-
-  <section class="du-section du-section-alt" id="notices"><div class="container"><div class="du-hybrid-grid">
-    <div class="du-panel"><div class="du-panel-head"><h3>অফিসিয়াল নোটিশ বোর্ড</h3><span style="font-size:12px;font-weight:700;color:var(--plum)">${notices.length} টি</span></div>
-      <ul class="du-notice-list" id="noticeList">${notices.length?notices.map((n:any)=>{const dt=formatDateShort(n.published_date);return `<li class="du-notice-row" data-notice="${esc(n.title.toLowerCase())}"><div class="du-date-pill"><b>${esc(dt.day)}</b><span>${esc(dt.mon)}</span></div><div style="font-weight:600">${esc(n.title)}</div></li>`;}).join(''):'<li class="du-notice-row">কোনো বিজ্ঞপ্তি নেই।</li>'}</ul>
+  <div class="gov-strip">
+    <div class="container gov-inner">
+      <div class="gov-meta">
+        <span>EIIN: <b>${esc(t.eiin || 'N/A')}</b></span>
+        <span>শিক্ষাবর্ষ: <b>${esc(currentSessionText)}</b></span>
+        <span>ফোন: <b>${esc(t.phone || 'সংযুক্ত হচ্ছে')}</b></span>
+      </div>
+      <span>${esc(t.address || 'বাংলাদেশ')}</span>
     </div>
-    <div class="du-principal-box" id="principal"><div class="du-principal-top"><div class="du-seal-wrap"><img src="${esc(logoSrc)}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">${crestFallbackSvg(initial)}</div><div><div style="font-size:11.5px;font-weight:700;color:var(--plum);text-transform:uppercase">Principal's Desk</div><h3 style="font-family:var(--font-serif);font-size:21px">${esc(principalName)}</h3><div style="font-size:13px;color:var(--muted)">${esc(t.name)}</div></div></div><p class="du-quote">“${esc(principalMsg)}”</p>${sigRow?.sig_data?`<img src="${esc(sigRow.sig_data)}" style="max-height:42px;margin-top:16px">`:''}</div>
-  </div></div></section>
+  </div>
 
-  <section class="du-section"><div class="container"><div class="du-mosaic-wrap">
-    <div><h2 class="du-sec-title">প্রতিষ্ঠানের পরিসংখ্যান ও শিক্ষকমণ্ডলী</h2><p style="color:var(--muted);margin-bottom:20px">দক্ষ শিক্ষকমণ্ডলী ও আধুনিক প্রযুক্তি-নির্ভর শিক্ষা ব্যবস্থাপনায় আমরা অঙ্গীকারবদ্ধ।</p>${staffList.length?`<div class="du-faculty-grid">${staffList.slice(0,6).map((st:any)=>`<div class="du-faculty-card"><div class="du-avatar">${esc((st.name||'T').charAt(0).toUpperCase())}</div><div><div style="font-weight:700;font-size:14px">${esc(st.name)}</div><div style="font-size:12px;color:var(--muted)">${esc(st.designation||'Faculty')}</div></div></div>`).join('')}</div>`:''}</div>
-    <div class="du-mosaic-grid">
-      <div class="du-mosaic-tile du-tile-1"><span class="du-tile-pill">Active Scholars</span><div class="du-tile-val">${studentCount>0?studentCount.toLocaleString():'Open'}</div></div>
-      <div class="du-mosaic-tile du-tile-2"><span class="du-tile-pill">Session ${esc(currentSession)}</span><div class="du-tile-val">${branchCount}</div></div>
-      <div class="du-mosaic-tile du-tile-3"><span class="du-tile-pill">Faculty &amp; Staff</span><div class="du-tile-val">${staffList.length>0?staffList.length:'Expert'}</div></div>
-      <div class="du-mosaic-tile du-tile-4"><span class="du-tile-pill">EIIN</span><div class="du-tile-val" style="font-size:22px">${esc(t.eiin||'Verified')}</div></div>
+  <header class="inst-header">
+    <div class="container inst-inner">
+      <div class="inst-brand">
+        <img src="${esc(logoSrc)}" onerror="this.onerror=null;this.src='/logo.svg'" alt="${esc(t.name)}" class="inst-logo">
+        <div>
+          <h1 class="inst-title">${esc(t.name)}</h1>
+          <div class="inst-meta">${esc(t.motto || 'জ্ঞানই শক্তি — আদর্শ ও মানসম্মত শিক্ষার অঙ্গীকার')}</div>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <a href="#results" class="hero-ghost">ফলাফল দেখুন</a>
+        <a href="#admission" class="hero-ghost">ভর্তি ও ট্র্যাকিং</a>
+        <a href="/app.html?school=${encodeURIComponent(sub)}" class="portal-btn">পোর্টাল লগইন →</a>
+      </div>
     </div>
-  </div></div></section>
+  </header>
 
-  <section class="du-section du-section-alt" id="admission"><div class="container"><div class="du-forms-grid">
-    <div class="du-form-box"><h3 style="font-size:21px;font-weight:800;margin-bottom:14px">অনলাইন ভর্তি আবেদন</h3><form onsubmit="submitAdmission(event)"><div class="du-field"><label>শিক্ষার্থীর নাম</label><input name="applicantName" required></div><div class="du-field"><label>শ্রেণি</label><select name="targetClass" required><option value="">নির্বাচন করুন</option><option>Play</option><option>Nursery</option><option>KG</option><option>Class 1</option><option>Class 5</option><option>SIX</option><option>SEVEN</option><option>EIGHT</option><option>NINE</option><option>TEN</option><option>Class 11</option><option>Class 12</option></select></div><div class="du-field"><label>অভিভাবকের মোবাইল</label><input name="guardianPhone" type="tel" required></div><div class="du-field"><label>পূর্ববর্তী প্রতিষ্ঠান</label><input name="previousSchool"></div><button type="submit" class="du-btn du-btn-plum" style="width:100%">আবেদন জমা দিন →</button></form><div id="admMsg" class="du-alert"></div></div>
-    <div class="du-form-box" id="results"><h3 style="font-size:21px;font-weight:800;margin-bottom:14px">পরীক্ষার ফলাফল ও সার্টিফিকেট</h3>${Number(t.result_published)===0?'<div class="du-alert du-alert-err" style="display:block">পরীক্ষার ফলাফল বর্তমানে সংরক্ষিত রয়েছে।</div>':`<form onsubmit="lookupResult(event)"><div class="du-field"><label>শ্রেণি</label><input id="resClass" required placeholder="SIX / NINE"></div><div class="du-field"><label>রোল নম্বর</label><input id="resRoll" type="number" required></div><button type="submit" class="du-btn du-btn-outline" style="width:100%">ফলাফল দেখুন →</button></form><div id="resOutput"></div>`}<div id="verify-cert" style="margin-top:22px;padding-top:16px;border-top:1px solid var(--line)"><strong style="display:block;margin-bottom:6px">সার্টিফিকেট যাচাই (Verify)</strong><form style="display:flex;gap:8px" onsubmit="event.preventDefault();const c=this.code.value.trim();if(c)window.open('/verify/'+encodeURIComponent(c),'_blank');"><input name="code" required placeholder="CERT-2026-..." style="flex:1;padding:9px 12px;border:1.5px solid #D1C9D5"><button type="submit" class="du-btn du-btn-plum" style="padding:9px 16px">Verify →</button></form></div></div>
-  </div></div></section>
-
-  <section class="du-section" id="emergency-helpline"><div class="container"><div class="bd-gov-panel">
-    <div class="bd-gov-top"><div><h2 class="du-sec-title" style="font-size:22px;margin-bottom:4px">জাতীয় জরুরি সেবা ও সরকারি হেল্পলাইন</h2><p style="font-size:13.5px;color:var(--muted)">মোবাইল থেকে যেকোনো নম্বরে চাপলেই সরাসরি কল হবে।</p></div><div class="bd-gov-pill">গণপ্রজাতন্ত্রী বাংলাদেশ সরকার • ২৪/৭ সেবা</div></div>
-    <div class="bd-hl-grid">${BD_EMERGENCY_HELPLINES.map(h=>`<a class="bd-hl-card" href="tel:${esc(h.code)}" style="--hl:${h.color}"><div><div style="font-size:10.5px;font-weight:700;color:${h.color}">${esc(h.tag)}</div><div style="font-size:13.5px;font-weight:700">${esc(h.titleBn)}</div></div><span class="bd-hl-num">${esc(h.code)}</span></a>`).join('')}</div>
-  </div></div></section>
-
-  <footer class="du-footer"><div class="container">
-    <div class="du-footer-cta-bar"><div style="display:flex;gap:16px;align-items:center"><a href="#admission" class="du-btn du-btn-plum">Contact ${esc(t.name)} →</a><a href="/app.html?school=${encodeURIComponent(t.subdomain)}" style="font-weight:700">Portal App →</a></div></div>
-    <div class="du-footer-cols">
-      <div class="du-footer-col"><h4>Institution</h4><ul><li><a href="#principal">About us</a></li><li><a href="#notices">Notices</a></li><li><a href="#admission">Admission</a></li></ul></div>
-      <div class="du-footer-col"><h4>Academics</h4><ul><li><a href="#results">Results</a></li><li><a href="#verify-cert">Certificate Verify</a></li><li><a href="#quick-search">Search</a></li></ul></div>
-      <div class="du-footer-col"><h4>Portals</h4><ul><li><a href="/app.html?school=${encodeURIComponent(t.subdomain)}">Student Portal</a></li><li><a href="/app.html?school=${encodeURIComponent(t.subdomain)}">Teacher Workspace</a></li><li><a href="/app.html?school=${encodeURIComponent(t.subdomain)}">Admin Console</a></li></ul></div>
-      <div class="du-footer-col"><h4>Govt. Education</h4><ul><li><a href="https://bangladesh.gov.bd" target="_blank">Bangladesh Portal</a></li><li><a href="https://moedu.gov.bd" target="_blank">Ministry of Education</a></li><li><a href="https://www.educationboardresults.gov.bd" target="_blank">Board Results</a></li></ul></div>
-      <div class="du-footer-col"><h4>Emergency</h4><ul><li><a href="tel:999">National Emergency (999)</a></li><li><a href="tel:333">Govt Info (333)</a></li><li><a href="tel:1098">Child Helpline (1098)</a></li></ul></div>
+  <nav class="navbar">
+    <div class="container nav-inner">
+      <button type="button" class="nav-toggle" onclick="toggleNav()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        মেনু
+      </button>
+      <div class="nav-links" id="navLinks">
+        <a href="#notices" onclick="closeNav()">সংবাদ ও নোটিশ</a>
+        <a href="#results" onclick="closeNav()">ফলাফল</a>
+        <a href="#about" onclick="closeNav()">পরিচিতি ও সেশন</a>
+        <a href="#routine" onclick="closeNav()">ক্লাস রুটিন</a>
+        <a href="#admission" onclick="closeNav()">অনলাইন ভর্তি</a>
+        <a href="#verify" onclick="closeNav()">সনদ যাচাই</a>
+        <a href="#teachers" onclick="closeNav()">শিক্ষকমণ্ডলী</a>
+      </div>
     </div>
-    <div class="du-footer-brand"><div><strong>${esc(t.name)}</strong><div style="font-size:12.5px;color:var(--muted)">${esc(t.address||'')} ${t.eiin?'• EIIN: '+esc(t.eiin):''}</div></div><span>© ${new Date().getFullYear()} ${esc(t.name)}</span></div>
-  </div></footer>
+  </nav>
+
+  <div class="ticker-bar">
+    <div class="container ticker-inner">
+      <span class="ticker-tag">সর্বশেষ সংবাদ</span>
+      <span class="ticker-text" onclick="openFirstNotice()" title="বিস্তারিত পড়তে ক্লিক করুন">${esc(latestNotice)}</span>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="fact-bar">
+      <div class="fact-item"><div class="fact-label">প্রতিষ্ঠানের EIIN</div><div class="fact-val">${esc(t.eiin || 'N/A')}</div></div>
+      <div class="fact-item"><div class="fact-label">নিয়মিত শিক্ষার্থী</div><div class="fact-val">${stdCount?.cnt || 0}+ জন</div></div>
+      <div class="fact-item"><div class="fact-label">শিক্ষক ও কর্মকর্তা</div><div class="fact-val">${staff.results.length} জন</div></div>
+      <div class="fact-item"><div class="fact-label">চলমান শিক্ষাবর্ষসমূহ</div><div class="fact-val" style="font-size:15px;margin-top:4px">${esc(currentSessionText)}</div></div>
+    </div>
+  </div>
+
+  <main class="container wrap">
+    <div>
+      <section class="panel" id="notices">
+        <div class="panel-head">
+          <span>সংবাদ, প্রেস বিজ্ঞপ্তি ও নোটিশ বোর্ড</span>
+          <span class="panel-sub">বিস্তারিত পড়তে যেকোনো সংবাদে ক্লিক করুন</span>
+        </div>
+        <div class="panel-body">
+          ${
+            notices.results.length
+              ? `<div class="news-filters">
+                  <button type="button" class="cat-pill active" onclick="filterNewsCat('',this)">সকল</button>
+                  ${newsCategories.map((cat) => `<button type="button" class="cat-pill" onclick="filterNewsCat('${esc(cat)}',this)">${esc(cat)}</button>`).join('')}
+                  <input type="search" id="noticeSearch" placeholder="সংবাদ খুঁজুন..." oninput="filterNotices()" style="margin:0 0 0 auto;width:210px;padding:5px 10px;font-size:13px">
+                </div>`
+              : ''
+          }
+          <div id="noticeList">
+            ${
+              notices.results
+                .map((n: any, idx: number) => {
+                  const detail = n.body || n.description || n.content || '';
+                  const cat = n.category || 'বিজ্ঞপ্তি';
+                  return `<div class="notice-row" data-cat="${esc(cat)}" data-title="${esc((String(n.title || '') + ' ' + String(detail)).toLowerCase())}" onclick="openNotice(${idx})">
+                    <div class="notice-left">
+                      <span class="date-tag">${esc(n.published_date || 'সাম্প্রতিক')}</span>
+                      <div>
+                        <div class="notice-title"><span class="cat-badge">${esc(cat)}</span>${esc(n.title)}</div>
+                        ${detail ? `<div class="notice-excerpt">${esc(String(detail).slice(0, 120))}${String(detail).length > 120 ? '...' : ''}</div>` : ''}
+                      </div>
+                    </div>
+                    <span class="notice-arrow">পড়ুন →</span>
+                  </div>`;
+                })
+                .join('') || '<p style="color:#5B6472">এই মুহূর্তে কোনো সংবাদ বা নোটিশ প্রকাশিত হয়নি।</p>'
+            }
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="results">
+        <div class="panel-head">
+          <span>অনলাইন ফলাফল ও মার্কশিট অনুসন্ধান</span>
+          <span class="panel-sub">${Number(t.result_published) === 0 ? 'ফলাফল প্রক্রিয়াধীন' : 'পরীক্ষা, শ্রেণি ও রোল দিয়ে দেখুন'}</span>
+        </div>
+        <div class="panel-body">
+          ${
+            Number(t.result_published) === 0
+              ? '<div class="alert alert-warn" style="margin-top:0">বর্তমানে পরীক্ষার ফলাফল প্রক্রিয়াধীন রয়েছে। প্রকাশিত হলে এখান থেকে দেখতে পারবেন।</div>'
+              : `<form onsubmit="checkRes(event)" class="res-grid">
+                  <div>
+                    <label class="flabel" for="rexam">পরীক্ষার নাম</label>
+                    <select id="rexam" style="margin:0">
+                      <option value="">সর্বশেষ / সকল পরীক্ষা</option>
+                      ${examNames.map((ex) => `<option value="${esc(ex)}">${esc(ex)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="flabel" for="rcls">শ্রেণি</label>
+                    <select id="rcls" style="margin:0">
+                      ${allClasses.map((cl) => `<option value="${esc(cl)}">${esc(cl)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="flabel" for="rroll">রোল নম্বর</label>
+                    <input id="rroll" type="number" min="1" placeholder="যেমন: 101" required style="margin:0">
+                  </div>
+                  <button id="rbtn" type="submit" style="margin:0;width:auto;padding:10px 20px">ফলাফল দেখুন</button>
+                </form>
+                <div id="rbox"></div>`
+          }
+        </div>
+      </section>
+
+      <section class="panel" id="about">
+        <div class="panel-head">
+          <span>প্রতিষ্ঠান পরিচিতি, শিক্ষাবর্ষ ও ক্যাম্পাস</span>
+          <span class="panel-sub">একাডেমিক কাঠামো</span>
+        </div>
+        <div class="panel-body">
+          <div class="info-grid">
+            <div class="info-box">
+              <h4>চলমান শিক্ষাবর্ষ ও সেশনসমূহ</h4>
+              <div class="chip-wrap">
+                ${
+                  sessions.results.length
+                    ? sessions.results
+                        .map(
+                          (s: any) =>
+                            `<span class="chip ${Number(s.is_current) === 1 ? 'active' : ''}">${esc(s.session_name)}${Number(s.is_current) === 1 ? ' (চলমান)' : ''}</span>`
+                        )
+                        .join('')
+                    : `<span class="chip active">${esc(currentSessionText)} (চলমান)</span>`
+                }
+              </div>
+            </div>
+            <div class="info-box">
+              <h4>ক্যাম্পাস ও শাখা</h4>
+              <div class="chip-wrap">
+                ${
+                  branches.results.length
+                    ? branches.results
+                        .map(
+                          (b: any) =>
+                            `<span class="chip ${Number(b.is_main) === 1 ? 'active' : ''}">${esc(b.name)}</span>`
+                        )
+                        .join('')
+                    : '<span class="chip active">মূল ক্যাম্পাস</span>'
+                }
+              </div>
+            </div>
+            <div class="info-box">
+              <h4>পাঠদানকৃত শ্রেণিসমূহ</h4>
+              <div class="chip-wrap">
+                ${allClasses.map((cl) => `<span class="chip">${esc(cl)}</span>`).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      ${webBlocks.results
+        .map(
+          (wb: any) => `<section class="panel">
+            <div class="panel-head"><span>${esc(wb.title)}</span></div>
+            <div class="panel-body" style="white-space:pre-line;color:#374151">${esc(wb.content)}</div>
+          </section>`
+        )
+        .join('')}
+
+      <section class="panel" id="routine">
+        <div class="panel-head">
+          <span>ক্লাস রুটিন</span>
+          <button type="button" class="btn-outline" onclick="window.print()">রুটিন প্রিন্ট</button>
+        </div>
+        <div class="panel-body">
+          ${
+            routines.results.length
+              ? `<div class="filter-bar">
+                  <select id="rtClass" onchange="filterRoutine()">
+                    <option value="">সকল শ্রেণি</option>
+                    ${routineClasses.map((cl) => `<option value="${esc(cl)}">${esc(cl)}</option>`).join('')}
+                  </select>
+                  <select id="rtDay" onchange="filterRoutine()">
+                    <option value="">সকল বার</option>
+                    ${routineDays.map((dy) => `<option value="${esc(dy)}">${esc(dy)}</option>`).join('')}
+                  </select>
+                  <button type="button" class="btn-outline" onclick="filterToday()">আজকের ক্লাস</button>
+                </div>`
+              : ''
+          }
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th>শ্রেণি</th><th>বার</th><th>সময়</th><th>বিষয়</th><th>শিক্ষক</th></tr></thead>
+              <tbody id="routineBody">
+                ${
+                  routines.results
+                    .map(
+                      (r: any) =>
+                        `<tr data-class="${esc(r.class_name)}" data-day="${esc(r.day_name)}">
+                          <td><span class="badge-cls">${esc(r.class_name)}</span></td>
+                          <td>${esc(r.day_name)}</td>
+                          <td style="white-space:nowrap">${esc(r.time_slot)}</td>
+                          <td><b>${esc(r.subject)}</b></td>
+                          <td>${esc(r.teacher_name || '-')}</td>
+                        </tr>`
+                    )
+                    .join('') || '<tr><td colspan="5" style="color:#5B6472;text-align:center;padding:18px">রুটিন হালনাগাদ করা হচ্ছে।</td></tr>'
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <aside>
+      <section class="panel">
+        <div class="panel-head"><span>অধ্যক্ষ / প্রধান শিক্ষকের বাণী</span></div>
+        <div class="panel-body">
+          <div class="quote-box">${esc(
+            t.principal_msg ||
+              'আমাদের প্রতিষ্ঠানের মূল লক্ষ্য হলো শিক্ষার্থীদের নৈতিক, আধুনিক ও মানসম্মত শিক্ষায় গড়ে তোলা যাতে তারা ভবিষ্যতের চ্যালেঞ্জ মোকাবিলা করতে পারে।'
+          )}</div>
+          <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--line)">
+            <b style="color:var(--ink)">${esc(t.principal_name || 'প্রধান শিক্ষক / অধ্যক্ষ')}</b><br>
+            <small style="color:var(--muted)">${esc(t.name)}</small>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="admission">
+        <div class="panel-head">
+          <span>অনলাইন ভর্তি কেন্দ্র</span>
+          <span class="panel-sub">চলমান সেশন</span>
+        </div>
+        <div class="panel-body">
+          <div class="tabs">
+            <button type="button" id="tabApplyBtn" class="tab-btn active" onclick="switchAdmTab('apply')">নতুন আবেদন</button>
+            <button type="button" id="tabTrackBtn" class="tab-btn" onclick="switchAdmTab('track')">আবেদন যাচাই</button>
+          </div>
+
+          <div id="tabApply">
+            <form onsubmit="applyOnline(event)">
+              <label class="flabel" for="aname">শিক্ষার্থীর পূর্ণ নাম</label>
+              <input id="aname" placeholder="শিক্ষার্থীর নাম লিখুন" required>
+              <label class="flabel" for="acls">আবেদনকৃত শ্রেণি</label>
+              <select id="acls">
+                ${allClasses.map((cl) => `<option value="${esc(cl)}">${esc(cl)}</option>`).join('')}
+              </select>
+              <label class="flabel" for="aphone">অভিভাবকের মোবাইল নম্বর</label>
+              <input id="aphone" type="tel" placeholder="017XXXXXXXX" required>
+              <label class="flabel" for="aprev">পূর্ববর্তী প্রতিষ্ঠানের নাম</label>
+              <input id="aprev" placeholder="ঐচ্ছিক">
+              <button id="abtn" type="submit" style="margin-bottom:2px">আবেদন জমা দিন</button>
+            </form>
+            <div id="amsg"></div>
+          </div>
+
+          <div id="tabTrack" style="display:none">
+            <form onsubmit="trackAdmission(event)">
+              <label class="flabel" for="tphone">আবেদনে ব্যবহৃত মোবাইল নম্বর</label>
+              <input id="tphone" type="tel" placeholder="017XXXXXXXX" required>
+              <button id="tbtn" type="submit" style="margin-bottom:2px">অবস্থা দেখুন</button>
+            </form>
+            <div id="tmsg"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="verify">
+        <div class="panel-head"><span>সার্টিফিকেট ও প্রশংসাপত্র যাচাই</span></div>
+        <div class="panel-body">
+          <form onsubmit="verifyCert(event)" style="display:flex;gap:8px;align-items:center">
+            <input id="vcode" placeholder="সার্টিফিকেট কোড লিখুন..." required style="margin:0">
+            <button type="submit" style="width:auto;margin:0;white-space:nowrap">যাচাই</button>
+          </form>
+          <small style="display:block;color:var(--muted);margin-top:7px">প্রতিষ্ঠান প্রদত্ত ডিজিটাল সনদের সত্যতা যাচাই করুন।</small>
+        </div>
+      </section>
+
+      <section class="panel" id="teachers">
+        <div class="panel-head">
+          <span>শিক্ষকমণ্ডলী ও স্টাফ</span>
+          <span class="panel-sub">${staff.results.length} জন</span>
+        </div>
+        <div class="panel-body">
+          ${
+            staff.results
+              .map(
+                (s: any) => `<div class="staff-row">
+                  <div class="avatar">${esc(getInitials(s.name))}</div>
+                  <div style="min-width:0">
+                    <b style="display:block;font-size:14px;color:var(--ink)">${esc(s.name)}</b>
+                    <small style="color:var(--muted)">${esc(s.designation || 'শিক্ষক')}</small>
+                  </div>
+                </div>`
+              )
+              .join('') || '<p style="color:#5B6472">তালিকা হালনাগাদ হচ্ছে।</p>'
+          }
+        </div>
+      </section>
+
+      <section class="panel" id="contact">
+        <div class="panel-head"><span>যোগাযোগ ও অফিস সময়</span></div>
+        <div class="panel-body" style="font-size:13.8px;color:#374151">
+          <p style="margin-bottom:6px"><b>ঠিকানা:</b> ${esc(t.address || 'বাংলাদেশ')}</p>
+          <p style="margin-bottom:6px"><b>ফোন:</b> ${esc(t.phone || 'সংযুক্ত হচ্ছে')}</p>
+          <p style="margin-bottom:10px"><b>অফিস সময়:</b> রবি – বৃহস্পতি (সকাল ৯:০০ – বিকাল ৪:০০)</p>
+          <a href="/app.html?school=${encodeURIComponent(sub)}" style="color:var(--brand);font-weight:700;text-decoration:none">শিক্ষার্থী ও অভিভাবক পোর্টালে যান →</a>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <div>
+        <b style="color:#FFF;font-size:15.5px">${esc(t.name)}</b><br>
+        <span>${esc(t.address || '')}${t.eiin ? ` • EIIN: ${esc(t.eiin)}` : ''}${t.phone ? ` • ফোন: ${esc(t.phone)}` : ''}</span>
+      </div>
+      <div style="text-align:right">
+        <a href="/app.html?school=${encodeURIComponent(sub)}" style="color:#F3D283;text-decoration:none;font-weight:700">স্টাফ / শিক্ষার্থী পোর্টাল লগইন →</a><br>
+        <small style="color:#94A3B8">© ${new Date().getFullYear()} ${esc(t.name)} • EduCore</small>
+      </div>
+    </div>
+  </footer>
+
+  <div class="modal-backdrop" id="noticeModal" onclick="if(event.target===this)closeModal()">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <div>
+          <span class="cat-badge" id="mCat"></span>
+          <span class="date-tag" id="mDate"></span>
+          <h3 id="mTitle" style="font-size:18px;margin-top:8px;line-height:1.35"></h3>
+        </div>
+        <button type="button" class="modal-close" onclick="closeModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="mBody" style="white-space:pre-line;color:#1F2937;font-size:15px;line-height:1.8"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn-outline" onclick="window.print()">সংবাদ প্রিন্ট করুন</button>
+        <button type="button" class="btn-sm" onclick="closeModal()">বন্ধ করুন</button>
+      </div>
+    </div>
+  </div>
 
   <script>
-    const SUB=${JSON.stringify(t.subdomain)},SCHOOL_NAME=${JSON.stringify(t.name)};
-    let deferredPrompt=null;
-    if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
-    window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;const b=document.getElementById('pubInstallBtn');if(b)b.style.display='inline-block';});
-    async function installSchoolApp(){if(!deferredPrompt)return;deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;}
-    function escJs(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));}
-    function handleQuickSearch(e){e.preventDefault();const q=document.getElementById('quickSearchInput').value.trim(),fb=document.getElementById('quickSearchFeedback');if(!q){fb.textContent='';return;}if(/^CERT-/i.test(q)){window.open('/verify/'+encodeURIComponent(q),'_blank');return;}if(/^\\d+$/.test(q)){const r=document.getElementById('resRoll');if(r){r.value=q;document.getElementById('results').scrollIntoView({behavior:'smooth'});return;}}let m=0;document.querySelectorAll('#noticeList [data-notice]').forEach(r=>{const ok=r.getAttribute('data-notice').includes(q.toLowerCase());r.style.display=ok?'flex':'none';if(ok)m++;});fb.textContent=m?m+'টি নোটিশ পাওয়া গেছে।':'কোনো নোটিশ মেলেনি।';document.getElementById('notices').scrollIntoView({behavior:'smooth'});}
-    async function submitAdmission(e){e.preventDefault();const box=document.getElementById('admMsg'),form=e.target,body=Object.fromEntries(new FormData(form));box.style.display='none';try{const res=await fetch('/api/public/'+encodeURIComponent(SUB)+'/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await res.json();if(!res.ok)throw new Error(d.error||'Error');box.className='du-alert du-alert-ok';box.innerHTML='✓ আবেদন সফলভাবে গৃহীত হয়েছে।';box.style.display='block';form.reset();}catch(err){box.className='du-alert du-alert-err';box.textContent=err.message;box.style.display='block';}}
-    async function lookupResult(e){e.preventDefault();const out=document.getElementById('resOutput'),cls=document.getElementById('resClass').value.trim(),roll=document.getElementById('resRoll').value.trim();out.innerHTML='<div style="margin-top:10px">খোঁজা হচ্ছে...</div>';try{const res=await fetch('/api/public/'+encodeURIComponent(SUB)+'/result?class='+encodeURIComponent(cls)+'&roll='+encodeURIComponent(roll));const d=await res.json();if(!res.ok)throw new Error(d.error||'Not found');const rows=d.results||[];if(!rows.length){out.innerHTML='<div class="du-alert du-alert-err" style="display:block">ফলাফল পাওয়া যায়নি।</div>';return;}const stdName=rows[0].student_name||'Student',hasFail=rows.some(r=>String(r.grade).toUpperCase()==='F'||Number(r.gpa)===0),avgGpa=hasFail?'0.00':(rows.reduce((a,b)=>a+Number(b.gpa||0),0)/rows.length).toFixed(2),total=rows.reduce((a,b)=>a+Number(b.obtained_marks||0),0);out.innerHTML='<div id="transcriptPrintZone" class="du-transcript"><div style="text-align:center;border-bottom:1px solid #E4DFE6;padding-bottom:8px"><b>'+escJs(SCHOOL_NAME)+'</b><div>'+escJs(stdName)+' | Class: '+escJs(cls)+' | Roll: '+escJs(roll)+'</div></div><table><thead><tr><th>Subject</th><th>Marks</th><th>Grade</th><th>GPA</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+escJs(r.subject)+'</td><td><b>'+escJs(r.obtained_marks)+'</b></td><td>'+escJs(r.grade)+'</td><td>'+Number(r.gpa||0).toFixed(2)+'</td></tr>').join('')+'</tbody></table><div style="display:flex;justify-content:space-between;margin-top:10px"><span><b>Total:</b> '+total+' | <b>GPA:</b> '+avgGpa+'</span><button type="button" class="du-btn du-btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.print()">Print</button></div></div>';}catch(err){out.innerHTML='<div class="du-alert du-alert-err" style="display:block">'+escJs(err.message)+'</div>';}}
-    setInterval(()=>{fetch('/api/system/status').then(r=>r.json()).then(d=>{if(d.maintenance)location.reload();}).catch(()=>{});},25000);
+    const SUB = ${safeJs(sub)};
+    const SCHOOL_NAME = ${safeJs(t.name)};
+    const SCHOOL_EIIN = ${safeJs(t.eiin || 'N/A')};
+    const SCHOOL_LOGO = ${safeJs(logoSrc)};
+    const NOTICES = ${safeJs(
+      notices.results.map((n: any) => ({
+        title: n.title || '',
+        date: n.published_date || 'সাম্প্রতিক',
+        category: n.category || 'বিজ্ঞপ্তি',
+        body: n.body || n.description || n.content || '',
+      }))
+    )};
+    let activeNewsCat = '';
+
+    function escHtml(s){
+      return String(s ?? '').replace(/[&<>"']/g, function(m){
+        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
+      });
+    }
+
+    function toggleNav(){ document.getElementById('navLinks').classList.toggle('open'); }
+    function closeNav(){ document.getElementById('navLinks').classList.remove('open'); }
+
+    function openNotice(idx){
+      const n = NOTICES[idx];
+      if(!n) return;
+      document.getElementById('mCat').textContent = n.category || 'বিজ্ঞপ্তি';
+      document.getElementById('mDate').textContent = n.date;
+      document.getElementById('mTitle').textContent = n.title;
+      document.getElementById('mBody').textContent = n.body || n.title + '\\n\\n(বিস্তারিত তথ্যের জন্য প্রতিষ্ঠান অফিসের সাথে যোগাযোগ করুন।)';
+      document.getElementById('noticeModal').classList.add('open');
+    }
+    function openFirstNotice(){ if(NOTICES.length) openNotice(0); }
+    function closeModal(){ document.getElementById('noticeModal').classList.remove('open'); }
+    document.addEventListener('keydown', function(e){ if(e.key === 'Escape') closeModal(); });
+
+    function filterNewsCat(cat, btn){
+      activeNewsCat = cat;
+      document.querySelectorAll('.news-filters .cat-pill').forEach(function(b){ b.classList.remove('active'); });
+      if(btn) btn.classList.add('active');
+      filterNotices();
+    }
+
+    function filterNotices(){
+      const q = (document.getElementById('noticeSearch')?.value || '').trim().toLowerCase();
+      document.querySelectorAll('#noticeList .notice-row').forEach(function(el){
+        const title = el.getAttribute('data-title') || '';
+        const cat = el.getAttribute('data-cat') || '';
+        const matchQ = !q || title.indexOf(q) !== -1;
+        const matchC = !activeNewsCat || cat === activeNewsCat;
+        el.style.display = (matchQ && matchC) ? 'flex' : 'none';
+      });
+    }
+
+    function filterRoutine(){
+      const cls = document.getElementById('rtClass').value;
+      const day = document.getElementById('rtDay').value;
+      document.querySelectorAll('#routineBody tr[data-class]').forEach(function(tr){
+        const matchCls = !cls || tr.getAttribute('data-class') === cls;
+        const matchDay = !day || tr.getAttribute('data-day') === day;
+        tr.style.display = (matchCls && matchDay) ? '' : 'none';
+      });
+    }
+
+    function filterToday(){
+      const daySel = document.getElementById('rtDay');
+      if(!daySel) return;
+      const enDays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+      const bnDays = ['রবিবার','সোমবার','মঙ্গলবার','বুধবার','বৃহস্পতিবার','শুক্রবার','শনিবার'];
+      const idx = new Date().getDay();
+      const targets = [enDays[idx].toLowerCase(), enDays[idx].slice(0,3).toLowerCase(), bnDays[idx]];
+      let matched = '';
+      for(let i = 0; i < daySel.options.length; i++){
+        const val = daySel.options[i].value.trim().toLowerCase();
+        if(val && targets.some(function(t){ return val.indexOf(t) !== -1; })){
+          matched = daySel.options[i].value;
+          break;
+        }
+      }
+      daySel.value = matched;
+      filterRoutine();
+    }
+
+    function switchAdmTab(tab){
+      const isApply = tab === 'apply';
+      document.getElementById('tabApply').style.display = isApply ? 'block' : 'none';
+      document.getElementById('tabTrack').style.display = isApply ? 'none' : 'block';
+      document.getElementById('tabApplyBtn').classList.toggle('active', isApply);
+      document.getElementById('tabTrackBtn').classList.toggle('active', !isApply);
+    }
+
+    function verifyCert(e){
+      e.preventDefault();
+      const code = document.getElementById('vcode').value.trim();
+      if(code) window.location.href = '/verify/' + encodeURIComponent(code);
+    }
+
+    async function applyOnline(e){
+      e.preventDefault();
+      const btn = document.getElementById('abtn');
+      const msg = document.getElementById('amsg');
+      const applicantName = document.getElementById('aname').value.trim();
+      const targetClass = document.getElementById('acls').value;
+      const guardianPhone = document.getElementById('aphone').value.trim();
+      const previousSchool = document.getElementById('aprev').value.trim();
+
+      if(guardianPhone.replace(/\\D/g,'').length < 10){
+        msg.innerHTML = '<div class="alert alert-warn">অনুগ্রহ করে সঠিক মোবাইল নম্বর লিখুন।</div>';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'জমা হচ্ছে...';
+      msg.innerHTML = '';
+
+      try{
+        const r = await fetch('/api/public/' + encodeURIComponent(SUB) + '/apply', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ applicantName, targetClass, guardianPhone, previousSchool })
+        });
+        if(r.ok){
+          msg.innerHTML = '<div class="alert alert-ok">আবেদন সফলভাবে জমা হয়েছে! "আবেদন যাচাই" ট্যাব থেকে অবস্থা দেখতে পারবেন।</div>';
+          e.target.reset();
+        }else{
+          const err = await r.json().catch(function(){ return {}; });
+          msg.innerHTML = '<div class="alert alert-err">' + escHtml(err.error || 'আবেদন জমা দিতে সমস্যা হয়েছে।') + '</div>';
+        }
+      }catch(_){
+        msg.innerHTML = '<div class="alert alert-err">নেটওয়ার্ক সমস্যা হয়েছে। আবার চেষ্টা করুন।</div>';
+      }finally{
+        btn.disabled = false;
+        btn.textContent = 'আবেদন জমা দিন';
+      }
+    }
+
+    async function trackAdmission(e){
+      e.preventDefault();
+      const btn = document.getElementById('tbtn');
+      const msg = document.getElementById('tmsg');
+      const phone = document.getElementById('tphone').value.trim();
+
+      btn.disabled = true;
+      btn.textContent = 'যাচাই হচ্ছে...';
+      msg.innerHTML = '';
+
+      try{
+        const r = await fetch('/api/public/' + encodeURIComponent(SUB) + '/admission-status?phone=' + encodeURIComponent(phone));
+        const d = await r.json().catch(function(){ return {}; });
+        if(!r.ok){
+          msg.innerHTML = '<div class="alert alert-err">' + escHtml(d.error || 'তথ্য পাওয়া যায়নি।') + '</div>';
+          return;
+        }
+        const apps = Array.isArray(d.applications) ? d.applications : [];
+        if(!apps.length){
+          msg.innerHTML = '<div class="alert alert-warn">এই মোবাইল নম্বরে কোনো আবেদন পাওয়া যায়নি।</div>';
+          return;
+        }
+        msg.innerHTML = apps.map(function(a){
+          const st = String(a.status || 'pending').toLowerCase();
+          const label = st === 'approved' ? 'অনুমোদিত (Approved)' : (st === 'rejected' ? 'বাতিল (Rejected)' : 'পর্যালোচনাধীন (Pending)');
+          const cls = st === 'approved' ? 'alert-ok' : (st === 'rejected' ? 'alert-err' : 'alert-warn');
+          return '<div class="alert ' + cls + '" style="margin-top:8px">' +
+            '<div><b>' + escHtml(a.applicant_name) + '</b> (' + escHtml(a.target_class) + ')</div>' +
+            '<div style="font-size:12.5px;margin-top:2px">অবস্থা: ' + escHtml(label) + '</div>' +
+          '</div>';
+        }).join('');
+      }catch(_){
+        msg.innerHTML = '<div class="alert alert-err">সার্ভারের সাথে সংযোগ করা যায়নি।</div>';
+      }finally{
+        btn.disabled = false;
+        btn.textContent = 'অবস্থা দেখুন';
+      }
+    }
+
+    async function checkRes(e){
+      e.preventDefault();
+      const btn = document.getElementById('rbtn');
+      const box = document.getElementById('rbox');
+      const exam = document.getElementById('rexam').value;
+      const cls = document.getElementById('rcls').value;
+      const roll = document.getElementById('rroll').value.trim();
+
+      btn.disabled = true;
+      btn.textContent = 'খোঁজা হচ্ছে...';
+      box.innerHTML = '';
+
+      try{
+        const qs = '?class=' + encodeURIComponent(cls) + '&roll=' + encodeURIComponent(roll) + (exam ? '&exam=' + encodeURIComponent(exam) : '');
+        const r = await fetch('/api/public/' + encodeURIComponent(SUB) + '/result' + qs);
+        const d = await r.json().catch(function(){ return { error: 'তথ্য পড়া সম্ভব হয়নি।' }; });
+        if(!r.ok){
+          box.innerHTML = '<div class="alert alert-err">' + escHtml(d.error || 'ফলাফল পাওয়া যায়নি।') + '</div>';
+          return;
+        }
+        const rows = Array.isArray(d.results) ? d.results : [];
+        if(!rows.length){
+          box.innerHTML = '<div class="alert alert-warn">এই শ্রেণি, পরীক্ষা ও রোলের কোনো ফলাফল পাওয়া যায়নি।</div>';
+          return;
+        }
+        let total = 0, fullSum = 0, gpaSum = 0, gpaCnt = 0, hasFail = false;
+        const trs = rows.map(function(x, i){
+          const mk = Number(x.obtained_marks);
+          const fm = Number(x.full_marks || 100);
+          if(!isNaN(mk)) total += mk;
+          if(!isNaN(fm)) fullSum += fm;
+          const gp = Number(x.gpa);
+          if(!isNaN(gp)){ gpaSum += gp; gpaCnt++; }
+          const gr = String(x.grade || '').trim().toUpperCase();
+          if(gr === 'F' || gp === 0) hasFail = true;
+          const gCell = x.gpa !== undefined && x.gpa !== null ? Number(x.gpa).toFixed(2) : '-';
+          return '<tr><td>' + (i + 1) + '</td><td><b>' + escHtml(x.subject) + '</b></td><td>' + escHtml(fm) + '</td><td><b>' + escHtml(x.obtained_marks) + '</b></td><td><span class="grade-pill ' + (gr === 'F' ? 'fail' : '') + '">' + escHtml(x.grade) + '</span></td><td>' + escHtml(gCell) + '</td></tr>';
+        }).join('');
+
+        const avgGpa = hasFail ? '0.00' : (gpaCnt ? (gpaSum / gpaCnt).toFixed(2) : '-');
+        const statusText = hasFail ? 'অকৃতকার্য (FAILED)' : 'উত্তীর্ণ (PASSED)';
+        const examTitle = rows[0].exam_name || exam || 'একাডেমিক পরীক্ষা';
+        const stUid = rows[0].student_uid || '';
+
+        box.innerHTML =
+          '<div class="marksheet-box">' +
+            '<div class="ms-top">' +
+              '<div style="display:flex;align-items:center;gap:12px">' +
+                '<img src="' + escHtml(SCHOOL_LOGO) + '" onerror="this.src=\\'/logo.svg\\'" style="width:48px;height:48px;object-fit:contain;border:1px solid #E2E8F0;padding:3px;border-radius:4px">' +
+                '<div><b style="font-size:16px">' + escHtml(SCHOOL_NAME) + '</b><div style="font-size:12.5px;color:#525C6A">EIIN: ' + escHtml(SCHOOL_EIIN) + ' • <b>' + escHtml(examTitle) + '</b></div></div>' +
+              '</div>' +
+              '<button type="button" class="btn-sm" onclick="window.print()">মার্কশিট প্রিন্ট</button>' +
+            '</div>' +
+            '<div class="ms-info-grid">' +
+              '<div>শিক্ষার্থী: <b>' + escHtml(rows[0].student_name) + '</b></div>' +
+              (stUid ? '<div>আইডি: <b>' + escHtml(stUid) + '</b></div>' : '') +
+              '<div>শ্রেণি: <b>' + escHtml(cls) + '</b></div>' +
+              '<div>রোল নম্বর: <b>' + escHtml(roll) + '</b></div>' +
+            '</div>' +
+            '<table><thead><tr><th>ক্রম</th><th>বিষয়</th><th>পূর্ণ নম্বর</th><th>প্রাপ্ত নম্বর</th><th>গ্রেড</th><th>GP</th></tr></thead><tbody>' + trs + '</tbody></table>' +
+            '<div class="ms-summary">' +
+              '<div>ফলাফল: <span class="ms-status-pill ' + (hasFail ? 'ms-fail' : 'ms-pass') + '">' + statusText + '</span></div>' +
+              '<div>মোট নম্বর: <b>' + escHtml(total) + ' / ' + escHtml(fullSum) + '</b> &nbsp;|&nbsp; চূড়ান্ত GPA: <b style="font-size:16px">' + escHtml(avgGpa) + '</b></div>' +
+            '</div>' +
+          '</div>';
+      }catch(_){
+        box.innerHTML = '<div class="alert alert-err">সার্ভারের সাথে সংযোগ করা যায়নি।</div>';
+      }finally{
+        btn.disabled = false;
+        btn.textContent = 'ফলাফল দেখুন';
+      }
+    }
   </script>
 </body>
-</html>`);
+</html>`;
+
+  return c.html(html, 200, {
+    'Cache-Control': 'public, max-age=15, stale-while-revalidate=120',
+  });
 }
 
-function renderDirectoryPage(tenants: any[]) {
-  return `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EduCore — Institutional Academic Network</title><link rel="manifest" href="/manifest.json"><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&family=Newsreader:wght@700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet"><style>:root{--plum:#68246D;--ink:#1E1921;--muted:#5C5561;--line:#E4DFE6}*{box-sizing:border-box;margin:0;padding:0}body{font-family:'Plus Jakarta Sans','Hind Siliguri',sans-serif;background:#FFF;color:var(--ink);line-height:1.6}.wrap{max-width:1180px;margin:0 auto;padding:0 24px}header{background:#FFF;border-bottom:1px solid var(--line);padding:16px 0}.head-row{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.brand{font-family:'Newsreader',serif;font-size:24px;font-weight:700}.hero{background:linear-gradient(125deg,#190C1D,#471A4E);color:#FFF;padding:54px 0}h1{font-size:clamp(28px,3.8vw,42px);font-weight:800;margin-bottom:12px}.btn{display:inline-block;padding:10px 18px;font-weight:700;font-size:13.5px;text-decoration:none;border-radius:0 0 16px 0;border:1.5px solid transparent;cursor:pointer}.btn-plum{background:var(--plum);color:#FFF;border-color:var(--plum)}.btn-out{background:#FFF;color:var(--ink);border-color:var(--plum)}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px;margin:38px 0}.card{background:#FFF;border:1px solid var(--line);border-top:4px solid var(--plum);padding:22px;display:flex;flex-direction:column;justify-content:space-between}.card-top{display:flex;gap:14px;align-items:center;margin-bottom:14px}.crest{width:50px;height:50px;border:1px solid var(--line);padding:4px;background:#FFF;flex-shrink:0;display:flex;align-items:center;justify-content:center}.crest img{width:100%;height:100%;object-fit:contain}.bd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:16px}.bd-item{background:#F8F7FA;border:1px solid var(--line);border-left:4px solid #065F46;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;text-decoration:none;color:var(--ink)}.bd-num{background:#065F46;color:#FFF;padding:4px 10px;font-weight:800;border-radius:0 0 10px 0}</style></head>
-  <body><header><div class="wrap head-row"><div><div class="brand">EduCore Academic Network</div><small style="color:var(--muted)">Institutional Web Portals &amp; Apps</small></div><div style="display:flex;gap:8px"><button id="dirInstallBtn" class="btn btn-out" style="display:none" onclick="installDirApp()">Install App 📱</button><a class="btn btn-plum" href="/app.html">Portal Login →</a></div></div></header>
-  <section class="hero"><div class="wrap"><h1>প্রাতিষ্ঠানিক শিক্ষা পোর্টাল ও ডিরেক্টরি</h1><p style="color:#E9E2EC;max-width:650px">নিবন্ধিত স্কুল ও কলেজের অফিসিয়াল ওয়েবসাইট, অ্যাপ, অনলাইন ভর্তি ও সার্টিফিকেট যাচাইকরণ।</p><form onsubmit="event.preventDefault();const c=this.code.value.trim();if(c)location.href='/verify/'+encodeURIComponent(c);" style="display:flex;max-width:520px;margin-top:22px"><input name="code" required placeholder="Certificate Code (e.g. CERT-2026-...)" style="flex:1;padding:12px 14px;border:none;font:inherit"><button class="btn btn-plum">Verify →</button></form></div></section>
-  <main class="wrap" style="padding-bottom:52px"><div class="grid">${tenants.map(t=>`<div class="card"><div><div class="card-top"><div class="crest"><img src="/api/branding/logo/${esc(t.subdomain)}" alt="" onerror="this.style.display='none';this.parentElement.innerHTML='<b style=color:#68246D>${esc((t.name||'E').charAt(0))}</b>'"></div><div><h3 style="font-size:18px;font-weight:700">${esc(t.name)}</h3><small style="color:var(--muted)">${t.eiin?'EIIN: '+esc(t.eiin):esc(t.subdomain)}</small></div></div><p style="font-size:13.5px;color:var(--muted);margin-bottom:16px">${esc(t.motto||t.address||'Official Academic Portal')}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-plum" href="/s/${esc(t.subdomain)}">Visit Website →</a><a class="btn btn-out" href="/app.html?school=${esc(t.subdomain)}">Open App</a></div></div>`).join('')||'<div class="card"><p>এখনো কোনো প্রতিষ্ঠান যুক্ত হয়নি। <a href="/app.html" style="color:var(--plum);font-weight:700">সুপার অ্যাডমিন লগইন করুন →</a></p></div>'}</div>
-  <div style="background:#FFF;border:1px solid var(--line);border-top:4px solid #065F46;padding:24px"><h2 style="font-size:21px;font-weight:800">বাংলাদেশ জাতীয় জরুরি সেবা ও হেল্পলাইন</h2><div class="bd-grid">${BD_EMERGENCY_HELPLINES.map(h=>`<a class="bd-item" href="tel:${esc(h.code)}"><div><b style="font-size:13.5px;display:block">${esc(h.titleBn)}</b><small style="color:var(--muted)">${esc(h.tag)}</small></div><span class="bd-num">${esc(h.code)}</span></a>`).join('')}</div></div></main>
-  <script>let dp=null;if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;const b=document.getElementById('dirInstallBtn');if(b)b.style.display='inline-block';});async function installDirApp(){if(!dp)return;dp.prompt();await dp.userChoice;dp=null;}</script></body></html>`;
-}
-
-function renderNotFoundPage(sub: string) { return `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not Found</title></head><body style="font-family:system-ui;background:#F8F7FA;padding:48px 20px;text-align:center"><div style="max-width:500px;margin:auto;background:#FFF;border-top:4px solid #68246D;padding:30px"><h2>প্রতিষ্ঠানটি খুঁজে পাওয়া যায়নি</h2><p style="color:#5C5561;margin:12px 0 20px">"${esc(sub)}" কোডের কোনো প্রতিষ্ঠান পাওয়া যায়নি।</p><a href="/" style="background:#68246D;color:#FFF;padding:10px 18px;text-decoration:none;font-weight:700">হোমপেজে ফিরে যান →</a></div></body></html>`; }
-function renderSuspendedPage(name: string) { return `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(name)}</title></head><body style="font-family:system-ui;background:#F8F7FA;padding:48px 20px;text-align:center"><div style="max-width:500px;margin:auto;background:#FFF;border-top:4px solid #9F1239;padding:30px"><h2>${esc(name)}</h2><p style="color:#5C5561;margin-top:12px">প্রতিষ্ঠানের ওয়েবসাইটটি সাময়িকভাবে রক্ষণাবেক্ষণের আওতায় রয়েছে।</p></div></body></html>`; }
+publicSiteApp.get('/s/:sub', (c) => renderSchoolWebsite(c, c.req.param('sub')));
 
 publicSiteApp.get('/', async (c) => {
-  const maint = await checkMaintenance(c.env.DB);
-  if (maint.active) return c.html(renderMaintenanceHtml(maint.title, maint.message), 503);
-  const host = (c.req.header('host') || '').split(':')[0].toLowerCase(), subPart = host.split('.')[0];
-  if (subPart && !['www', 'localhost', '127'].includes(subPart)) {
-    const matched = await c.env.DB.prepare('SELECT subdomain FROM tenants WHERE subdomain = ? LIMIT 1').bind(subPart).first<any>().catch(() => null);
-    if (matched?.subdomain) return renderSchoolPage(c, matched.subdomain);
+  const h = c.req.header('host') || '';
+  const sub = h.split('.')[0];
+  if (sub && sub !== 'www' && sub !== 'app' && !h.includes('workers.dev') && !h.includes('localhost')) {
+    if (await c.env.DB.prepare('SELECT subdomain FROM tenants WHERE subdomain = ?').bind(sub).first()) {
+      return renderSchoolWebsite(c, sub);
+    }
   }
-  const { results } = await c.env.DB.prepare("SELECT name, subdomain, eiin, motto, address FROM tenants WHERE subscription_status = 'active' ORDER BY created_at DESC LIMIT 50").all<any>().catch(() => ({ results: [] }));
-  return c.html(renderDirectoryPage(results || []));
+
+  const origin = new URL(c.req.url).origin;
+  const gVerify = c.env.GOOGLE_VERIFY
+    ? `<meta name="google-site-verification" content="${esc(c.env.GOOGLE_VERIFY)}">`
+    : '';
+  const { results: schools } = await c.env.DB.prepare(
+    "SELECT name, subdomain, eiin, address FROM tenants WHERE subscription_status = 'active' ORDER BY rowid DESC LIMIT 30"
+  )
+    .all<any>()
+    .catch(() => ({ results: [] }));
+
+  return c.html(
+    `<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>EduCore Bangladesh — সমন্বিত স্কুল ও কলেজ ব্যবস্থাপনা পোর্টাল</title>
+  <meta name="description" content="বাংলাদেশের স্কুল ও কলেজের জন্য সমন্বিত শিক্ষার্থী ব্যবস্থাপনা, বোর্ড পরীক্ষার ফলাফল, হাজিরা, হিসাব, লাইব্রেরি ও অনলাইন পোর্টাল সিস্টেম।">
+  <meta property="og:title" content="EduCore Bangladesh — Education Management Portal">
+  <meta property="og:description" content="স্কুল ও কলেজের অফিশিয়াল ওয়েবসাইট, রেজাল্ট, ভর্তি এবং অ্যাডমিনিস্ট্রেশন পোর্টাল।">
+  <meta property="og:image" content="${esc(origin)}/logo.svg">
+  <link rel="canonical" href="${esc(origin)}/">
+  ${gVerify}
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:'Hind Siliguri',system-ui,sans-serif;background:#F5F6F8;color:#111827;line-height:1.62}
+    .top{background:#091426;color:#CBD5E1;font-size:12.5px;padding:6px 16px}
+    .top-in{max-width:1140px;margin:auto;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px}
+    header{background:#FFFFFF;border-bottom:1px solid #DDE2E8;padding:12px 16px;position:sticky;top:0;z-index:20}
+    .hd-in{max-width:1140px;margin:auto;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+    .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:#0B1F3A}
+    .btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:4px;text-decoration:none;font-weight:700;font-size:13.5px}
+    .btn-primary{background:#0B1F3A;color:#FFFFFF}
+    .btn-gold{background:#C89B3C;color:#091426}
+    .hero{background:#0B1F3A;color:#FFFFFF;padding:48px 16px;border-bottom:3px solid #C89B3C}
+    .hero-in{max-width:1140px;margin:auto}
+    .hero h1{font-size:clamp(24px,3.2vw,32px);line-height:1.28;margin-bottom:10px;max-width:760px}
+    .hero p{max-width:660px;color:#CBD5E1;font-size:15px;margin-bottom:20px}
+    .wrap{max-width:1140px;margin:30px auto;padding:0 16px}
+    .dir-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px}
+    .search-box{padding:8px 12px;border:1px solid #CBD5E1;border-radius:4px;font-family:inherit;font-size:14px;width:270px;max-width:100%}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px}
+    .card{background:#FFF;border:1px solid #DDE2E8;border-radius:5px;padding:18px;display:flex;flex-direction:column;justify-content:space-between}
+    .card h3{color:#0B1F3A;font-size:16.5px;margin-bottom:6px}
+    footer{background:#091426;color:#94A3B8;padding:24px 16px;font-size:13px;margin-top:44px;text-align:center;border-top:3px solid #C89B3C}
+  </style>
+</head>
+<body>
+  <div class="top"><div class="top-in"><span>বাংলাদেশের শিক্ষাপ্রতিষ্ঠানের ডিজিটাল ব্যবস্থাপনা সিস্টেম</span><span>সার্টিফাইড একাডেমিক পোর্টাল</span></div></div>
+  <header>
+    <div class="hd-in">
+      <a href="/" class="brand">
+        <img src="/logo.svg" alt="EduCore" style="width:38px;height:38px">
+        <div><b style="font-size:18px;display:block;line-height:1.1">EduCore</b><small style="color:#5B6472">Education Management System</small></div>
+      </a>
+      <div style="display:flex;gap:8px">
+        <a href="#schools" class="btn" style="border:1px solid #DDE2E8;color:#111827">প্রতিষ্ঠানের তালিকা</a>
+        <a href="/app.html" class="btn btn-primary">পোর্টাল লগইন →</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="hero-in">
+      <h1>স্কুল, কলেজ ও মাদ্রাসার সম্পূর্ণ একাডেমিক ও প্রশাসনিক প্ল্যাটফর্ম</h1>
+      <p>শিক্ষার্থী নিবন্ধন, দৈনিক হাজিরা, বাংলাদেশ বোর্ড মানদণ্ডে পরীক্ষার ফলাফল, ফি ও হিসাবরক্ষণ, লাইব্রেরি, পরিবহন, হোস্টেল এবং শিক্ষার্থী-অভিভাবক-শিক্ষক পোর্টাল—একই ঠিকানায়।</p>
+      <a href="/app.html" class="btn btn-gold">অ্যাডমিন / শিক্ষক / শিক্ষার্থী লগইন →</a>
+    </div>
+  </section>
+
+  <main class="wrap">
+    <div class="dir-head">
+      <h2 style="color:#0B1F3A;font-size:20px" id="schools">নিবন্ধিত শিক্ষাপ্রতিষ্ঠানের ওয়েবসাইটসমূহ</h2>
+      <input type="search" id="schoolSearch" class="search-box" placeholder="প্রতিষ্ঠানের নাম বা EIIN খুঁজুন..." oninput="filterSchools()">
+    </div>
+    <div class="grid" id="schoolGrid">
+      ${
+        schools
+          .map(
+            (s: any) => `
+        <div class="card" data-q="${esc(`${s.name} ${s.eiin || ''} ${s.address || ''}`.toLowerCase())}">
+          <div>
+            <h3>${esc(s.name)}</h3>
+            <p style="font-size:13px;color:#5B6472;margin-bottom:14px">EIIN: <b>${esc(s.eiin || 'N/A')}</b><br>${esc(s.address || 'বাংলাদেশ')}</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a href="/s/${encodeURIComponent(s.subdomain)}" class="btn btn-primary" style="padding:7px 13px;font-size:12.5px">ওয়েবসাইট দেখুন</a>
+            <a href="/app.html?school=${encodeURIComponent(s.subdomain)}" class="btn" style="padding:7px 13px;font-size:12.5px;border:1px solid #DDE2E8;color:#111827">পোর্টাল</a>
+          </div>
+        </div>
+      `
+          )
+          .join('') || '<div class="card"><p>নতুন প্রতিষ্ঠান যুক্ত করতে অ্যাডমিন প্যানেলে লগইন করুন।</p></div>'
+      }
+    </div>
+  </main>
+
+  <footer>© ${new Date().getFullYear()} EduCore Bangladesh • Education Management Ecosystem</footer>
+  <script>
+    function filterSchools(){
+      const q = (document.getElementById('schoolSearch').value || '').trim().toLowerCase();
+      document.querySelectorAll('#schoolGrid .card[data-q]').forEach(function(el){
+        const text = el.getAttribute('data-q') || '';
+        el.style.display = !q || text.indexOf(q) !== -1 ? 'flex' : 'none';
+      });
+    }
+  </script>
+</body>
+</html>`,
+    200,
+    { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=120' }
+  );
 });
-publicSiteApp.get('/s/:sub', async (c) => renderSchoolPage(c, c.req.param('sub')));
-publicSiteApp.get('/s/:sub/', async (c) => renderSchoolPage(c, c.req.param('sub')));
