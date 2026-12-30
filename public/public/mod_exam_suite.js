@@ -1,6 +1,6 @@
 window.EduCoreExamSuite = {
   meta: null, loading: false, err: '', sheet: null, repData: null, grandData: null, permFilterOnly: false,
-  f: { className: 'SIX', groupName: 'All', section: 'All', shift: 'All Shifts', subjectName: 'Bangla 1st Paper (Charupath / Saptabarna / Sahitya Konika)', examName: 'Annual Examination', year: '2026' },
+  f: { className: 'SIX', groupName: 'All', section: 'All', shift: 'All Shifts', subjectName: '', examName: 'Annual Examination', year: '2026' },
   grandWeights: [{ examId: '', examName: 'Half Yearly Examination', weight: 40 }, { examId: '', examName: 'Annual Examination', weight: 60 }],
 
   subjSearch: '',
@@ -14,6 +14,7 @@ window.EduCoreExamSuite = {
   fourthData: null,
   fourthClass: 'NINE',
   fourthSession: '2026',
+  customSubjMode: false,
 
   toast(msg, isErr = false) {
     if (window.EC && window.EC.toast) return window.EC.toast(msg, isErr ? 'err' : 'ok');
@@ -29,7 +30,29 @@ window.EduCoreExamSuite = {
         if (!realClasses.includes(this.setupClass)) this.setupClass = realClasses[0];
         if (!realClasses.includes(this.fourthClass)) this.fourthClass = realClasses[0];
       }
+      this.syncDefaultMarksSubject();
       this.loadDraftFromMeta();
+    }
+  },
+
+  getClassSubjects(cls) {
+    const configured = (this.meta?.structures || [])
+      .filter(s => s.class_name === cls)
+      .sort((a, b) => Number(a.serial_no || 1) - Number(b.serial_no || 1))
+      .map(s => s.subject_name);
+    const master = (this.meta?.masterSubjects || []).map(m => m.subject_name);
+    const confSet = new Set(configured.map(x => String(x).toLowerCase()));
+    const others = Array.from(new Set(master)).filter(m => !confSet.has(String(m).toLowerCase()));
+    return { configured: Array.from(new Set(configured)), others };
+  },
+
+  syncDefaultMarksSubject() {
+    const { configured, others } = this.getClassSubjects(this.f.className);
+    const all = [...configured, ...others];
+    if (configured.length && !configured.includes(this.f.subjectName)) {
+      this.f.subjectName = configured[0];
+    } else if (!this.f.subjectName && all.length) {
+      this.f.subjectName = all[0];
     }
   },
 
@@ -306,29 +329,44 @@ window.EduCoreExamSuite = {
     return { total: rows.length, abs, pass, fail };
   },
 
+  // 6. MARKS INPUT WITH AUTO CLASS-SUBJECT DROPDOWN
   renderMarksInput() {
     const { esc } = window.EC, f = this.f, sh = this.sheet;
     const locked = sh && (sh.exam.is_published || sh.exam.is_locked);
-    const classSubjs = (this.meta.structures || []).filter(s => s.class_name === f.className).map(s => s.subject_name);
-    const subjList = Array.from(new Set([...classSubjs, 'Bangla 1st Paper (Charupath / Saptabarna / Sahitya Konika)', 'Bangla 2nd Paper (Bangla Grammar & Composition)', 'English 1st Paper (English For Today)', 'English 2nd Paper (English Grammar & Composition)', 'Mathematics (গণিত)', 'Science (বিজ্ঞান)', 'Information and Communication Technology (ICT)']));
-    if (classSubjs.length && !subjList.includes(f.subjectName)) f.subjectName = classSubjs[0];
+    const { configured, others } = this.getClassSubjects(f.className);
+    const examsList = Array.from(new Set([...(this.meta.exams || []).map(e => e.exam_name), 'Annual Examination', 'Half Yearly Examination', 'Pre-Test Examination', 'Test Examination', 'Model Test', 'Class Test'].filter(Boolean)));
+    const sessionsList = Array.from(new Set([...(this.meta.sessions || []).map(s => s.session_name), '2026', '2027', '2025-2026', '2026-2027']));
     const st = sh ? this.computeSheetStats() : null;
 
     return `
-      ${this.banner('Marks Input', 'Record class marks for one subject and exam', sh ? `${sh.rows.length} students loaded` : 'Pick Class & Click Find')}
+      ${this.banner('Marks Input (নম্বর এন্ট্রি)', 'ক্লাস বাছাই করলেই ওই ক্লাসের বিষয়গুলো অটো আসবে — যেকোনো বিষয় সিলেক্ট করে নম্বর দিন', sh ? `${sh.rows.length} students loaded` : 'Select Class, Subject & Click Load Sheet')}
       <div class="ec-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-          <div><b>Marks Sheet</b><br><small style="color:var(--ec-muted)">Class, subject, exam and year decide which sheet you are filling in</small></div>
-          <button class="btn btn-primary" onclick="EduCoreExamSuite.loadMarksSheet()">Find</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <div><b>Marks Sheet Selector</b><br><small style="color:var(--ec-muted)">${configured.length ? `${esc(f.className)}-এর ${configured.length}টি বিষয় সেট করা আছে` : 'সাবজেক্ট সেটআপ না থাকলেও নিচের সব বিষয় থেকে বাছাই করা যাবে'}</small></div>
+          <button class="btn btn-primary" onclick="EduCoreExamSuite.loadMarksSheet()">Load Marks Sheet</button>
         </div>
         <div class="ec-grid">
-          <div><label>Class *</label><select onchange="EduCoreExamSuite.f.className=this.value;window.EC.renderApp()">${this.classOpts(f.className)}</select></div>
-          <div><label>Group</label><select onchange="EduCoreExamSuite.f.groupName=this.value">${this.groupOpts(f.groupName, true)}</select></div>
-          <div><label>Section</label><select onchange="EduCoreExamSuite.f.section=this.value"><option value="All">All</option><option ${f.section==='A'?'selected':''}>A</option><option>B</option><option>C</option></select></div>
-          <div><label>Shift</label><select onchange="EduCoreExamSuite.f.shift=this.value"><option>All Shifts</option><option>Morning</option><option>Day</option></select></div>
-          <div><label>Subject *</label><input list="esSubjList" value="${esc(f.subjectName)}" onchange="EduCoreExamSuite.f.subjectName=this.value"><datalist id="esSubjList">${subjList.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></div>
-          <div><label>Exam *</label><select onchange="EduCoreExamSuite.f.examName=this.value">${['Annual Examination','Half Yearly Examination','Pre-Test Examination','Test Examination','Model Test','Class Test'].map(x=>`<option ${f.examName===x?'selected':''}>${x}</option>`).join('')}</select></div>
-          <div><label>Year *</label><input value="${esc(f.year)}" onchange="EduCoreExamSuite.f.year=this.value"></div>
+          <div><label>Class *</label><select onchange="EduCoreExamSuite.onMarksClassChange(this.value)">${this.classOpts(f.className)}</select></div>
+          <div><label>Group</label><select onchange="EduCoreExamSuite.f.groupName=this.value;EduCoreExamSuite.sheet=null">${this.groupOpts(f.groupName, true)}</select></div>
+          <div><label>Section</label><select onchange="EduCoreExamSuite.f.section=this.value;EduCoreExamSuite.sheet=null"><option value="All">All</option><option ${f.section==='A'?'selected':''}>A</option><option ${f.section==='B'?'selected':''}>B</option><option ${f.section==='C'?'selected':''}>C</option></select></div>
+          <div><label>Shift</label><select onchange="EduCoreExamSuite.f.shift=this.value;EduCoreExamSuite.sheet=null"><option>All Shifts</option><option>Morning</option><option>Day</option></select></div>
+          <div style="grid-column:span 1">
+            <label>Subject * (অটো ড্রপডাউন)</label>
+            ${this.customSubjMode ? `
+              <div style="display:flex;gap:4px">
+                <input value="${esc(f.subjectName)}" placeholder="Custom subject..." onchange="EduCoreExamSuite.f.subjectName=this.value">
+                <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.customSubjMode=false;window.EC.renderApp()">List</button>
+              </div>
+            ` : `
+              <select onchange="EduCoreExamSuite.onMarksSubjChange(this.value)">
+                ${configured.length ? `<optgroup label="Configured for ${esc(f.className)}">${configured.map(x => `<option value="${esc(x)}" ${f.subjectName===x?'selected':''}>${esc(x)}</option>`).join('')}</optgroup>` : ''}
+                ${others.length ? `<optgroup label="All Other Subjects &amp; Books">${others.map(x => `<option value="${esc(x)}" ${f.subjectName===x?'selected':''}>${esc(x)}</option>`).join('')}</optgroup>` : ''}
+                <option value="__CUSTOM__">+ Type Custom Subject Name...</option>
+              </select>
+            `}
+          </div>
+          <div><label>Exam *</label><select onchange="EduCoreExamSuite.f.examName=this.value;EduCoreExamSuite.sheet=null">${examsList.map(x=>`<option ${f.examName===x?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
+          <div><label>Session / Year *</label><select onchange="EduCoreExamSuite.f.year=this.value;EduCoreExamSuite.sheet=null">${sessionsList.map(y=>`<option value="${esc(y)}" ${f.year===y?'selected':''}>${esc(y)}</option>`).join('')}</select></div>
         </div>
       </div>
       ${sh ? `
@@ -336,7 +374,7 @@ window.EduCoreExamSuite = {
         <div class="ec-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
             <div>
-              <b>Student Marks</b>
+              <b>${esc(sh.structure.subject_name)} — ${esc(sh.exam.exam_name)} (${esc(sh.exam.class_name)})</b>
               <div id="esStats" style="font-size:12px;color:var(--ec-muted);margin-top:2px">Total: <b>${st.total}</b> • Pass: <b style="color:var(--ec-success)">${st.pass}</b> • Fail: <b style="color:var(--ec-danger)">${st.fail}</b> • Absent: <b style="color:var(--ec-warn)">${st.abs}</b></div>
             </div>
             <div style="display:flex;gap:6px"><button class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.printSheet(true)">Blank</button><button class="btn btn-outline btn-sm" onclick="EduCoreExamSuite.printSheet(false)">Print</button>${!locked ? `<button class="btn btn-primary btn-sm" onclick="EduCoreExamSuite.saveMarks()">Save Marks</button>` : ''}</div>
@@ -378,12 +416,14 @@ window.EduCoreExamSuite = {
   },
 
   renderDeleteSubject() {
+    const { configured, others } = this.getClassSubjects(this.f.className);
+    const allSubjs = [...configured, ...others];
     return `${this.banner('Exam Delete By Subject Wise', 'Safely remove entered marks of a specific subject', 'Audit Logged', 'var(--ec-danger)')}
       <div class="ec-card"><form onsubmit="EduCoreExamSuite.deleteSubjectMarks(event)" class="ec-grid">
-        <div><label>Class *</label><select name="className">${this.classOpts(this.f.className)}</select></div>
+        <div><label>Class *</label><select name="className" onchange="EduCoreExamSuite.f.className=this.value;window.EC.renderApp()">${this.classOpts(this.f.className)}</select></div>
         <div><label>Exam Name *</label><select name="examName"><option>Annual Examination</option><option>Half Yearly Examination</option><option>Pre-Test Examination</option><option>Test Examination</option></select></div>
         <div><label>Year *</label><input name="year" value="2026" required></div>
-        <div><label>Subject Name *</label><input name="subjectName" required placeholder="Bangla 1st Paper"></div>
+        <div><label>Subject Name *</label><select name="subjectName">${allSubjs.map(s => `<option value="${window.EC.esc(s)}">${window.EC.esc(s)}</option>`).join('')}</select></div>
         <div style="display:flex;align-items:end"><button class="btn btn-danger" type="submit">Delete Subject Marks</button></div>
       </form></div>`;
   },
@@ -457,6 +497,25 @@ window.EduCoreExamSuite = {
     return (isLand ? `<style>@page{size:A4 landscape;margin:8mm}</style>` : '') + hdr + `<div class="ec-table-wrap"><table><thead><tr><th>Pos</th><th>Roll</th><th>Name</th>${tab!=='suite_rep_merit'&&tab!=='suite_rep_pf'?rd.subjects.map(s=>`<th>${esc(s.subject_name)}</th>`).join(''):''}<th>Total</th><th>GPA</th><th>Grade</th><th>Status</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td><b>${r.meritPosition || '-'}</b></td><td>${r.roll}</td><td><b>${esc(r.name)}</b></td>${tab!=='suite_rep_merit'&&tab!=='suite_rep_pf'?rd.subjects.map(s=>{const x=r.subjects[s.id];if(!x||!x.entered)return '<td>-</td>';if(x.status==='Absent')return '<td style="color:var(--ec-warn);font-weight:700">A</td>';const sp=isSplit?`<br><small>${Object.values(x.comps||{}).map(c=>`${c.label}:${c.marks}`).join(' ')}</small>`:isGpa?`<br><small>GPA:${Number(x.gpa).toFixed(1)}</small>`:'';return `<td style="${x.status==='Fail'?'color:var(--ec-danger);background:#FFF1F2':''}"><b>${x.total}</b> (${esc(x.grade)})${sp}</td>`;}).join(''):''}<td><b>${r.totalMarks}</b></td><td><b>${r.finalGpa.toFixed(2)}</b></td><td><span class="badge ${r.status==='Pass'?'badge-ok':'badge-err'}">${esc(r.letterGrade)}</span></td><td>${esc(r.status)}</td></tr>`).join('')}
     </tbody></table></div>`;
+  },
+
+  onMarksClassChange(cls) {
+    this.f.className = cls;
+    this.sheet = null;
+    this.customSubjMode = false;
+    this.syncDefaultMarksSubject();
+    window.EC.renderApp();
+  },
+
+  onMarksSubjChange(val) {
+    if (val === '__CUSTOM__') {
+      this.customSubjMode = true;
+      this.f.subjectName = '';
+    } else {
+      this.f.subjectName = val;
+    }
+    this.sheet = null;
+    window.EC.renderApp();
   },
 
   selectMpo68Preset() {
