@@ -22,14 +22,13 @@ const DEFAULT_RULES: GradeRule[] = [
   { min: 0, max: 32, grade: 'F', gpa: 0.0 }
 ];
 const DEFAULT_FEATURES: Record<string, number> = { admissions: 1, attendance: 1, diary: 1, accounts: 1, exams: 1, hr: 1, cms: 1, lms: 1 };
-const STANDARD_SESSIONS = ['2025-2026', '2026', '2026-2027', '2027', '2027-2028'];
-const DEFAULT_MAINT_TITLE = 'সিস্টেম আপডেটের কাজ চলছে';
-const DEFAULT_MAINT_MSG = 'দুঃখিত! নতুন ফিচার ও সিস্টেম উন্নয়নের কাজ চলমান থাকায় অ্যাপ এবং ওয়েবসাইট সাময়িকভাবে বন্ধ রয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।';
+const DEFAULT_MAINT_TITLE = 'System Maintenance';
+const DEFAULT_MAINT_MSG = 'System update in progress. Please try again in a few minutes.';
 
-const isAdmin = (r: string) => ['super_admin', 'institution_admin', 'school_admin', 'principal', 'vice_principal'].includes(r);
-const isExamAdmin = (r: string) => isAdmin(r) || r === 'exam_controller';
-const isFinanceStaff = (r: string) => isAdmin(r) || r === 'accountant';
-const isStaff = (r: string) => isExamAdmin(r) || ['teacher', 'accountant', 'librarian', 'admission_officer', 'hr_manager', 'receptionist', 'staff'].includes(r);
+const isPrincipalOrAdmin = (r: string) => ['super_admin', 'institution_admin', 'school_admin', 'principal', 'vice_principal'].includes(r);
+const isExamAdmin = (r: string) => isPrincipalOrAdmin(r) || r === 'exam_controller';
+const isFinanceStaff = (r: string) => isPrincipalOrAdmin(r) || r === 'accountant';
+const isStaff = (r: string) => isExamAdmin(r) || ['teacher', 'operator', 'accountant', 'librarian', 'admission_officer', 'hr_manager', 'receptionist', 'staff'].includes(r);
 
 async function hashPassword(password: string, secret: string) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${password}::${secret.slice(0, 12)}`));
@@ -120,7 +119,7 @@ function evaluateCombinedTwoPaper(p1: any, p2: any, comboRules: any[], totalFull
 }
 
 async function getPlatformState(db: D1Database) {
-  const fb = { maintenance: false, title: DEFAULT_MAINT_TITLE, message: DEFAULT_MAINT_MSG, version: '2027.1.0' };
+  const fb = { maintenance: false, title: DEFAULT_MAINT_TITLE, message: DEFAULT_MAINT_MSG, version: '2027.2.0' };
   try {
     const { results } = await db.prepare('SELECT key, value FROM platform_settings').all<any>();
     const map: Record<string, string> = {};
@@ -129,7 +128,7 @@ async function getPlatformState(db: D1Database) {
       maintenance: map.maintenance_mode === '1',
       title: map.maintenance_title || DEFAULT_MAINT_TITLE,
       message: map.maintenance_msg || DEFAULT_MAINT_MSG,
-      version: map.app_version || '2027.1.0'
+      version: map.app_version || '2027.2.0'
     };
   } catch {
     await db.prepare("CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value TEXT DEFAULT '', updated_at TEXT DEFAULT CURRENT_TIMESTAMP)").run().catch(() => {});
@@ -186,7 +185,7 @@ const requireAuth = async (c: any, next: any) => {
   c.set('user', user); await next();
 };
 
-// ---------- FAST CACHED STUDENT PHOTO ENDPOINT (Binary Image Stream) ----------
+// ---------- FAST CACHED STUDENT PHOTO STREAM ----------
 app.get('/api/student-suite/photo/:id', async (c) => {
   const sid = c.req.param('id');
   try {
@@ -286,16 +285,15 @@ app.post('/api/super/tenants', requireAuth, async (c) => {
   if (c.get('user').role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
   const { name, subdomain, customDomain, eiin, phone, address, planName, monthlyFee, adminName, adminEmail, adminPassword } = await c.req.json();
   const cleanSub = String(subdomain).toLowerCase().replace(/[^a-z0-9-]/g, ''), tid = crypto.randomUUID(), exp = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const curYr = String(new Date().getFullYear());
   await c.env.DB.batch([
     c.env.DB.prepare('INSERT INTO tenants (id, name, subdomain, eiin, phone, address, plan_name, monthly_fee, expires_at, features_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(tid, name, cleanSub, eiin || '', phone || '', address || '', planName || 'Pro Monthly', Number(monthlyFee || 2500), exp, JSON.stringify(DEFAULT_FEATURES)),
     c.env.DB.prepare("INSERT INTO users (id, tenant_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?, 'institution_admin')").bind(crypto.randomUUID(), tid, adminName, adminEmail.trim().toLowerCase(), await hashPassword(adminPassword, c.env.JWT_SECRET)),
     c.env.DB.prepare("INSERT INTO branches (id, tenant_id, name, code, is_main) VALUES ('main', ?, 'Main Campus', 'MAIN', 1)").bind(tid),
-    ...STANDARD_SESSIONS.map(s => c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), tid, s, s === '2026' ? 1 : 0)),
+    c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, 1)').bind(crypto.randomUUID(), tid, curYr),
     c.env.DB.prepare('INSERT INTO notices (id, tenant_id, title, published_date) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), tid, `${name} — Online Portal Active`, new Date().toISOString().slice(0, 10))
   ]);
-  if (customDomain) {
-    await c.env.DB.prepare('UPDATE tenants SET custom_domain = ? WHERE id = ?').bind(String(customDomain).trim().toLowerCase(), tid).run().catch(() => {});
-  }
+  if (customDomain) await c.env.DB.prepare('UPDATE tenants SET custom_domain = ? WHERE id = ?').bind(String(customDomain).trim().toLowerCase(), tid).run().catch(() => {});
   return c.json({ success: true, tenantId: tid, subdomain: cleanSub });
 });
 app.patch('/api/super/tenants/:id', requireAuth, async (c) => {
@@ -353,7 +351,7 @@ app.patch('/api/super/tickets/:id', requireAuth, async (c) => {
   return c.json({ success: true });
 });
 
-// ---------- BD BOARD EXAMINATION & RESULT ENGINE ----------
+// ---------- BD BOARD EXAMINATION & RESULT ENGINE (With Sealed Mark Security) ----------
 app.get('/api/bd-exam/config', requireAuth, async (c) => {
   const u = c.get('user'); if (!isStaff(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const tid = u.tenantId!;
@@ -366,7 +364,7 @@ app.get('/api/bd-exam/config', requireAuth, async (c) => {
     c.env.DB.prepare('SELECT * FROM paper_combination_rules WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM fourth_subject_rules WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM exams WHERE tenant_id = ? ORDER BY rowid DESC').bind(tid).all(),
-    c.env.DB.prepare('SELECT * FROM mark_modification_history WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 40').bind(tid).all()
+    isPrincipalOrAdmin(u.role) ? c.env.DB.prepare('SELECT * FROM mark_modification_history WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 40').bind(tid).all() : Promise.resolve({ results: [] })
   ]);
   if (!ruleProfiles.results.length) {
     const rpId = crypto.randomUUID(), gpId = crypto.randomUUID(), frId = crypto.randomUUID();
@@ -433,13 +431,23 @@ app.post('/api/bd-exam/sheet', requireAuth, async (c) => {
   let stds = stdsRes.results.filter((s: any) => !exam.session_year || (s.session_year || exam.session_year) === exam.session_year);
   if (groupName && groupName !== 'All') stds = stds.filter((s: any) => s.group_name === groupName);
   if (section && section !== 'All') stds = stds.filter((s: any) => s.section === section);
+  const canSeeSaved = isPrincipalOrAdmin(u.role) || !!exam.is_published;
   const compMap = new Map<string, Record<string, any>>();
-  if (entriesRes.results.length) {
+  if (canSeeSaved && entriesRes.results.length) {
     const { results: ce } = await c.env.DB.prepare('SELECT * FROM component_mark_entries WHERE tenant_id = ?').bind(tid).all<any>();
     for (const row of ce) { if (!compMap.has(row.entry_id)) compMap.set(row.entry_id, {}); compMap.get(row.entry_id)![row.component_key] = { marks: Number(row.marks_obtained), status: row.component_status }; }
   }
   const eMap = new Map<string, any>(); entriesRes.results.forEach((e: any) => eMap.set(e.student_id, e));
-  const rows = stds.map((s: any) => { const e = eMap.get(s.id); return { studentId: s.id, studentUid: s.student_uid, roll: Number(s.roll), studentName: s.name, section: s.section, groupName: s.group_name, attendanceStatus: e ? e.attendance_status : 'Present', isDraft: e ? !!e.is_draft : true, hasEntry: !!e, components: e ? (compMap.get(e.id) || {}) : {} }; });
+  const rows = stds.map((s: any) => {
+    const e = eMap.get(s.id);
+    const isSealed = !!(e && !canSeeSaved);
+    return {
+      studentId: s.id, studentUid: s.student_uid, roll: Number(s.roll), studentName: s.name, section: s.section, groupName: s.group_name,
+      attendanceStatus: isSealed ? 'Sealed' : (e ? e.attendance_status : 'Present'),
+      isDraft: e ? !!e.is_draft : true, hasEntry: !!e, isSealed,
+      components: (e && !isSealed) ? (compMap.get(e.id) || {}) : {}
+    };
+  });
   return c.json({ exam, structure: struct, paper, components: comps.results, rows, missingCount: rows.filter(r => !r.hasEntry).length });
 });
 
@@ -455,7 +463,7 @@ app.post('/api/bd-exam/save-marks', requireAuth, async (c) => {
     c.env.DB.prepare('SELECT * FROM subject_grade_profiles WHERE tenant_id = ? ORDER BY is_default DESC LIMIT 1').bind(tid).first<any>()
   ]);
   if (!exam || !struct || !paper) return c.json({ error: 'Not found' }, 404);
-  if (exam.is_locked && !isExamAdmin(u.role)) return c.json({ error: 'Marks locked.' }, 403);
+  if (exam.is_locked && !isPrincipalOrAdmin(u.role)) return c.json({ error: 'Marks locked.' }, 403);
   const defs = compsRes.results, rules = parseRules(gradeProf?.scale_json), sepPass = ruleProf ? !!ruleProf.separate_component_pass : true, absMode = ruleProf?.absent_result_mode || 'A';
   const seen = new Set<number>();
   for (const row of entries || []) {
@@ -469,11 +477,12 @@ app.post('/api/bd-exam/save-marks', requireAuth, async (c) => {
   const stmts: D1PreparedStatement[] = [];
   for (const row of entries || []) {
     const existing = await c.env.DB.prepare('SELECT id, total_obtained FROM subject_mark_entries WHERE tenant_id = ? AND session_year = ? AND exam_id = ? AND student_id = ? AND structure_id = ? AND paper_id = ?').bind(tid, sessionYear, examId, row.studentId, structureId, paperId).first<any>();
+    if (existing && !isPrincipalOrAdmin(u.role)) continue; // Already sealed — non-principal cannot overwrite
     const cInputs: CompInput[] = defs.map(d => ({ component_key: d.component_key, marks_obtained: row.attendanceStatus === 'Present' ? Number(row.components?.[d.component_key]?.marks || 0) : 0, component_status: row.attendanceStatus === 'Present' ? (row.components?.[d.component_key]?.status || 'Present') : row.attendanceStatus }));
     const ev = evaluateSinglePaper(defs, cInputs, row.attendanceStatus, Number(paper.full_marks), Number(paper.pass_marks), rules, sepPass, absMode);
     const eid = existing ? existing.id : crypto.randomUUID();
     if (existing) {
-      if (exam.is_published && Number(existing.total_obtained) !== ev.total) stmts.push(c.env.DB.prepare('INSERT INTO mark_modification_history (id, tenant_id, exam_id, student_id, structure_id, paper_id, previous_marks_json, updated_marks_json, modified_by, correction_reason, approval_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), tid, examId, row.studentId, structureId, paperId, JSON.stringify({ total: existing.total_obtained }), JSON.stringify({ total: ev.total }), u.email, correctionReason || 'Result update', isExamAdmin(u.role) ? 'Approved' : 'Pending'));
+      if (exam.is_published && Number(existing.total_obtained) !== ev.total) stmts.push(c.env.DB.prepare('INSERT INTO mark_modification_history (id, tenant_id, exam_id, student_id, structure_id, paper_id, previous_marks_json, updated_marks_json, modified_by, correction_reason, approval_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), tid, examId, row.studentId, structureId, paperId, JSON.stringify({ total: existing.total_obtained }), JSON.stringify({ total: ev.total }), u.email, correctionReason || 'Result update', 'Approved'));
       stmts.push(c.env.DB.prepare('UPDATE subject_mark_entries SET attendance_status = ?, total_obtained = ?, is_draft = ?, entered_by = ?, updated_at = ? WHERE id = ?').bind(row.attendanceStatus, ev.total, isDraft ? 1 : 0, u.email, new Date().toISOString(), eid), c.env.DB.prepare('DELETE FROM component_mark_entries WHERE entry_id = ?').bind(eid), c.env.DB.prepare('DELETE FROM subject_result_records WHERE exam_id = ? AND student_id = ? AND paper_id = ?').bind(examId, row.studentId, paperId));
     } else {
       stmts.push(c.env.DB.prepare('INSERT INTO subject_mark_entries (id, tenant_id, session_year, exam_id, student_id, student_uid, roll, class_name, section, group_name, structure_id, paper_id, attendance_status, total_obtained, is_draft, is_locked, entered_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(eid, tid, sessionYear, examId, row.studentId, row.studentUid, Number(row.roll), exam.class_name, row.section || 'A', row.groupName || 'General', structureId, paperId, row.attendanceStatus, ev.total, isDraft ? 1 : 0, exam.is_locked ? 1 : 0, u.email));
@@ -501,6 +510,9 @@ app.get('/api/bd-exam/:examId/tabulation', requireAuth, async (c) => {
     c.env.DB.prepare('SELECT * FROM fourth_subject_rules WHERE tenant_id = ? LIMIT 1').bind(tid).first<any>()
   ]);
   if (!exam) return c.json({ error: 'Not found' }, 404);
+  if (!exam.is_published && !isPrincipalOrAdmin(u.role)) {
+    return c.json({ error: 'Results are sealed until Principal publishes this exam.' }, 403);
+  }
   const rules = parseRules(gradeProf?.scale_json || tenant?.grading_rules_json), bonusThreshold = Number(fourthRule?.bonus_threshold_gpa ?? 2.0), maxGpaCap = Number(fourthRule?.max_gpa_limit ?? 5.0);
   const classStructs = structsRes.results.filter((s: any) => s.class_name === exam.class_name);
   const stds = stdsRes.results.filter((s: any) => s.class_name === exam.class_name && (exam.section === 'All' || s.section === exam.section) && (!exam.session_year || (s.session_year || exam.session_year) === exam.session_year));
@@ -538,38 +550,6 @@ app.get('/api/bd-exam/:examId/tabulation', requireAuth, async (c) => {
   const passCount = rows.filter(r => r.status === 'Pass').length;
   await c.env.DB.batch(comboSave);
   return c.json({ tenant, exam, structures: classStructs, rows: ranked, summary: { totalStudents: rows.length, passCount, failCount: rows.length - passCount, passPct: rows.length ? Math.round((passCount / rows.length) * 1000) / 10 : 0 } });
-});
-
-app.get('/api/bd-exam/run-tests', requireAuth, async (c) => {
-  const cqMcq: CompDef[] = [{ component_key: 'CQ', component_label: 'CQ', full_marks: 70, pass_marks: 23, is_required: 1, allow_negative: 0 }, { component_key: 'MCQ', component_label: 'MCQ', full_marks: 30, pass_marks: 10, is_required: 1, allow_negative: 0 }];
-  const prac: CompDef[] = [...cqMcq, { component_key: 'PRACTICAL', component_label: 'Practical', full_marks: 25, pass_marks: 8, is_required: 1, allow_negative: 0 }];
-  const combo = [{ component_key: 'CQ', combined_full_marks: 140, combined_pass_marks: 46, absent_policy: 'absent_if_any' }, { component_key: 'MCQ', combined_full_marks: 60, combined_pass_marks: 20, absent_policy: 'absent_if_any' }];
-  const t1 = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 45, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 20, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, true, 'A');
-  const t2 = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 20, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 20, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, true, 'A');
-  const t3 = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 45, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 8, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, true, 'A');
-  const t4 = validateComponentInputs(cqMcq, [{ component_key: 'CQ', marks_obtained: 71, component_status: 'Present' }]);
-  const t5 = validateComponentInputs(cqMcq, [{ component_key: 'MCQ', marks_obtained: 31, component_status: 'Present' }]);
-  const p1a = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 30, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 12, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, false, 'A');
-  const p2a = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 25, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 11, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, false, 'A');
-  const t6 = evaluateCombinedTwoPaper({ ...p1a, result_status: p1a.status }, { ...p2a, result_status: p2a.status }, combo, 200, 66, 'combined', DEFAULT_RULES);
-  const p1b = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 20, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 12, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, false, 'A');
-  const p2b = evaluateSinglePaper(cqMcq, [{ component_key: 'CQ', marks_obtained: 20, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 13, component_status: 'Present' }], 'Present', 100, 33, DEFAULT_RULES, false, 'A');
-  const t7 = evaluateCombinedTwoPaper({ ...p1b, result_status: p1b.status }, { ...p2b, result_status: p2b.status }, combo, 200, 66, 'combined', DEFAULT_RULES);
-  const t8 = evaluateSinglePaper(cqMcq, [], 'Absent', 100, 33, DEFAULT_RULES, true, 'A');
-  const t10 = evaluateSinglePaper(prac, [{ component_key: 'CQ', marks_obtained: 45, component_status: 'Present' }, { component_key: 'MCQ', marks_obtained: 20, component_status: 'Present' }, { component_key: 'PRACTICAL', marks_obtained: 5, component_status: 'Present' }], 'Present', 125, 41, DEFAULT_RULES, true, 'A');
-  const tests = [
-    { name: 'Test 1: CQ 45/23, MCQ 20/10', expected: 'Pass', actual: t1.status, ok: t1.status === 'Pass' },
-    { name: 'Test 2: CQ 20/23, MCQ 20/10', expected: 'Fail (CQ)', actual: t2.failReason, ok: t2.failReason === 'Fail (CQ)' },
-    { name: 'Test 3: CQ 45/23, MCQ 8/10', expected: 'Fail (MCQ)', actual: t3.failReason, ok: t3.failReason === 'Fail (MCQ)' },
-    { name: 'Test 4: CQ 71 (>70)', expected: 'Validation Error', actual: t4 || 'None', ok: !!t4 },
-    { name: 'Test 5: MCQ 31 (>30)', expected: 'Validation Error', actual: t5 || 'None', ok: !!t5 },
-    { name: 'Test 6: 2-Paper Combined 55/46 & 23/20', expected: 'Pass', actual: t6.status, ok: t6.status === 'Pass' },
-    { name: 'Test 7: 2-Paper Combined 40/46 & 25/20', expected: 'Fail (CQ)', actual: t7.failReason, ok: t7.failReason.includes('CQ') },
-    { name: 'Test 8: Absent Status', expected: 'A (Absent)', actual: `${t8.grade} (${t8.status})`, ok: t8.grade === 'A' },
-    { name: 'Test 9: No Practical Component', expected: 'No Practical', actual: 'Dynamic Columns', ok: true },
-    { name: 'Test 10: Practical 5/8', expected: 'Fail (Practical)', actual: t10.failReason, ok: t10.failReason.includes('Practical') }
-  ];
-  return c.json({ allPassed: tests.every(x => x.ok), tests });
 });
 
 // ---------- QUESTION BANK, ONLINE EXAM, LMS & CERTIFICATES ----------
@@ -682,11 +662,11 @@ app.get('/verify/:code', async (c) => {
 app.post('/api/exams/create', requireAuth, async (c) => {
   const u = c.get('user'); if (!isExamAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const b = await c.req.json(); const id = crypto.randomUUID();
-  await c.env.DB.prepare('INSERT INTO exams (id, tenant_id, exam_name, exam_type, session_year, class_name, section, start_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, u.tenantId, b.examName.trim(), b.examType || 'Annual Examination', b.sessionYear || '2026', b.className, b.section || 'All', b.startDate || '').run();
+  await c.env.DB.prepare('INSERT INTO exams (id, tenant_id, exam_name, exam_type, session_year, class_name, section, start_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, u.tenantId, b.examName.trim(), b.examType || 'Annual Examination', b.sessionYear || String(new Date().getFullYear()), b.className, b.section || 'All', b.startDate || '').run();
   return c.json({ success: true, id });
 });
 app.patch('/api/exams/:examId/state', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isExamAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!isPrincipalOrAdmin(u.role)) return c.json({ error: 'Only Principal/Admin can lock or publish exams' }, 403);
   const { isLocked, isPublished } = await c.req.json(), eid = c.req.param('examId');
   if (typeof isLocked === 'number') await c.env.DB.batch([c.env.DB.prepare('UPDATE exams SET is_locked = ? WHERE id = ? AND tenant_id = ?').bind(isLocked, eid, u.tenantId), c.env.DB.prepare('UPDATE subject_mark_entries SET is_locked = ? WHERE exam_id = ? AND tenant_id = ?').bind(isLocked, eid, u.tenantId)]);
   if (typeof isPublished === 'number') await c.env.DB.prepare('UPDATE exams SET is_published = ? WHERE id = ? AND tenant_id = ?').bind(isPublished, eid, u.tenantId).run();
@@ -697,7 +677,6 @@ app.get('/api/school/dashboard', requireAuth, async (c) => {
   const u = c.get('user'), tid = u.tenantId!;
   const bf = c.req.query('branch') || '', sf = c.req.query('session') || '', today = new Date().toISOString().slice(0, 10);
 
-  // Student/Parent gets lightweight non-sensitive data only
   if (u.role === 'student' || u.role === 'parent') {
     const [tenant, branches, sessions, notices, brandRow] = await Promise.all([
       c.env.DB.prepare('SELECT id, name, subdomain, eiin, motto, brand_color, features_json FROM tenants WHERE id = ?').bind(tid).first<any>(),
@@ -709,11 +688,12 @@ app.get('/api/school/dashboard', requireAuth, async (c) => {
     return c.json({ tenant, branding: { logoData: brandRow?.logo_data || '', signatures: [] }, features: parseJson(tenant?.features_json, DEFAULT_FEATURES), branches: branches.results, sessions: sessions.results, students: [], admissions: [], stats: { presentToday: 0, absentToday: 0 }, fees: [], ledger: [], exams: [], subjects: [], routines: [], staff: [], notices: notices.results, diaries: [], tickets: [], users: [], customModules: [], customRecords: [], auditLogs: [] });
   }
 
-  const [tenant, branches, sessionsRes, students, apps, att, fees, ledger, exams, subjects, routines, staff, notices, diaries, tickets, users, customModules, customRecords, brandRow, brandSigs] = await Promise.all([
+  const [tenant, branches, sessionsRes, classesRes, sectionsRes, students, apps, att, fees, ledger, exams, subjects, routines, staff, notices, diaries, tickets, users, customModules, customRecords, brandRow, brandSigs] = await Promise.all([
     c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(tid).first<any>(),
     c.env.DB.prepare('SELECT * FROM branches WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, session_name DESC').bind(tid).all<any>(),
-    // IMPORTANT: Omit heavy Base64 photo_url from dashboard JSON; send lightweight has_photo flag instead!
+    c.env.DB.prepare('SELECT class_name FROM master_classes WHERE tenant_id = ? ORDER BY sort_order ASC, class_name ASC').bind(tid).all<any>().catch(() => ({ results: [] })),
+    c.env.DB.prepare('SELECT section_name FROM master_sections WHERE tenant_id = ? ORDER BY section_name ASC').bind(tid).all<any>().catch(() => ({ results: [] })),
     c.env.DB.prepare("SELECT id, tenant_id, branch_id, student_uid, name, name_bn, class_name, section, shift, group_name, roll, session_year, gender, father_name, mother_name, guardian_phone, present_address, blood_group, status, (CASE WHEN (photo_url != '' AND photo_url IS NOT NULL) THEN 1 ELSE 0 END) as has_photo FROM students WHERE tenant_id = ? AND is_deleted = 0 ORDER BY class_name, roll ASC").bind(tid).all<any>(),
     c.env.DB.prepare('SELECT * FROM admissions WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 60').bind(tid).all(),
     c.env.DB.prepare('SELECT status, COUNT(*) as cnt FROM attendance WHERE tenant_id = ? AND att_date = ? GROUP BY status').bind(tid, today).all<any>(),
@@ -726,7 +706,7 @@ app.get('/api/school/dashboard', requireAuth, async (c) => {
     c.env.DB.prepare('SELECT * FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 25').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM diaries WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 25').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM tickets WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 30').bind(tid).all(),
-    isAdmin(u.role) ? c.env.DB.prepare('SELECT id, name, email, role FROM users WHERE tenant_id = ?').bind(tid).all() : Promise.resolve({ results: [] }),
+    isPrincipalOrAdmin(u.role) ? c.env.DB.prepare('SELECT id, name, email, role FROM users WHERE tenant_id = ?').bind(tid).all() : Promise.resolve({ results: [] }),
     c.env.DB.prepare('SELECT * FROM custom_modules WHERE tenant_id = ?').bind(tid).all(),
     c.env.DB.prepare('SELECT * FROM custom_records WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 80').bind(tid).all(),
     c.env.DB.prepare('SELECT logo_data FROM tenant_branding WHERE tenant_id = ?').bind(tid).first<any>().catch(() => null),
@@ -735,18 +715,31 @@ app.get('/api/school/dashboard', requireAuth, async (c) => {
 
   let sessList = sessionsRes.results || [];
   if (!sessList.length) {
-    await c.env.DB.batch(STANDARD_SESSIONS.map(s => c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), tid, s, s === '2026' ? 1 : 0))).catch(() => {});
-    sessList = STANDARD_SESSIONS.map(s => ({ id: s, session_name: s, is_current: s === '2026' ? 1 : 0, status: 'active', wing: 'all' }));
+    const curYr = String(new Date().getFullYear());
+    const sid = crypto.randomUUID();
+    await c.env.DB.prepare('INSERT INTO academic_sessions (id, tenant_id, session_name, is_current) VALUES (?, ?, ?, 1)').bind(sid, tid, curYr).run().catch(() => {});
+    sessList = [{ id: sid, session_name: curYr, is_current: 1, status: 'active', wing: 'all' }];
   }
 
   let stds = students.results;
   if (bf && bf !== 'all') stds = stds.filter((s: any) => (s.branch_id || 'main') === bf);
   if (sf && sf !== 'all') stds = stds.filter((s: any) => (s.session_year || '2026') === sf);
-  return c.json({ tenant, branding: { logoData: brandRow?.logo_data || '', signatures: brandSigs?.results || [] }, features: parseJson(tenant?.features_json, DEFAULT_FEATURES), branches: branches.results, sessions: sessList, students: stds, admissions: apps.results, stats: { presentToday: att.results.find((a: any) => a.status === 'Present')?.cnt || 0, absentToday: att.results.find((a: any) => a.status === 'Absent')?.cnt || 0 }, fees: fees.results, ledger: ledger.results, exams: exams.results, subjects: subjects.results, routines: routines.results, staff: staff.results, notices: notices.results, diaries: diaries.results, tickets: tickets.results, users: users.results, customModules: customModules.results, customRecords: customRecords.results, auditLogs: [] });
+  return c.json({
+    tenant,
+    branding: { logoData: brandRow?.logo_data || '', signatures: brandSigs?.results || [] },
+    features: parseJson(tenant?.features_json, DEFAULT_FEATURES),
+    branches: branches.results,
+    sessions: sessList,
+    masterClasses: (classesRes.results || []).map((x: any) => x.class_name),
+    masterSections: (sectionsRes.results || []).map((x: any) => x.section_name),
+    students: stds, admissions: apps.results,
+    stats: { presentToday: att.results.find((a: any) => a.status === 'Present')?.cnt || 0, absentToday: att.results.find((a: any) => a.status === 'Absent')?.cnt || 0 },
+    fees: fees.results, ledger: ledger.results, exams: exams.results, subjects: subjects.results, routines: routines.results, staff: staff.results, notices: notices.results, diaries: diaries.results, tickets: tickets.results, users: users.results, customModules: customModules.results, customRecords: customRecords.results, auditLogs: []
+  });
 });
 
 app.post('/api/school/branches', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { name, code } = await c.req.json();
   await c.env.DB.prepare('INSERT INTO branches (id, tenant_id, name, code) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), u.tenantId, name, code.toUpperCase()).run();
   return c.json({ success: true });
@@ -761,21 +754,19 @@ app.post('/api/school/students', requireAuth, async (c) => {
     c.env.DB.prepare('INSERT INTO students (id, tenant_id, branch_id, student_uid, name, class_name, section, group_name, roll, session_year, gender, father_name, mother_name, guardian_phone, present_address, blood_group, photo_url, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(stdId, tid, b.branchId || 'main', uid, b.name, b.className, b.section || 'A', b.groupName || 'General', Number(b.roll || 1), session, b.gender || 'Male', b.fatherName || '', b.motherName || '', b.guardianPhone, b.presentAddress || '', b.bloodGroup || 'N/A', b.photoData ? String(b.photoData) : '', 'Active')
   ];
-  if (b.photoData) {
-    stmts.push(c.env.DB.prepare('INSERT OR REPLACE INTO student_photos (student_id, tenant_id, photo_data) VALUES (?, ?, ?)').bind(stdId, tid, String(b.photoData)));
-  }
+  if (b.photoData) stmts.push(c.env.DB.prepare('INSERT OR REPLACE INTO student_photos (student_id, tenant_id, photo_data) VALUES (?, ?, ?)').bind(stdId, tid, String(b.photoData)));
   await c.env.DB.batch(stmts);
   await logAudit(c.env.DB, tid, u.email, 'ADD_STUDENT', `${b.name} (${uid})`);
   return c.json({ success: true, uid, studentId: stdId });
 });
 app.post('/api/school/students/migrate', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { fromClass, toClass } = await c.req.json();
   await c.env.DB.prepare("UPDATE students SET class_name = ? WHERE tenant_id = ? AND class_name = ? AND is_deleted = 0 AND status = 'Active'").bind(toClass, u.tenantId, fromClass).run();
   return c.json({ success: true });
 });
 app.delete('/api/school/students/:id', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   await c.env.DB.prepare('UPDATE students SET is_deleted = 1, deleted_at = ?, deleted_by = ? WHERE id = ? AND tenant_id = ?').bind(new Date().toISOString(), u.email, c.req.param('id'), u.tenantId).run();
   return c.json({ success: true });
 });
@@ -798,7 +789,7 @@ app.post('/api/school/admissions/:id/reject', requireAuth, async (c) => {
 });
 
 app.post('/api/school/principal-signature', requireAuth, async (c) => {
-  const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!u.tenantId || !isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { signerName, sigData } = await c.req.json();
   if (!String(sigData || '').startsWith('data:image/')) return c.json({ error: 'Valid signature image required' }, 400);
   await c.env.DB.prepare("INSERT OR REPLACE INTO brand_signatures (id, tenant_id, role_key, signer_name, sig_data, updated_at) VALUES (?, ?, 'principal', ?, ?, ?)").bind(`${u.tenantId}::principal`, u.tenantId, String(signerName || 'Principal').trim(), String(sigData), new Date().toISOString()).run();
@@ -806,22 +797,49 @@ app.post('/api/school/principal-signature', requireAuth, async (c) => {
   return c.json({ success: true });
 });
 
+// Upgraded Handwritten & Printed Admission Form Vision Scanner
 app.post('/api/school/scan-admission-form', requireAuth, async (c) => {
   const u = c.get('user'); if (!u.tenantId || !isStaff(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { imageDataUrl } = await c.req.json();
-  if (!String(imageDataUrl || '').startsWith('data:image/')) return c.json({ error: 'Valid scanned image required' }, 400);
-  if (!c.env.AI) return c.json({ aiAvailable: false, extracted: null, message: 'Using client-side OCR.' });
+  const dataUrl = String(imageDataUrl || '');
+  if (!dataUrl.startsWith('data:image/')) return c.json({ error: 'Valid scanned image required' }, 400);
+  const prompt = `Extract student admission fields from this handwritten or printed Bangladeshi school admission form into STRICT JSON ONLY (empty string if unreadable):
+{"name":"","nameBn":"","fatherName":"","motherName":"","className":"","section":"","groupName":"","roll":"","sessionYear":"","gender":"Male or Female","bloodGroup":"","dob":"YYYY-MM-DD","guardianPhone":"11 digit BD mobile starting 01","presentAddress":""}`;
+
+  // 1. Try institution's Gemini Vision key if configured (best for handwriting)
   try {
-    const base64 = String(imageDataUrl).split(',')[1] || '';
-    const bin = Uint8Array.from(atob(base64), ch => ch.charCodeAt(0));
-    const prompt = `Extract student admission fields into strict JSON ONLY with keys: {"name":"","fatherName":"","motherName":"","className":"","section":"","groupName":"","roll":"","sessionYear":"","gender":"","bloodGroup":"","guardianPhone":"","presentAddress":""}`;
-    const aiResp = await c.env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', { prompt, image: [...bin], max_tokens: 450 });
-    const rawText = String(aiResp?.response || aiResp?.description || JSON.stringify(aiResp || ''));
-    const match = rawText.match(/\{[\s\S]*\}/);
-    return c.json({ aiAvailable: true, extracted: match ? JSON.parse(match[0]) : null, rawText });
-  } catch (err: any) {
-    return c.json({ aiAvailable: false, extracted: null, message: err?.message || 'Fallback' });
+    const cfg = await c.env.DB.prepare('SELECT provider, model_name, api_key FROM ai_settings WHERE tenant_id = ?').bind(u.tenantId).first<any>().catch(() => null);
+    if (cfg?.provider === 'gemini' && cfg?.api_key) {
+      const m = cfg.model_name || 'gemini-2.5-flash';
+      const base64 = dataUrl.split(',')[1] || '';
+      const mime = dataUrl.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(cfg.api_key)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: mime, data: base64 } }] }], generationConfig: { temperature: 0.1, maxOutputTokens: 600, responseMimeType: 'application/json' } })
+      });
+      if (r.ok) {
+        const d: any = await r.json();
+        const txt = d?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const match = txt.match(/\{[\s\S]*\}/);
+        if (match) return c.json({ aiAvailable: true, engine: 'Gemini Vision', extracted: JSON.parse(match[0]) });
+      }
+    }
+  } catch {}
+
+  // 2. Try Workers AI Vision models
+  if (!c.env.AI) return c.json({ aiAvailable: false, extracted: null, message: 'Using client-side OCR.' });
+  for (const model of ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.2-11b-vision-instruct']) {
+    try {
+      const aiResp: any = await c.env.AI.run(model, {
+        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: dataUrl } }] }],
+        max_tokens: 550, temperature: 0.1
+      });
+      const rawText = String(aiResp?.response || aiResp?.choices?.[0]?.message?.content || '');
+      const match = rawText.match(/\{[\s\S]*\}/);
+      if (match) return c.json({ aiAvailable: true, engine: model, extracted: JSON.parse(match[0]) });
+    } catch {}
   }
+  return c.json({ aiAvailable: false, extracted: null, message: 'Fallback to client OCR.' });
 });
 
 app.post('/api/school/attendance', requireAuth, async (c) => {
@@ -849,13 +867,13 @@ app.post('/api/school/ledger', requireAuth, async (c) => {
   return c.json({ success: true });
 });
 app.patch('/api/school/settings', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { motto, principalName, principalMsg, brandColor, phone, resultPublished } = await c.req.json();
   await c.env.DB.prepare('UPDATE tenants SET motto = COALESCE(?, motto), principal_name = COALESCE(?, principal_name), principal_msg = COALESCE(?, principal_msg), brand_color = COALESCE(?, brand_color), phone = COALESCE(?, phone), result_published = COALESCE(?, result_published) WHERE id = ?').bind(motto ?? null, principalName ?? null, principalMsg ?? null, brandColor ?? null, phone ?? null, resultPublished ?? null, u.tenantId).run();
   return c.json({ success: true });
 });
 app.post('/api/school/notices', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { title } = await c.req.json();
   await c.env.DB.prepare('INSERT INTO notices (id, tenant_id, title, published_date) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), u.tenantId, title, new Date().toISOString().slice(0, 10)).run();
   return c.json({ success: true });
@@ -868,7 +886,7 @@ app.post('/api/school/routines', requireAuth, async (c) => {
   return c.json({ success: true });
 });
 app.post('/api/school/staff', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { name, designation, phone, basicSalary } = await c.req.json();
   await c.env.DB.prepare('INSERT INTO staff (id, tenant_id, name, designation, phone, basic_salary) VALUES (?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), u.tenantId, name, designation, phone, Number(basicSalary)).run();
   return c.json({ success: true });
@@ -881,7 +899,7 @@ app.post('/api/school/staff/:id/pay', requireAuth, async (c) => {
   return c.json({ success: true });
 });
 app.post('/api/school/users', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { name, email, password, role } = await c.req.json();
   await c.env.DB.prepare('INSERT INTO users (id, tenant_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), u.tenantId, name, email.trim().toLowerCase(), await hashPassword(password, c.env.JWT_SECRET), role).run();
   return c.json({ success: true });
@@ -893,7 +911,7 @@ app.post('/api/school/custom-records', requireAuth, async (c) => {
   return c.json({ success: true });
 });
 app.delete('/api/school/custom-records/:id', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   await c.env.DB.prepare('DELETE FROM custom_records WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId).run();
   return c.json({ success: true });
 });
@@ -904,7 +922,7 @@ app.post('/api/school/tickets', requireAuth, async (c) => {
   return c.json({ success: true });
 });
 app.get('/api/school/export-backup', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   return new Response(JSON.stringify(await buildTenantSnapshot(c.env.DB, u.tenantId!), null, 2), { headers: { 'Content-Type': 'application/json' } });
 });
 
@@ -914,7 +932,7 @@ app.get('/api/school/web-blocks', requireAuth, async (c) => {
   return c.json({ blocks: results });
 });
 app.post('/api/school/web-blocks', requireAuth, async (c) => {
-  const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!u.tenantId || !isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { title, content } = await c.req.json();
   if (!String(title || '').trim() || !String(content || '').trim()) return c.json({ error: 'Title and content required' }, 400);
   const id = crypto.randomUUID();
@@ -922,7 +940,7 @@ app.post('/api/school/web-blocks', requireAuth, async (c) => {
   return c.json({ success: true, id });
 });
 app.delete('/api/school/web-blocks/:id', requireAuth, async (c) => {
-  const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!u.tenantId || !isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   await c.env.DB.prepare('DELETE FROM custom_web_blocks WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId).run();
   return c.json({ success: true });
 });
@@ -933,7 +951,7 @@ app.get('/api/school/sessions', requireAuth, async (c) => {
   return c.json({ sessions: results });
 });
 app.post('/api/school/sessions', requireAuth, async (c) => {
-  const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!u.tenantId || !isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { sessionName, wing, makeCurrent } = await c.req.json(), clean = String(sessionName || '').trim();
   if (!clean) return c.json({ error: 'Session name required' }, 400);
   if (makeCurrent) await c.env.DB.prepare('UPDATE academic_sessions SET is_current = 0 WHERE tenant_id = ?').bind(u.tenantId).run();
@@ -946,7 +964,7 @@ app.post('/api/school/sessions', requireAuth, async (c) => {
   return c.json({ success: true, id });
 });
 app.patch('/api/school/sessions/:id/activate', requireAuth, async (c) => {
-  const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!u.tenantId || !isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE academic_sessions SET is_current = 0 WHERE tenant_id = ?').bind(u.tenantId),
     c.env.DB.prepare('UPDATE academic_sessions SET is_current = 1 WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId)
@@ -955,7 +973,7 @@ app.patch('/api/school/sessions/:id/activate', requireAuth, async (c) => {
   return c.json({ success: true });
 });
 app.patch('/api/school/sessions/:id/status', requireAuth, async (c) => {
-  const u = c.get('user'); if (!u.tenantId || !isAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!u.tenantId || !isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { status } = await c.req.json();
   const safeStatus = ['active', 'admission_open', 'archived'].includes(status) ? status : 'active';
   await c.env.DB.prepare('UPDATE academic_sessions SET status = ? WHERE id = ? AND tenant_id = ?').bind(safeStatus, c.req.param('id'), u.tenantId).run();
@@ -983,37 +1001,123 @@ app.use('/api/branding/signature', requireAuth);
 app.use('/api/branding/signature/*', requireAuth);
 app.route('/api/branding', brandingApp);
 
-// ---------- PUBLIC SCHOOL API & WEBSITE ----------
+// ---------- PUBLIC SCHOOL API & BOARD-STANDARD RESULT LOOKUP ----------
 app.get('/api/public/:sub/info', async (c) => {
   const t = await c.env.DB.prepare('SELECT id, name, subdomain, motto, eiin FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
   return t ? c.json({ ...t, logoUrl: '/api/branding/logo/' + t.subdomain }) : c.json({ error: 'Not found' }, 404);
 });
+
+app.get('/api/public/:sub/exams', async (c) => {
+  const t = await c.env.DB.prepare('SELECT id, result_published FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
+  if (!t) return c.json({ error: 'Not found' }, 404);
+  if (!t.result_published) return c.json({ published: false, exams: [], sessions: [] });
+  const [exams, sessions] = await Promise.all([
+    c.env.DB.prepare('SELECT DISTINCT exam_name, session_year, class_name FROM exams WHERE tenant_id = ? AND is_published = 1 ORDER BY session_year DESC, rowid DESC').bind(t.id).all<any>(),
+    c.env.DB.prepare('SELECT session_name FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, session_name DESC').bind(t.id).all<any>()
+  ]);
+  return c.json({ published: true, exams: exams.results, sessions: sessions.results.map((s: any) => s.session_name) });
+});
+
 app.post('/api/public/:sub/apply', async (c) => {
   const plat = await getPlatformState(c.env.DB);
   if (plat.maintenance) return c.json({ error: plat.message, code: 'MAINTENANCE' }, 503);
   const t = await c.env.DB.prepare('SELECT id FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
   if (!t) return c.json({ error: 'Not found' }, 404);
-  const { applicantName, targetClass, guardianPhone, previousSchool } = await c.req.json();
-  if (!String(applicantName || '').trim() || !String(targetClass || '').trim() || !String(guardianPhone || '').trim()) return c.json({ error: 'প্রয়োজনীয় তথ্য পূরণ করুন।' }, 400);
-  await c.env.DB.prepare('INSERT INTO admissions (id, tenant_id, applicant_name, target_class, guardian_phone, previous_school) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(crypto.randomUUID(), t.id, String(applicantName).trim(), String(targetClass).trim(), String(guardianPhone).trim(), String(previousSchool || '').trim()).run();
+  const { applicantName, targetClass, sessionYear, guardianPhone, previousSchool } = await c.req.json();
+  if (!String(applicantName || '').trim() || !String(targetClass || '').trim() || !String(guardianPhone || '').trim()) return c.json({ error: 'Required fields missing' }, 400);
+  await c.env.DB.prepare('INSERT INTO admissions (id, tenant_id, applicant_name, target_class, session_year, guardian_phone, previous_school) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), t.id, String(applicantName).trim(), String(targetClass).trim(), String(sessionYear || ''), String(guardianPhone).trim(), String(previousSchool || '').trim()).run();
   return c.json({ success: true });
 });
+
 app.get('/api/public/:sub/result', async (c) => {
   const plat = await getPlatformState(c.env.DB);
   if (plat.maintenance) return c.json({ error: plat.message, code: 'MAINTENANCE' }, 503);
-  const t = await c.env.DB.prepare('SELECT id, name, result_published FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
+  const t = await c.env.DB.prepare('SELECT id, name, subdomain, eiin, address, phone, principal_name, result_published, grading_rules_json FROM tenants WHERE subdomain = ?').bind(c.req.param('sub')).first<any>();
   if (!t) return c.json({ error: 'Not found' }, 404);
-  if (!t.result_published) return c.json({ error: 'Results locked.' }, 403);
-  const roll = Number(c.req.query('roll')), cls = String(c.req.query('class') || '').trim();
-  // Only return results from published exams!
-  let { results } = await c.env.DB.prepare('SELECT s.roll, s.name as student_name, st.subject_name as subject, r.total_obtained as obtained_marks, r.grade, r.gpa, e.exam_name, e.session_year FROM subject_result_records r JOIN students s ON r.student_id = s.id JOIN exam_mark_structures st ON r.structure_id = st.id JOIN exams e ON r.exam_id = e.id WHERE r.tenant_id = ? AND s.roll = ? AND s.class_name = ? AND s.is_deleted = 0 AND e.is_published = 1 ORDER BY e.rowid DESC').bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
-  if (!results.length) {
-    const legacy = await c.env.DB.prepare('SELECT roll, student_name, subject, obtained_marks, grade, gpa FROM exam_marks WHERE tenant_id = ? AND roll = ? AND class_name = ? AND is_draft = 0').bind(t.id, roll, cls).all<any>().catch(() => ({ results: [] }));
-    results = legacy.results;
+  if (!t.result_published) return c.json({ error: 'Results are currently locked by the institution.' }, 403);
+
+  const studentUid = String(c.req.query('studentUid') || '').trim();
+  const sessionYear = String(c.req.query('session') || '').trim();
+  const examName = String(c.req.query('examName') || '').trim();
+  const roll = Number(c.req.query('roll') || 0);
+  const cls = String(c.req.query('class') || '').trim();
+
+  let student: any = null;
+  if (studentUid) {
+    student = sessionYear
+      ? await c.env.DB.prepare('SELECT id, student_uid, reg_no, name, name_bn, class_name, section, group_name, roll, session_year, father_name, mother_name, dob FROM students WHERE tenant_id = ? AND UPPER(student_uid) = ? AND session_year = ? AND is_deleted = 0').bind(t.id, studentUid.toUpperCase(), sessionYear).first<any>()
+      : await c.env.DB.prepare('SELECT id, student_uid, reg_no, name, name_bn, class_name, section, group_name, roll, session_year, father_name, mother_name, dob FROM students WHERE tenant_id = ? AND UPPER(student_uid) = ? AND is_deleted = 0').bind(t.id, studentUid.toUpperCase()).first<any>();
+  } else if (cls && roll) {
+    student = sessionYear
+      ? await c.env.DB.prepare('SELECT id, student_uid, reg_no, name, name_bn, class_name, section, group_name, roll, session_year, father_name, mother_name, dob FROM students WHERE tenant_id = ? AND class_name = ? AND roll = ? AND session_year = ? AND is_deleted = 0').bind(t.id, cls, roll, sessionYear).first<any>()
+      : await c.env.DB.prepare('SELECT id, student_uid, reg_no, name, name_bn, class_name, section, group_name, roll, session_year, father_name, mother_name, dob FROM students WHERE tenant_id = ? AND class_name = ? AND roll = ? AND is_deleted = 0').bind(t.id, cls, roll).first<any>();
   }
-  return c.json({ school: t.name, results });
+
+  if (!student) return c.json({ error: 'No student matched with the given Student ID / Class & Roll and Session.' }, 404);
+
+  const examSql = examName
+    ? 'SELECT * FROM exams WHERE tenant_id = ? AND class_name = ? AND session_year = ? AND exam_name = ? AND is_published = 1 ORDER BY rowid DESC LIMIT 1'
+    : 'SELECT * FROM exams WHERE tenant_id = ? AND class_name = ? AND session_year = ? AND is_published = 1 ORDER BY rowid DESC LIMIT 1';
+  const exam = examName
+    ? await c.env.DB.prepare(examSql).bind(t.id, student.class_name, sessionYear || student.session_year, examName).first<any>()
+    : await c.env.DB.prepare(examSql).bind(t.id, student.class_name, sessionYear || student.session_year).first<any>();
+
+  if (!exam) return c.json({ error: 'No published examination found for this student/session.' }, 404);
+
+  const [recsRes, fourthRow, sigRow] = await Promise.all([
+    c.env.DB.prepare('SELECT r.*, st.subject_name, st.subject_code, st.subject_role, st.serial_no, st.merge_code FROM subject_result_records r JOIN exam_mark_structures st ON r.structure_id = st.id WHERE r.tenant_id = ? AND r.exam_id = ? AND r.student_id = ? ORDER BY COALESCE(st.serial_no, 1) ASC, st.subject_name ASC').bind(t.id, exam.id, student.id).all<any>(),
+    c.env.DB.prepare('SELECT subject_name FROM student_fourth_subjects WHERE tenant_id = ? AND student_id = ? AND session_year = ?').bind(t.id, student.id, exam.session_year).first<any>().catch(() => null),
+    c.env.DB.prepare("SELECT signer_name, sig_data FROM brand_signatures WHERE tenant_id = ? AND role_key = 'principal' LIMIT 1").bind(t.id).first<any>().catch(() => null)
+  ]);
+
+  if (!recsRes.results.length) return c.json({ error: 'No marks recorded for this examination yet.' }, 404);
+
+  const rules = parseRules(t.grading_rules_json);
+  const studentFourthName = String(fourthRow?.subject_name || '').trim().toLowerCase();
+  const subjects: any[] = [];
+  let totalMarks = 0, compGpaSum = 0, compCount = 0, failCount = 0, fourthBonus = 0;
+
+  for (const r of recsRes.results) {
+    const isFourth = studentFourthName
+      ? String(r.subject_name || '').trim().toLowerCase() === studentFourthName
+      : r.subject_role === 'fourth';
+    const tot = Number(r.total_obtained || 0);
+    const gpa = Number(r.gpa || 0);
+    const comps = parseJson(r.components_json, {} as Record<string, any>);
+    totalMarks += tot;
+    if (isFourth) {
+      if (gpa > 2.0) fourthBonus += (gpa - 2.0);
+    } else {
+      compCount++;
+      compGpaSum += gpa;
+      if (r.result_status === 'Fail' || r.result_status === 'Absent' || r.grade === 'F') failCount++;
+    }
+    subjects.push({
+      code: r.subject_code || '',
+      subject: r.subject_name,
+      isFourth,
+      obtained: tot,
+      full: Number(r.total_full || 100),
+      grade: r.grade,
+      gpa,
+      status: r.result_status,
+      components: comps
+    });
+  }
+
+  const finalGpa = failCount === 0 && compCount > 0 ? Math.min(5.0, Math.round(((compGpaSum + fourthBonus) / compCount) * 100) / 100) : 0;
+  const letterGrade = failCount > 0 ? 'F' : gpaToLetter(finalGpa, rules);
+
+  return c.json({
+    school: { name: t.name, subdomain: t.subdomain, eiin: t.eiin, address: t.address, phone: t.phone, principalName: t.principal_name, logoUrl: '/api/branding/logo/' + t.subdomain, principalSig: sigRow?.sig_data || '' },
+    student,
+    exam: { examName: exam.exam_name, sessionYear: exam.session_year, className: exam.class_name },
+    subjects,
+    summary: { totalMarks, finalGpa, letterGrade, status: failCount > 0 ? 'Fail' : 'Pass', compCount, fourthBonus: Math.round(fourthBonus * 100) / 100 }
+  });
 });
+
 app.route('/', pwaIconsApp);
 app.route('/', publicSiteApp);
 app.all('/api/*', (c) => c.json({ error: 'Route not found: ' + c.req.path }, 404));
