@@ -3,7 +3,6 @@ window.EduCoreSettingsPro = {
   loading: false,
   subTab: 'classes',
   permRole: 'teacher',
-  editClassId: null,
 
   async ensure() {
     if (this.data || this.loading) return;
@@ -23,15 +22,14 @@ window.EduCoreSettingsPro = {
     else alert(msg);
   },
 
-  async reload(syncApp = false) {
+  async reload() {
     this.data = await EC.api('/api/settings-pro/all');
-    if (syncApp && EC.refreshData) await EC.refreshData();
-    else EC.renderApp();
+    EC.renderApp();
   },
 
   banner(title, sub, rightHtml = '') {
     const e = EC.esc;
-    return `<div class="ec-card" style="background:linear-gradient(120deg,#FFFFFF 0%,var(--ec-side-active) 100%);border:1px solid var(--ec-border);border-left:4px solid var(--ec-navy);border-radius:0 0 14px 0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:15px 20px">
+    return `<div class="ec-card" style="background:linear-gradient(120deg,#FFFFFF 0%,var(--ec-side-active) 100%);border:1px solid var(--ec-border);border-left:4px solid var(--ec-navy);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:15px 20px">
       <div>
         <h3 style="margin:0;font-size:17.5px;color:var(--ec-plum-ink)">${e(title)}</h3>
         <small style="color:var(--ec-muted)">${e(sub)}</small>
@@ -89,48 +87,20 @@ window.EduCoreSettingsPro = {
       </div>`;
   },
 
-  renderClassesTableHtml() {
+  viewClasses() {
     const d = this.data, e = EC.esc;
     return `
-      <form onsubmit="EduCoreSettingsPro.addItem(event,'classes')" class="ec-grid" style="align-items:end">
-        <div><label>Class Name (শ্রেণি) *</label><input name="className" placeholder="e.g. SIX, Class 6, HSC 1st Year" required></div>
-        <div><label>Numeric Code</label><input name="numericCode" placeholder="e.g. 6"></div>
-        <div><label>Sort Order</label><input name="sortOrder" type="number" value="${d.classes.length + 1}"></div>
-        <div><button class="btn btn-primary" style="width:100%">+ Add Class</button></div>
-      </form>
-      <div class="ec-table-wrap"><table><thead><tr><th>Order</th><th>Class Name</th><th>Code</th><th>Actions</th></tr></thead>
-      <tbody>${d.classes.map(x => {
-        if (this.editClassId === x.id) {
-          return `<tr>
-            <td colspan="4">
-              <form onsubmit="EduCoreSettingsPro.saveClassEdit(event,'${x.id}')" class="ec-grid" style="align-items:end;margin:0">
-                <div><label>Order</label><input name="sortOrder" type="number" value="${Number(x.sort_order || 1)}" required></div>
-                <div><label>Class Name</label><input name="className" value="${e(x.class_name)}" required></div>
-                <div><label>Code</label><input name="numericCode" value="${e(x.numeric_code || '')}"></div>
-                <div style="display:flex;gap:6px">
-                  <button class="btn btn-success btn-sm" style="flex:1">Save</button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.editClassId=null;EC.renderApp()">Cancel</button>
-                </div>
-              </form>
-            </td>
-          </tr>`;
-        }
-        return `<tr>
-          <td>${x.sort_order}</td>
-          <td><b>${e(x.class_name)}</b></td>
-          <td>${e(x.numeric_code || '-')}</td>
-          <td style="display:flex;gap:6px">
-            <button class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.editClassId='${x.id}';EC.renderApp()">Edit</button>
-            <button class="btn btn-danger btn-sm" onclick="EduCoreSettingsPro.delItem('classes','${x.id}')">Delete</button>
-          </td>
-        </tr>`;
-      }).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--ec-muted)">No classes configured yet. Click "Load Default Classes" or add manually.</td></tr>'}</tbody></table></div>`;
-  },
-
-  viewClasses() {
-    return `
       ${this.banner('Add & Manage Classes (শ্রেণি সেটআপ)', 'এখানে সেট করা ক্লাসগুলো ভর্তি, সাবজেক্ট সেটআপ, রুটিন ও পরীক্ষার ড্রপডাউনে স্বয়ংক্রিয়ভাবে দেখাবে', `<button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.seedDefaultClasses()">+ Load Default Classes (SIX–TEN)</button>`)}
-      <div class="ec-card">${this.renderClassesTableHtml()}</div>`;
+      <div class="ec-card">
+        <form onsubmit="EduCoreSettingsPro.addItem(event,'classes')" class="ec-grid" style="align-items:end">
+          <div><label>Class Name (শ্রেণি) *</label><input name="className" placeholder="e.g. SIX, SEVEN, Class 6" required></div>
+          <div><label>Numeric Code</label><input name="numericCode" placeholder="e.g. 6"></div>
+          <div><label>Sort Order</label><input name="sortOrder" type="number" value="${d.classes.length + 1}"></div>
+          <div><button class="btn btn-primary" style="width:100%">+ Add Class</button></div>
+        </form>
+        <div class="ec-table-wrap"><table><thead><tr><th>Order</th><th>Class Name</th><th>Code</th><th>Action</th></tr></thead>
+        <tbody>${d.classes.map(x => `<tr><td>${x.sort_order}</td><td><b>${e(x.class_name)}</b></td><td>${e(x.numeric_code || '-')}</td><td><button class="btn btn-danger btn-sm" onclick="EduCoreSettingsPro.delItem('classes','${x.id}')">Delete</button></td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--ec-muted)">No classes configured yet. Click "Load Default Classes" above or add manually.</td></tr>'}</tbody></table></div>
+      </div>`;
   },
 
   viewSections() {
@@ -160,7 +130,15 @@ window.EduCoreSettingsPro = {
     let body = '';
 
     if (this.subTab === 'classes') {
-      body = this.renderClassesTableHtml();
+      body = `
+        <form onsubmit="EduCoreSettingsPro.addItem(event,'classes')" class="ec-grid" style="align-items:end">
+          <div><label>Class Name (শ্রেণি)</label><input name="className" placeholder="e.g. SIX or Class 6" required></div>
+          <div><label>Numeric Code</label><input name="numericCode" placeholder="e.g. 6"></div>
+          <div><label>Sort Order</label><input name="sortOrder" type="number" value="${d.classes.length + 1}"></div>
+          <div><button class="btn btn-primary" style="width:100%">+ Add Class</button></div>
+        </form>
+        <div class="ec-table-wrap"><table><thead><tr><th>Order</th><th>Class Name</th><th>Code</th><th>Action</th></tr></thead>
+        <tbody>${d.classes.map(x => `<tr><td>${x.sort_order}</td><td><b>${e(x.class_name)}</b></td><td>${e(x.numeric_code || '-')}</td><td><button class="btn btn-danger btn-sm" onclick="EduCoreSettingsPro.delItem('classes','${x.id}')">Delete</button></td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--ec-muted)">No classes configured yet.</td></tr>'}</tbody></table></div>`;
     } else if (this.subTab === 'sections') {
       body = `
         <form onsubmit="EduCoreSettingsPro.addItem(event,'sections')" class="ec-grid" style="align-items:end">
@@ -181,9 +159,6 @@ window.EduCoreSettingsPro = {
         <tbody>${d.shifts.map(x => `<tr><td><b>${e(x.shift_name)}</b></td><td>${e(x.start_time)} - ${e(x.end_time)}</td><td><button class="btn btn-danger btn-sm" onclick="EduCoreSettingsPro.delItem('shifts','${x.id}')">Delete</button></td></tr>`).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--ec-muted)">No shifts added yet.</td></tr>'}</tbody></table></div>`;
     } else if (this.subTab === 'groups') {
       body = `
-        <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
-          <button type="button" class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.seedDefaultGroups()">+ Load Default Groups (General, Science, Humanities, Business Studies)</button>
-        </div>
         <form onsubmit="EduCoreSettingsPro.addItem(event,'groups')" class="ec-grid" style="align-items:end">
           <div><label>Group Name (বিভাগ)</label><input name="groupName" placeholder="Science / Humanities / Business Studies" required></div>
           <div><button class="btn btn-primary">+ Add Group</button></div>
@@ -201,13 +176,12 @@ window.EduCoreSettingsPro = {
     } else {
       body = `
         <form onsubmit="EduCoreSettingsPro.addSession(event)" class="ec-grid" style="align-items:end">
-          <div><label>Academic Year / Session (শিক্ষাবর্ষ/সাল)</label><input name="sessionName" placeholder="e.g. 2027 or 2026-2027" required></div>
-          <div><label>Section / Level Label (ঐচ্ছিক)</label><input name="sectionLabel" placeholder="e.g. School / Inter 1st Year"></div>
-          <div><label class="chk" style="margin-bottom:8px"><input type="checkbox" name="makeCurrent" checked> Set as Active Session</label></div>
+          <div><label>Academic Year / Session (শিক্ষাবর্ষ)</label><input name="sessionName" placeholder="e.g. 2027 or 2026-2027" required></div>
+          <div><label class="chk" style="margin-bottom:8px"><input type="checkbox" name="makeCurrent" checked> Set as Current Active Session</label></div>
           <div><button class="btn btn-primary" style="width:100%">+ Create Session</button></div>
         </form>
-        <div class="ec-table-wrap"><table><thead><tr><th>Session Name</th><th>Label</th><th>Status</th><th>Action</th></tr></thead>
-        <tbody>${d.sessions.map(s => `<tr><td><b>${e(s.session_name)}</b></td><td>${e(s.section_label || '-')}</td><td><span class="badge ${Number(s.is_current)===1?'badge-ok':'badge-warn'}">${Number(s.is_current)===1?'Active':'Inactive'}</span></td><td style="display:flex;gap:6px"><button class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.activateSession('${s.id}')">${Number(s.is_current)===1?'Turn Off':'Activate'}</button><button class="btn btn-danger btn-sm" onclick="EduCoreSettingsPro.delSession('${s.id}')">Delete</button></td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--ec-muted)">No sessions found.</td></tr>'}</tbody></table></div>`;
+        <div class="ec-table-wrap"><table><thead><tr><th>Session Name</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>${d.sessions.map(s => `<tr><td><b>${e(s.session_name)}</b></td><td><span class="badge ${Number(s.is_current)===1?'badge-ok':'badge-warn'}">${Number(s.is_current)===1?'Current Active':'Archived'}</span></td><td>${Number(s.is_current)===1?'-':`<button class="btn btn-outline btn-sm" onclick="EduCoreSettingsPro.activateSession('${s.id}')">Set Active</button>`}</td></tr>`).join('')}</tbody></table></div>`;
     }
 
     return `
@@ -410,7 +384,7 @@ window.EduCoreSettingsPro = {
         await EC.api('/api/settings-pro/item/classes', { method: 'POST', body: JSON.stringify({ className, numericCode, sortOrder }) });
       }
       this.toast(`Added ${missing.length} default classes!`);
-      await this.reload(true);
+      await this.reload();
     } catch (err) { this.toast(err.message, 'err'); }
   },
 
@@ -428,26 +402,13 @@ window.EduCoreSettingsPro = {
     } catch (err) { this.toast(err.message, 'err'); }
   },
 
-  async seedDefaultGroups() {
-    const existing = new Set((this.data?.groups || []).map(x => String(x.group_name).toUpperCase()));
-    const defaults = ['General', 'Science', 'Humanities', 'Business Studies'];
-    const missing = defaults.filter(name => !existing.has(name.toUpperCase()));
-    if (!missing.length) return this.toast('All default groups already exist');
-    try {
-      for (const groupName of missing) {
-        await EC.api('/api/settings-pro/item/groups', { method: 'POST', body: JSON.stringify({ groupName }) });
-      }
-      this.toast(`Added ${missing.length} default groups!`);
-      await this.reload(true);
-    } catch (err) { this.toast(err.message, 'err'); }
-  },
-
   async saveInstitution(e) {
     e.preventDefault();
     try {
       await EC.api('/api/settings-pro/institution', { method: 'PATCH', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
       this.toast('Institution profile updated!');
-      await this.reload(true);
+      await this.reload();
+      EC.refreshData();
     } catch (err) { this.toast(err.message, 'err'); }
   },
 
@@ -460,18 +421,7 @@ window.EduCoreSettingsPro = {
       await EC.api('/api/settings-pro/item/' + kind, { method: 'POST', body: JSON.stringify(body) });
       this.toast('Saved successfully!');
       e.target.reset();
-      await this.reload(kind === 'classes' || kind === 'groups' || kind === 'sections');
-    } catch (err) { this.toast(err.message, 'err'); }
-  },
-
-  async saveClassEdit(e, id) {
-    e.preventDefault();
-    const body = Object.fromEntries(new FormData(e.target));
-    try {
-      await EC.api('/api/settings-pro/item/classes/' + id, { method: 'PATCH', body: JSON.stringify(body) });
-      this.editClassId = null;
-      this.toast('Class updated!');
-      await this.reload(true);
+      await this.reload();
     } catch (err) { this.toast(err.message, 'err'); }
   },
 
@@ -480,7 +430,7 @@ window.EduCoreSettingsPro = {
     try {
       await EC.api('/api/settings-pro/item/' + kind + '/' + id, { method: 'DELETE' });
       this.toast('Removed');
-      await this.reload(kind === 'classes' || kind === 'groups' || kind === 'sections');
+      await this.reload();
     } catch (err) { this.toast(err.message, 'err'); }
   },
 
@@ -488,27 +438,20 @@ window.EduCoreSettingsPro = {
     e.preventDefault();
     const fd = new FormData(e.target);
     try {
-      await EC.api('/api/school/sessions', { method: 'POST', body: JSON.stringify({ sessionName: fd.get('sessionName'), sectionLabel: fd.get('sectionLabel') || '', makeCurrent: fd.has('makeCurrent') }) });
+      await EC.api('/api/school/sessions', { method: 'POST', body: JSON.stringify({ sessionName: fd.get('sessionName'), makeCurrent: fd.has('makeCurrent') }) });
       this.toast('Academic session created!');
       e.target.reset();
-      await this.reload(true);
+      await this.reload();
+      EC.refreshData();
     } catch (err) { this.toast(err.message, 'err'); }
   },
 
   async activateSession(id) {
     try {
-      await EC.api('/api/school/sessions/' + id + '/activate', { method: 'PATCH', body: JSON.stringify({}) });
-      this.toast('Session status updated!');
-      await this.reload(true);
-    } catch (err) { this.toast(err.message, 'err'); }
-  },
-
-  async delSession(id) {
-    if (!confirm('এই শিক্ষাবর্ষ/সালটি ডিলিট করতে চান?')) return;
-    try {
-      await EC.api('/api/school/sessions/' + id, { method: 'DELETE' });
-      this.toast('Session deleted!');
-      await this.reload(true);
+      await EC.api('/api/school/sessions/' + id + '/activate', { method: 'PATCH' });
+      this.toast('Active session switched!');
+      await this.reload();
+      EC.refreshData();
     } catch (err) { this.toast(err.message, 'err'); }
   },
 
