@@ -157,4 +157,45 @@ portalsApp.get('/me', async (c) => {
     myRoutines: routines.filter((r: any) => String(r.teacher_name || '').toLowerCase().includes(tName.toLowerCase())),
     diaries, exams, courses, assignments
   });
+  portalsApp.get('/student/dashboard', async (c) => {
+  const u = c.get('user');
+  if (u.role !== 'student') return c.json({ error: 'Student access only' }, 403);
+  const tid = u.tenantId, sid = u.studentId || u.userId;
+  await c.env.DB.prepare('ALTER TABLE students ADD COLUMN profile_locked INTEGER DEFAULT 0').run().catch(() => {});
+  const student = await c.env.DB.prepare('SELECT id, student_uid, name, class_name, section, group_name, roll, session_year, father_name, mother_name, guardian_phone, present_address, blood_group, photo_data, profile_locked FROM students WHERE id = ? AND tenant_id = ? AND is_deleted = 0').bind(sid, tid).first<any>();
+  if (!student) return c.json({ error: 'Student not found' }, 404);
+  const [notices, exams, results] = await Promise.all([
+    safeAll(c.env.DB, 'SELECT id, title, published_date, image_data FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 30', tid),
+    safeAll(c.env.DB, 'SELECT * FROM exams WHERE tenant_id = ? AND is_published = 1 ORDER BY rowid DESC', tid),
+    safeAll(c.env.DB, 'SELECT * FROM marks WHERE tenant_id = ? AND student_id = ?', tid, sid)
+  ]);
+  return c.json({ student, notices, exams, results });
+});
+
+portalsApp.post('/student/profile', async (c) => {
+  const u = c.get('user');
+  if (u.role !== 'student') return c.json({ error: 'Student access only' }, 403);
+  const tid = u.tenantId, sid = u.studentId || u.userId;
+  await c.env.DB.prepare('ALTER TABLE students ADD COLUMN profile_locked INTEGER DEFAULT 0').run().catch(() => {});
+  const cur = await c.env.DB.prepare('SELECT profile_locked FROM students WHERE id = ? AND tenant_id = ? AND is_deleted = 0').bind(sid, tid).first<any>();
+  if (!cur) return c.json({ error: 'Student not found' }, 404);
+  if (Number(cur.profile_locked) === 1) return c.json({ error: 'Profile is locked. Contact Principal to unlock.' }, 403);
+  const b = await c.req.json();
+  await c.env.DB.prepare('UPDATE students SET father_name = ?, mother_name = ?, present_address = ?, blood_group = ?, profile_locked = 1 WHERE id = ? AND tenant_id = ?').bind(
+    String(b.father_name || '').trim(),
+    String(b.mother_name || '').trim(),
+    String(b.present_address || '').trim(),
+    String(b.blood_group || '').trim(),
+    sid, tid
+  ).run();
+  return c.json({ ok: true, profile_locked: 1 });
+});
+
+portalsApp.post('/student/:id/unlock-profile', async (c) => {
+  const u = c.get('user');
+  if (!['institution_admin', 'principal', 'super_admin'].includes(u.role)) return c.json({ error: 'Principal/Admin only' }, 403);
+  await c.env.DB.prepare('ALTER TABLE students ADD COLUMN profile_locked INTEGER DEFAULT 0').run().catch(() => {});
+  await c.env.DB.prepare('UPDATE students SET profile_locked = 0 WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId).run();
+  return c.json({ ok: true, profile_locked: 0 });
+});
 });
