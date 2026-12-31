@@ -72,9 +72,9 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
   if (t.subscription_status && t.subscription_status !== 'active') return c.html(renderSuspendedPage(t.name), 402);
 
   const [noticesRes, blocksRes, staffRes, stdCountRow, sessionsRes, classesRes, examsRes, brandRow, sigRow] = await Promise.all([
-    db.prepare('SELECT id, title, published_date FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 25').bind(t.id).all<any>().catch(() => ({ results: [] })),
+    db.prepare('SELECT id, title, published_date, image_data FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 25').bind(t.id).all<any>().catch(() => db.prepare('SELECT id, title, published_date FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 25').bind(t.id).all<any>().catch(() => ({ results: [] }))),
     db.prepare('SELECT id, title, content FROM custom_web_blocks WHERE tenant_id = ? ORDER BY rowid ASC').bind(t.id).all<any>().catch(() => ({ results: [] })),
-    db.prepare('SELECT name, designation FROM staff WHERE tenant_id = ? ORDER BY rowid ASC LIMIT 24').bind(t.id).all<any>().catch(() => ({ results: [] })),
+    db.prepare('SELECT name, designation, subject, phone FROM staff WHERE tenant_id = ? ORDER BY rowid ASC LIMIT 40').bind(t.id).all<any>().catch(() => db.prepare('SELECT name, designation FROM staff WHERE tenant_id = ? ORDER BY rowid ASC LIMIT 40').bind(t.id).all<any>().catch(() => ({ results: [] }))),
     db.prepare("SELECT COUNT(*) as cnt FROM students WHERE tenant_id = ? AND is_deleted = 0 AND status = 'Active'").bind(t.id).first<any>().catch(() => ({ cnt: 0 })),
     db.prepare('SELECT session_name, is_current, status FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, session_name DESC').bind(t.id).all<any>().catch(() => ({ results: [] })),
     db.prepare('SELECT class_name FROM master_classes WHERE tenant_id = ? ORDER BY sort_order ASC, class_name ASC').bind(t.id).all<any>().catch(() => ({ results: [] })),
@@ -95,6 +95,7 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
   const primaryBrand = ['#0B1F3A', '#0F2942', '#002147', '#0F766E'].includes(rawBrand.toUpperCase()) ? '#68246D' : rawBrand;
   const hasInlineLogo = brandRow?.logo_data && String(brandRow.logo_data).startsWith('data:image/');
   const logoSrc = hasInlineLogo ? brandRow.logo_data : `/api/branding/logo/${encodeURIComponent(t.subdomain)}`;
+  const principalPhoto = (t.principal_photo && String(t.principal_photo).startsWith('data:image/')) ? t.principal_photo : logoSrc;
   const principalName = t.principal_name || 'Principal / Headmaster';
   const principalMsg = t.principal_msg || 'Committed to academic excellence, discipline, and moral integrity.';
   const motto = t.motto || 'Knowledge, Character & Academic Excellence';
@@ -132,7 +133,7 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
           </div>
           <div class="panel pad-24">
             <div class="principal-head">
-              <img src="${esc(logoSrc)}" onerror="this.src='/logo.svg'" alt="">
+              <img src="${esc(principalPhoto)}" onerror="this.src='/logo.svg'" alt="" style="object-fit:cover;border-radius:6px">
               <div><small>PRINCIPAL'S DESK</small><h3>${esc(principalName)}</h3><div class="muted">${esc(t.name)}</div></div>
             </div>
             <p class="quote">“${esc(principalMsg)}”</p>
@@ -222,7 +223,18 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
             <div class="stat-row"><span>Phone</span><b>${esc(t.phone || '-')}</b></div>
           </div>
         </div>
-        ${staffList.length ? `<h2 class="sec-h" style="margin-top:34px">Faculty &amp; Staff</h2><div class="faculty-grid">${staffList.map((st: any) => `<div class="faculty-card"><div class="avatar">${esc((st.name || 'T').charAt(0).toUpperCase())}</div><div><b>${esc(st.name)}</b><div class="muted" style="font-size:12.5px">${esc(st.designation || 'Teacher')}</div></div></div>`).join('')}</div>` : ''}
+        ${staffList.length ? (() => {
+          const isLec = (d: string) => /lecturer|প্রভাষক/i.test(d || '');
+          const isSen = (d: string) => /senior|সিনিয়র|সহযোগী|প্রধান/i.test(d || '');
+          const isAsst = (d: string) => /assistant|সহকারী/i.test(d || '');
+          const groups = [
+            { title: 'প্রভাষক (Lecturers)', items: staffList.filter((s: any) => isLec(s.designation)) },
+            { title: 'সিনিয়র শিক্ষক (Senior Teachers)', items: staffList.filter((s: any) => !isLec(s.designation) && isSen(s.designation)) },
+            { title: 'সহকারী শিক্ষক (Assistant Teachers)', items: staffList.filter((s: any) => !isLec(s.designation) && !isSen(s.designation) && isAsst(s.designation)) },
+            { title: 'অন্যান্য শিক্ষক ও স্টাফ (Other Faculty & Staff)', items: staffList.filter((s: any) => !isLec(s.designation) && !isSen(s.designation) && !isAsst(s.designation)) }
+          ].filter(g => g.items.length);
+          return groups.map(g => `<h2 class="sec-h" style="margin-top:28px">${g.title}</h2><div class="faculty-grid">${g.items.map((st: any) => `<div class="faculty-card"><div class="avatar">${esc((st.name || 'T').charAt(0).toUpperCase())}</div><div><b>${esc(st.name)}</b><div class="muted" style="font-size:12.5px">${esc(st.designation || 'Teacher')}${st.subject ? ' • ' + esc(st.subject) : ''}</div>${st.phone ? `<div style="font-size:12px;margin-top:2px"><a href="tel:${esc(st.phone)}" style="color:var(--brand);text-decoration:none;font-weight:600">📞 ${esc(st.phone)}</a></div>` : ''}</div></div>`).join('')}</div>`).join('');
+        })() : ''}
         <div class="panel pad-24" style="margin-top:34px;border-top-color:#065F46">
           <h3 style="margin-bottom:12px">জাতীয় জরুরি সেবা ও হেল্পলাইন (Bangladesh Govt.)</h3>
           <div class="hl-grid">${BD_EMERGENCY_HELPLINES.map(h => `<a class="hl-card" href="tel:${esc(h.code)}" style="--hl:${h.color}"><div><small style="color:${h.color};font-weight:700">${esc(h.tag)}</small><div style="font-weight:700;font-size:13.5px">${esc(h.titleBn)}</div></div><span class="hl-num">${esc(h.code)}</span></a>`).join('')}</div>
