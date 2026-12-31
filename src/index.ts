@@ -1162,24 +1162,63 @@ app.route('/', pwaIconsApp);
 app.route('/', publicSiteApp);
 app.all('/api/*', (c) => c.json({ error: 'Route not found: ' + c.req.path }, 404));
 
+const BACKUP_TABLES = [
+  'branches', 'academic_sessions', 'student_enrollments', 'admissions', 'attendance', 'diaries', 'inventory_items',
+  'subjects', 'exam_marks', 'examination_rule_profiles', 'subject_grade_profiles', 'fourth_subject_rules',
+  'exam_papers', 'mark_components', 'component_pass_rules', 'paper_combination_rules', 'component_mark_entries',
+  'subject_result_records', 'combined_subject_results', 'mark_modification_history', 'exam_report_permissions',
+  'grand_final_configs', 'grand_final_results', 'master_subjects', 'exam_short_codes', 'student_fourth_subjects',
+  'question_bank', 'question_papers', 'online_exams', 'online_exam_attempts',
+  'lms_courses', 'lms_materials', 'lms_assignments', 'lms_submissions',
+  'library_books', 'library_issues', 'transport_routes', 'transport_allocations',
+  'hostel_buildings', 'hostel_rooms', 'hostel_allocations',
+  'master_classes', 'master_sections', 'master_shifts', 'master_groups', 'master_categories',
+  'master_designations', 'master_departments', 'master_periods', 'class_teachers',
+  'academic_calendar', 'report_signatures', 'fee_structures', 'role_permissions', 'portal_links',
+  'custom_modules', 'custom_records', 'custom_web_blocks', 'tickets', 'admit_card_settings',
+  'print_batches', 'sms_logs', 'communications'
+];
+
 async function buildTenantSnapshot(db: D1Database, tid: string) {
-  const [students, fees, ledger, marks, staff, routines, notices, exams, structures, certificates] = await Promise.all([
-    db.prepare('SELECT * FROM students WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM fee_invoices WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM ledger_entries WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM subject_mark_entries WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM staff WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM routines WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM notices WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM exams WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM exam_mark_structures WHERE tenant_id = ?').bind(tid).all(),
-    db.prepare('SELECT * FROM certificates WHERE tenant_id = ?').bind(tid).all()
+  const safeSelect = (sql: string) => db.prepare(sql).bind(tid).all().then(r => r.results || []).catch(() => []);
+  const [students, fees, ledger, marks, staff, routines, notices, exams, structures, certificates, users] = await Promise.all([
+    safeSelect('SELECT * FROM students WHERE tenant_id = ?'),
+    safeSelect('SELECT * FROM fee_invoices WHERE tenant_id = ?'),
+    safeSelect('SELECT * FROM ledger_entries WHERE tenant_id = ?'),
+    safeSelect('SELECT * FROM subject_mark_entries WHERE tenant_id = ?'),
+    safeSelect('SELECT * FROM staff WHERE tenant_id = ?'),
+    safeSelect('SELECT * FROM routines WHERE tenant_id = ?'),
+    safeSelect('SELECT * FROM notices WHERE tenant_id = ?'),
+    safeSelect('SELECT * FROM exams WHERE tenant_id = ?'),
+    safeSelect('SELECT * FROM exam_mark_structures WHERE tenant_id = ?'),
+    safeSelect('SELECT * FROM certificates WHERE tenant_id = ?'),
+    safeSelect('SELECT id, tenant_id, branch_id, name, email, role, is_active, last_login_at, created_at FROM users WHERE tenant_id = ?')
   ]);
-  return { snapshotAt: new Date().toISOString(), students: students.results, fees: fees.results, ledger: ledger.results, marks: marks.results, staff: staff.results, routines: routines.results, notices: notices.results, exams: exams.results, structures: structures.results, certificates: certificates.results };
+  const snapshot: Record<string, any> = {
+    snapshotAt: new Date().toISOString(),
+    students, fees, ledger, marks, staff, routines, notices, exams, structures, certificates, users
+  };
+  for (let i = 0; i < BACKUP_TABLES.length; i += 10) {
+    const chunk = BACKUP_TABLES.slice(i, i + 10);
+    const rows = await Promise.all(chunk.map(tbl => safeSelect(`SELECT * FROM ${tbl} WHERE tenant_id = ?`)));
+    chunk.forEach((tbl, idx) => { snapshot[tbl] = rows[idx]; });
+  }
+  return snapshot;
+}
+function countSnapshotRecords(snap: Record<string, any>) {
+  return Object.values(snap).reduce((sum: number, v) => sum + (Array.isArray(v) ? v.length : 0), 0);
 }
 async function runNightlyMasterBackup(env: Bindings) {
   const { results: tenants } = await env.DB.prepare('SELECT id FROM tenants').all<any>();
-  for (const t of tenants) { const snap = await buildTenantSnapshot(env.DB, t.id); await env.DB.prepare('INSERT INTO master_backups (id, tenant_id, snapshot_json, record_count) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), t.id, JSON.stringify(snap), snap.students.length + snap.fees.length + snap.marks.length).run(); }
+  for (const t of tenants) {
+    try {
+      const snap = await buildTenantSnapshot(env.DB, t.id);
+      await env.DB.prepare('INSERT INTO master_backups (id, tenant_id, snapshot_json, record_count) VALUES (?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), t.id, JSON.stringify(snap), countSnapshotRecords(snap)).run();
+      await env.DB.prepare('DELETE FROM master_backups WHERE tenant_id = ? AND id NOT IN (SELECT id FROM master_backups WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 30)')
+        .bind(t.id, t.id).run().catch(() => {});
+    } catch {}
+  }
 }
 
 export default { fetch: app.fetch, async scheduled(e: ScheduledEvent, env: Bindings, ctx: ExecutionContext) { ctx.waitUntil(runNightlyMasterBackup(env)); } };
