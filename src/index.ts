@@ -34,19 +34,28 @@ async function hashPassword(password: string, secret: string) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${password}::${secret.slice(0, 12)}`));
   return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
+const toBase64Url = (bytes: Uint8Array) =>
+  btoa(Array.from(bytes, b => String.fromCharCode(b)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromBase64Url = (str: string) => {
+  const b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(b64 + '='.repeat((4 - b64.length % 4) % 4)), c => c.charCodeAt(0));
+};
 async function signJWT(payload: object, secret: string) {
-  const h = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' })), b = btoa(JSON.stringify({ ...payload, exp: Date.now() + 86400000 * 7 }));
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${h}.${b}`));
-  return `${h}.${b}.${btoa(String.fromCharCode(...new Uint8Array(sig)))}`;
+  const enc = new TextEncoder();
+  const h = toBase64Url(enc.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+  const b = toBase64Url(enc.encode(JSON.stringify({ ...payload, exp: Date.now() + 86400000 * 7 })));
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`${h}.${b}`));
+  return `${h}.${b}.${toBase64Url(new Uint8Array(sig))}`;
 }
 async function verifyJWT(token: string, secret: string): Promise<AuthUser | null> {
   try {
     const [h, b, s] = token.split('.'); if (!h || !b || !s) return null;
-    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-    const ok = await crypto.subtle.verify('HMAC', key, Uint8Array.from(atob(s), c => c.charCodeAt(0)), new TextEncoder().encode(`${h}.${b}`));
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    const ok = await crypto.subtle.verify('HMAC', key, fromBase64Url(s), enc.encode(`${h}.${b}`));
     if (!ok) return null;
-    const p = JSON.parse(atob(b));
+    const p = JSON.parse(new TextDecoder().decode(fromBase64Url(b)));
     return p.exp > Date.now() ? (p as AuthUser) : null;
   } catch { return null; }
 }
