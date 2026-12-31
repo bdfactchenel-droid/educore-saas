@@ -152,7 +152,8 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
         <div style="margin-bottom:18px;max-width:440px"><input id="pubNoticeSearch" placeholder="Search notices..." oninput="filterPubNotices(this.value)" class="inp"></div>
         <div class="panel"><ul class="notice-list" id="pubNoticeUl">${notices.map((n: any) => {
           const dt = formatDateShort(n.published_date);
-          return `<li data-n="${esc(n.title.toLowerCase())}"><div class="date-pill"><b>${esc(dt.day)}</b><span>${esc(dt.mon)}</span></div><div style="font-weight:600">${esc(n.title)}</div></li>`;
+          const imgHtml = n.image_data && String(n.image_data).startsWith('data:image/') ? `<img src="${esc(n.image_data)}" loading="lazy" alt="" style="width:100%;max-width:420px;max-height:220px;object-fit:cover;border-radius:6px;margin-top:8px;display:block;border:1px solid #E5DFEA">` : '';
+          return `<li data-n="${esc(n.title.toLowerCase())}"><div class="date-pill"><b>${esc(dt.day)}</b><span>${esc(dt.mon)}</span></div><div style="flex:1"><div style="font-weight:600">${esc(n.title)}</div>${imgHtml}</div></li>`;
         }).join('') || '<li>No notices published yet.</li>'}</ul></div>
       </div></section>`;
   } else if (page === 'admission') {
