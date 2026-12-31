@@ -20,6 +20,9 @@ async function ensureBrandingTables(db: D1Database) {
   ]);
 }
 
+const SAFE_IMAGE_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+const SERVE_IMAGE_RE = /^data:(image\/(?:png|jpe?g|webp|gif|svg\+xml));base64,(.+)$/i;
+
 // Public Logo Endpoint (serves uploaded custom logo or falls back to /logo.svg)
 brandingApp.get('/logo/:key', async (c) => {
   const key = String(c.req.param('key') || '').trim();
@@ -29,12 +32,19 @@ brandingApp.get('/logo/:key', async (c) => {
     if (t) {
       const row = await c.env.DB.prepare('SELECT logo_data FROM tenant_branding WHERE tenant_id = ?').bind(t.id).first<any>();
       if (row?.logo_data) {
-        const m = /^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/.exec(row.logo_data);
+        const m = SERVE_IMAGE_RE.exec(row.logo_data);
         if (m) {
           const bin = atob(m[2]);
           const bytes = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          return new Response(bytes, { headers: { 'Content-Type': m[1], 'Cache-Control': 'no-cache' } });
+          return new Response(bytes, {
+            headers: {
+              'Content-Type': m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase(),
+              'Cache-Control': 'no-cache',
+              'X-Content-Type-Options': 'nosniff',
+              'Content-Security-Policy': "sandbox; default-src 'none'"
+            }
+          });
         }
       }
     }
@@ -63,7 +73,7 @@ brandingApp.post('/logo', async (c) => {
   await ensureBrandingTables(c.env.DB);
   const b: any = await c.req.json();
   const logoData = String(b.logoData || '').trim();
-  if (logoData && !logoData.startsWith('data:image/')) return c.json({ error: 'Invalid image format' }, 400);
+  if (logoData && !SAFE_IMAGE_RE.test(logoData)) return c.json({ error: 'Only PNG, JPEG, WebP or GIF images are allowed' }, 400);
   if (logoData.length > 350000) return c.json({ error: 'Logo image too large (max ~250KB)' }, 400);
 
   await c.env.DB.prepare(
@@ -78,9 +88,10 @@ brandingApp.post('/signature', async (c) => {
   await ensureBrandingTables(c.env.DB);
   const b: any = await c.req.json();
   const roleKey = String(b.roleKey || 'principal').trim().toLowerCase();
+  if (!/^[a-z0-9_-]{1,32}$/.test(roleKey)) return c.json({ error: 'Invalid role key' }, 400);
   const signerName = String(b.signerName || '').trim();
   const sigData = String(b.sigData || '').trim();
-  if (!sigData.startsWith('data:image/')) return c.json({ error: 'Invalid signature image' }, 400);
+  if (!SAFE_IMAGE_RE.test(sigData)) return c.json({ error: 'Only PNG, JPEG, WebP or GIF signature images are allowed' }, 400);
   if (sigData.length > 300000) return c.json({ error: 'Signature image too large' }, 400);
 
   await c.env.DB.prepare(

@@ -204,12 +204,19 @@ app.get('/api/student-suite/photo/:id', async (c) => {
       const st = await c.env.DB.prepare('SELECT photo_url FROM students WHERE id = ? AND is_deleted = 0').bind(sid).first<any>().catch(() => null);
       dataUrl = st?.photo_url || '';
     }
-    const m = /^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/.exec(String(dataUrl));
+    const m = /^data:(image\/(?:png|jpe?g|webp|gif));base64,(.+)$/i.exec(String(dataUrl));
     if (m) {
       const bin = atob(m[2]);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return new Response(bytes, { headers: { 'Content-Type': m[1], 'Cache-Control': 'public, max-age=3600' } });
+      return new Response(bytes, {
+        headers: {
+          'Content-Type': m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase(),
+          'Cache-Control': 'public, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "sandbox; default-src 'none'"
+        }
+      });
     }
   } catch {}
   return c.redirect('/logo.svg');
@@ -800,8 +807,10 @@ app.post('/api/school/admissions/:id/reject', requireAuth, async (c) => {
 app.post('/api/school/principal-signature', requireAuth, async (c) => {
   const u = c.get('user'); if (!u.tenantId || !isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { signerName, sigData } = await c.req.json();
-  if (!String(sigData || '').startsWith('data:image/')) return c.json({ error: 'Valid signature image required' }, 400);
-  await c.env.DB.prepare("INSERT OR REPLACE INTO brand_signatures (id, tenant_id, role_key, signer_name, sig_data, updated_at) VALUES (?, ?, 'principal', ?, ?, ?)").bind(`${u.tenantId}::principal`, u.tenantId, String(signerName || 'Principal').trim(), String(sigData), new Date().toISOString()).run();
+  const cleanSig = String(sigData || '').trim();
+  if (!/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(cleanSig)) return c.json({ error: 'Only PNG, JPEG, WebP or GIF signature images are allowed' }, 400);
+  if (cleanSig.length > 300000) return c.json({ error: 'Signature image too large' }, 400);
+  await c.env.DB.prepare("INSERT OR REPLACE INTO brand_signatures (id, tenant_id, role_key, signer_name, sig_data, updated_at) VALUES (?, ?, 'principal', ?, ?, ?)").bind(`${u.tenantId}::principal`, u.tenantId, String(signerName || 'Principal').trim(), cleanSig, new Date().toISOString()).run();
   await logAudit(c.env.DB, u.tenantId, u.email, 'UPDATE_SIGNATURE', `Principal signature updated (${signerName || 'Principal'})`);
   return c.json({ success: true });
 });
