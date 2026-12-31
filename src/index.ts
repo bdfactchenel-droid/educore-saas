@@ -255,7 +255,21 @@ app.post('/api/auth/login', async (c) => {
     user = await c.env.DB.prepare('SELECT id, tenant_id, name, email, role, branch_id FROM users WHERE email = ? AND password_hash = ? AND is_active = 1').bind(cleanEmail, legacyHash).first<any>();
     if (user) await c.env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(newHash, user.id).run();
   }
-  if (!user) return c.json({ error: 'Invalid email or password' }, 401);
+  if (!user) {
+    const cleanPhone = String(email || '').trim();
+    const cleanUid = String(password || '').trim();
+    if (cleanPhone && cleanUid) {
+      const std = await c.env.DB.prepare("SELECT id, tenant_id, name, student_uid, guardian_phone, branch_id FROM students WHERE is_deleted = 0 AND guardian_phone = ? AND student_uid = ? LIMIT 1").bind(cleanPhone, cleanUid).first<any>();
+      if (std) {
+        const plat = await getPlatformState(c.env.DB);
+        if (plat.maintenance) return c.json({ error: plat.message, title: plat.title, code: 'MAINTENANCE' }, 503);
+        const tenant = std.tenant_id ? await c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(std.tenant_id).first() : null;
+        const stdUser = { id: std.id, studentId: std.id, tenant_id: std.tenant_id, name: std.name, email: std.guardian_phone, role: 'student', branch_id: std.branch_id };
+        return c.json({ token: await signJWT({ userId: std.id, studentId: std.id, email: std.guardian_phone, name: std.name, role: 'student', tenantId: std.tenant_id, branchId: std.branch_id }, c.env.JWT_SECRET), user: stdUser, tenant });
+      }
+    }
+    return c.json({ error: 'Invalid credentials' }, 401);
+  }
   if (user.role !== 'super_admin') {
     const plat = await getPlatformState(c.env.DB);
     if (plat.maintenance) return c.json({ error: plat.message, title: plat.title, code: 'MAINTENANCE' }, 503);
