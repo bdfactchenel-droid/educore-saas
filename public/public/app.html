@@ -176,10 +176,26 @@ setInterval(()=>checkSystemStatus(false),30000);
 window.EC = { S, api, esc, tr, refreshData, renderApp, toast: showToast, goTab };
 
 const BDExam = {
-  cfg:null,testReport:null,draftStruct:{isTwoPaper:false,p1Comps:[{key:'CQ',label:'CQ',fullMarks:70,passMarks:23,isRequired:true},{key:'MCQ',label:'MCQ',fullMarks:30,passMarks:10,isRequired:true}]},
+  cfg:null,testReport:null,draftStruct:{className:'',subjectName:'',subjectCode:'101',subjectRole:'compulsory',isTwoPaper:false,p1Comps:[{key:'CQ',label:'CQ',fullMarks:70,passMarks:23,isRequired:true},{key:'MCQ',label:'MCQ',fullMarks:30,passMarks:10,isRequired:true}]},
   async ensureConfig(){if(!this.cfg)this.cfg=await api('/api/bd-exam/config');},
-  render(){if(!this.cfg){this.ensureConfig().then(()=>renderApp());return '<div class="ec-card">Loading Board Rules...</div>';}return `<div class="ec-card"><h3>Board Rules &amp; Subject Mark Structure</h3><div class="ec-grid" style="margin-top:8px"><div><label>Class</label><select id="stCls">${getRealClasses().map(c=>`<option>${esc(c)}</option>`).join('')}</select></div><div><label>Subject</label><input id="stName" placeholder="Bangla 1st Paper"></div><div><label>Code</label><input id="stCode" value="101"></div><div><label>Role</label><select id="stRole"><option value="compulsory">Compulsory</option><option value="fourth">Fourth / Optional</option></select></div><div><label>Paper Mode</label><select id="stTwoPaper" onchange="BDExam.draftStruct.isTwoPaper=this.value==='1';renderApp()"><option value="0" ${!this.draftStruct.isTwoPaper?'selected':''}>Single Paper</option><option value="1" ${this.draftStruct.isTwoPaper?'selected':''}>Two-Paper</option></select></div></div><button class="btn btn-primary btn-sm" onclick="BDExam.saveStructure()">Save Subject Structure</button></div>`;},
-  async saveStructure(){const name=document.getElementById('stName').value.trim();if(!name)return showToast('Enter subject name','err');const ds=this.draftStruct,p1F=ds.p1Comps.reduce((a,b)=>a+Number(b.fullMarks),0),p1P=ds.p1Comps.reduce((a,b)=>a+Number(b.passMarks),0);try{await api('/api/bd-exam/structures',{method:'POST',body:JSON.stringify({className:document.getElementById('stCls').value,subjectName:name,subjectCode:document.getElementById('stCode').value,subjectRole:document.getElementById('stRole').value,isTwoPaper:ds.isTwoPaper,passingMode:'combined',totalFullMarks:p1F,totalPassMarks:p1P,papers:[{paperNo:1,paperName:'Paper 1',fullMarks:p1F,passMarks:p1P,components:ds.p1Comps}]})});this.cfg=null;await this.ensureConfig();showToast('Saved!');renderApp();}catch(e){showToast(e.message,'err');}}
+  render(){
+    if(!this.cfg){this.ensureConfig().then(()=>renderApp());return '<div class="ec-card">Loading Board Rules...</div>';}
+    const classes=getRealClasses(), ds=this.draftStruct;
+    if(!ds.className||!classes.includes(ds.className))ds.className=classes[0]||'';
+    const structs=this.cfg?.structures||[];
+    return `<div class="ec-card"><h3>Board Rules &amp; Subject Mark Structure</h3>
+      <div class="ec-grid" style="margin-top:8px">
+        <div><label>Class</label><select id="stCls" onchange="BDExam.draftStruct.className=this.value">${classes.map(c=>`<option value="${esc(c)}" ${ds.className===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+        <div><label>Subject</label><input id="stName" value="${esc(ds.subjectName)}" oninput="BDExam.draftStruct.subjectName=this.value" placeholder="Bangla 1st Paper"></div>
+        <div><label>Code</label><input id="stCode" value="${esc(ds.subjectCode)}" oninput="BDExam.draftStruct.subjectCode=this.value"></div>
+        <div><label>Role</label><select id="stRole" onchange="BDExam.draftStruct.subjectRole=this.value"><option value="compulsory" ${ds.subjectRole==='compulsory'?'selected':''}>Compulsory</option><option value="fourth" ${ds.subjectRole==='fourth'?'selected':''}>Fourth / Optional</option></select></div>
+        <div><label>Paper Mode</label><select id="stTwoPaper" onchange="BDExam.draftStruct.isTwoPaper=this.value==='1';renderApp()"><option value="0" ${!ds.isTwoPaper?'selected':''}>Single Paper</option><option value="1" ${ds.isTwoPaper?'selected':''}>Two-Paper</option></select></div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="BDExam.saveStructure()">Save Subject Structure</button>
+    </div>
+    ${structs.length?`<div class="ec-card"><h3>Configured Subjects (${structs.length})</h3><div class="ec-table-wrap" style="margin-top:8px"><table><thead><tr><th>Class</th><th>Subject</th><th>Code</th><th>Role</th><th>Mode</th><th>Marks (Full / Pass)</th></tr></thead><tbody>${structs.map(s=>`<tr><td><b>${esc(s.class_name)}</b></td><td>${esc(s.subject_name)}</td><td>${esc(s.subject_code||'-')}</td><td><span class="badge ${s.subject_role==='fourth'?'badge-warn':'badge-ok'}">${esc(s.subject_role||'compulsory')}</span></td><td>${s.is_two_paper?'Two-Paper':'Single'}</td><td>${s.total_full_marks||100} / ${s.total_pass_marks||33}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
+  },
+  async saveStructure(){const ds=this.draftStruct,name=(document.getElementById('stName')?.value||ds.subjectName||'').trim();if(!name)return showToast('Enter subject name','err');const p1F=ds.p1Comps.reduce((a,b)=>a+Number(b.fullMarks),0),p1P=ds.p1Comps.reduce((a,b)=>a+Number(b.passMarks),0);try{await api('/api/bd-exam/structures',{method:'POST',body:JSON.stringify({className:document.getElementById('stCls')?.value||ds.className,subjectName:name,subjectCode:document.getElementById('stCode')?.value||ds.subjectCode,subjectRole:document.getElementById('stRole')?.value||ds.subjectRole,isTwoPaper:ds.isTwoPaper,passingMode:'combined',totalFullMarks:p1F,totalPassMarks:p1P,papers:[{paperNo:1,paperName:'Paper 1',fullMarks:p1F,passMarks:p1P,components:ds.p1Comps}]})});ds.subjectName='';this.cfg=null;await this.ensureConfig();showToast('Saved!');renderApp();}catch(e){showToast(e.message,'err');}}
 };
 
 async function boot(){
