@@ -18,8 +18,10 @@
       .admit-cut-line{width:206mm;margin:0 auto 4mm;border-top:1.5px dashed #94A3B8;text-align:center;font-size:9px;color:#64748B;line-height:0.1}
       .admit-rules{background:#FAF8FB;border:1px solid #E5DFEA;border-left:3px solid #68246D;padding:4px 8px;font-size:8.6px;line-height:1.38;color:#1E1921}
       .admit-rules ol{margin:2px 0 0 14px;padding:0}
-      .seat-sticker-grid{display:grid;grid-template-columns:repeat(2,96mm);gap:3.5mm;justify-content:center;padding:4px 0}
-      .seat-sticker{width:96mm;height:42mm;background:#FFF;border:1px dashed #94A3B8;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;page-break-inside:avoid;break-inside:avoid;box-shadow:0 2px 8px rgba(15,23,42,.06)}
+      .seat-sticker-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4mm;width:100%;max-width:198mm;margin:0 auto;padding:4px 0}
+      .seat-sticker{width:100%;min-height:43mm;background:#FFF;border:1px dashed #64748B;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;page-break-inside:avoid;break-inside:avoid;box-shadow:0 2px 8px rgba(15,23,42,.06)}
+      .seat-sticker.sz-med{min-height:64mm}
+      .seat-sticker.sz-lg{min-height:126mm}
       .seat-door-sheet{width:200mm;margin:0 auto;background:#FFF;border:2px solid #1E1921;padding:8mm}
       .sig-checker{background-image:linear-gradient(45deg,#ECE8F0 25%,transparent 25%),linear-gradient(-45deg,#ECE8F0 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#ECE8F0 75%),linear-gradient(-45deg,transparent 75%,#ECE8F0 75%);background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;border:1px solid #E5DFEA;min-height:110px;display:flex;align-items:center;justify-content:center;padding:10px;border-radius:4px}
       .sig-pad-canvas{border:1.5px dashed #68246D;background:#FFF;border-radius:4px;touch-action:none;cursor:crosshair;width:100%;max-width:420px;height:130px;display:block}
@@ -27,13 +29,14 @@
       .adm-box-field{border:1px solid #334155;height:9.5mm;margin-top:2px;padding:1.5mm 2.5mm;font-size:12px;background:#FFF}
       .cam-box{position:relative;max-width:460px;background:#0F172A;border-radius:4px;overflow:hidden;margin-top:10px}
       .cam-guide{position:absolute;inset:12px;border:2px dashed rgba(255,255,255,.65);pointer-events:none}
-      @media(max-width:900px){.admit-sheet-card,.admit-cut-line,.adm-a4-form,.seat-door-sheet{width:100%;height:auto;padding:12px}.seat-sticker-grid{grid-template-columns:1fr;justify-items:center}}
+      @media screen and (max-width:900px){.admit-sheet-card,.admit-cut-line,.adm-a4-form,.seat-door-sheet{width:100%;height:auto;padding:12px}}
       @media print{
-        @page{size:A4 portrait;margin:5mm}
+        @page{size:A4 portrait;margin:6mm}
         .admit-sheet-card{box-shadow:none;margin:0 auto 2mm;border:1.5px solid #000}
         .admit-cut-line{margin:1mm auto 2mm}
         .cr80-land,.cr80-port{box-shadow:none;border:0.3mm solid #CBD5E1}
-        .seat-sticker{box-shadow:none;border:0.4mm dashed #64748B}
+        .seat-sticker-grid{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:4mm !important;width:100% !important;max-width:100% !important;padding:0 !important}
+        .seat-sticker{width:100% !important;box-shadow:none !important;border:0.4mm dashed #475569 !important}
         .seat-door-sheet,.adm-a4-form{box-shadow:none;border:none;padding:4mm}
       }
     `;
@@ -75,6 +78,7 @@
     include9: savedSeat.include9 !== false,
     interleave: savedSeat.interleave !== false,
     format: savedSeat.format || 'stickers',
+    cardSize: savedSeat.cardSize || 'compact',
     paste6: savedSeat.paste6 || '',
     paste9: savedSeat.paste9 || ''
   };
@@ -280,7 +284,6 @@
     </div>`;
   }
 
-  // NEW ADMISSION TEST CANDIDATES ONLY (Class 6 & Class 9 — NEVER pulls already-enrolled students!)
   function collectNewAdmissionCandidates(d) {
     const ss = SEAT_STATE;
     const match6 = (c) => /\b(6|six|class\s*6)\b/i.test(String(c || ''));
@@ -296,7 +299,6 @@
       if (ss.include6) list6 = parseLines(ss.paste6, ss.class6Label, ss.rollPrefix6);
       if (ss.include9) list9 = parseLines(ss.paste9, ss.class9Label, ss.rollPrefix9);
     } else {
-      // Online Admissions ONLY (new applicants who applied for Class 6 or Class 9)
       const apps = (d.admissions || []).filter(a => a.status !== 'rejected');
       if (ss.include6) list6 = apps.filter(a => match6(a.target_class)).map((a, i) => ({ roll: String(Number(ss.rollPrefix6) + i), name: a.applicant_name, className: a.target_class }));
       if (ss.include9) list9 = apps.filter(a => match9(a.target_class)).map((a, i) => ({ roll: String(Number(ss.rollPrefix9) + i), name: a.applicant_name, className: a.target_class }));
@@ -326,6 +328,7 @@
     const sliced = allCandidates.slice(fromI - 1, toI);
     const startSeat = Math.max(1, Number(ss.startSeat || 1));
     const perBench = Math.max(1, Number(ss.perBench || 2));
+    const sizeCls = ss.cardSize === 'large' ? 'sz-lg' : (ss.cardSize === 'med' ? 'sz-med' : '');
 
     const seated = sliced.map((c, idx) => ({
       ...c,
@@ -364,30 +367,31 @@
             ${seated.map(x => {
               const accent = x.tier === 6 ? '#68246D' : '#0F766E';
               const tint = x.tier === 6 ? '#F6F1F7' : '#ECFDF5';
-              return `<div class="seat-sticker" style="border-left:5px solid ${accent}">
-                <div style="background:${tint};padding:2mm 3mm;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;gap:6px">
+              const isBig = ss.cardSize === 'large';
+              return `<div class="seat-sticker ${sizeCls}" style="border-left:5px solid ${accent}">
+                <div style="background:${tint};padding:${isBig?'3mm 4mm':'1.8mm 2.8mm'};border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;gap:5px">
                   <div style="display:flex;align-items:center;gap:5px;min-width:0">
-                    <img src="${esc(logo)}" onerror="this.style.display='none'" style="width:5.5mm;height:5.5mm;object-fit:contain;flex-shrink:0">
+                    <img src="${esc(logo)}" onerror="this.style.display='none'" style="width:${isBig?'8mm':'5.2mm'};height:${isBig?'8mm':'5.2mm'};object-fit:contain;flex-shrink:0">
                     <div style="min-width:0">
-                      <div style="font-size:8px;font-weight:800;color:#1E1921;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.name)}</div>
-                      <div style="font-size:6.6px;color:${accent};font-weight:700">${esc(ss.examTitle)}</div>
+                      <div style="font-size:${isBig?'10px':'7.8px'};font-weight:800;color:#1E1921;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.name)}</div>
+                      <div style="font-size:${isBig?'8px':'6.4px'};color:${accent};font-weight:700">${esc(ss.examTitle)}</div>
                     </div>
                   </div>
-                  <span style="background:#1E293B;color:#FFF;padding:1.5px 6px;border-radius:2px;font-size:7px;font-weight:800;white-space:nowrap">${esc(ss.roomName)} • B-${String(x.benchNo).padStart(2, '0')}</span>
+                  <span style="background:#1E293B;color:#FFF;padding:1.5px 5.5px;border-radius:2px;font-size:${isBig?'8.5px':'6.8px'};font-weight:800;white-space:nowrap">${esc(ss.roomName)} • B-${String(x.benchNo).padStart(2, '0')}</span>
                 </div>
 
-                <div style="padding:2mm 3.5mm;display:flex;justify-content:space-between;align-items:center;gap:8px;flex:1">
+                <div style="padding:${isBig?'4mm':'2mm 3mm'};display:flex;justify-content:space-between;align-items:center;gap:6px;flex:1">
                   <div style="min-width:0;flex:1">
-                    <span style="display:inline-block;background:${accent};color:#FFF;font-size:7.2px;font-weight:800;padding:1.5px 7px;border-radius:2px;letter-spacing:.04em;margin-bottom:3px">${esc(x.className)}</span>
-                    <div style="font-size:11.5px;font-weight:800;color:#0F172A;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(x.name)}</div>
+                    <span style="display:inline-block;background:${accent};color:#FFF;font-size:${isBig?'9px':'7px'};font-weight:800;padding:1.5px 6px;border-radius:2px;letter-spacing:.04em;margin-bottom:3px">${esc(x.className)}</span>
+                    <div style="font-size:${isBig?'14px':'11px'};font-weight:800;color:#0F172A;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(x.name)}</div>
                   </div>
-                  <div style="border:1.8px solid ${accent};background:${tint};min-width:21mm;padding:2mm 2.5mm;text-align:center;border-radius:3px;flex-shrink:0">
-                    <div style="font-size:6.5px;font-weight:800;color:${accent};letter-spacing:.08em">ROLL NO</div>
-                    <div style="font-size:16px;font-weight:800;color:#0F172A;line-height:1.1">${esc(x.roll)}</div>
+                  <div style="border:1.8px solid ${accent};background:${tint};min-width:${isBig?'25mm':'19mm'};padding:${isBig?'3mm':'1.8mm 2.2mm'};text-align:center;border-radius:3px;flex-shrink:0">
+                    <div style="font-size:${isBig?'7.5px':'6.2px'};font-weight:800;color:${accent};letter-spacing:.08em">ROLL NO</div>
+                    <div style="font-size:${isBig?'20px':'15px'};font-weight:800;color:#0F172A;line-height:1.1">${esc(x.roll)}</div>
                   </div>
                 </div>
 
-                <div style="padding:1mm 3.5mm;background:#FAFAFA;border-top:1px solid #F1F5F9;display:flex;justify-content:space-between;font-size:6.5px;color:#64748B">
+                <div style="padding:1mm 3mm;background:#FAFAFA;border-top:1px solid #F1F5F9;display:flex;justify-content:space-between;font-size:${isBig?'8px':'6.3px'};color:#64748B">
                   <span>Seat #${x.seatNo}</span>
                   <span>Date: ${esc(ss.examDate)}</span>
                 </div>
@@ -399,8 +403,8 @@
       <div class="ec-card no-print">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
           <div>
-            <h3>${tr('Class 6 & 9 Admission Test Seat Plan (New Applicants)','৬ষ্ঠ ও ৯ম শ্রেণির ভর্তি পরীক্ষার সীট প্ল্যান (নতুন পরীক্ষার্থী)')}</h3>
-            <small style="color:var(--ec-muted)">${tr('Only for new outside admission examinees — 96×42mm Desk Stickers (12/A4) & Room Door Charts','শুধুমাত্র নতুন ভর্তি-ইচ্ছুক পরীক্ষার্থীদের জন্য — ৯৬×৪২ মিমি বেঞ্চ স্টিকার ও রুম চার্ট')}</small>
+            <h3>${tr('Class 6 & 9 Admission Test Seat Plan (2 Per Row A4)','৬ষ্ঠ ও ৯ম শ্রেণির ভর্তি পরীক্ষার সীট প্ল্যান (A4-এ ডানে-বামে ২টি করে)')}</h3>
+            <small style="color:var(--ec-muted)">${tr('Side-by-side 2-column A4 print layout (left + right) for new admission examinees','নতুন পরীক্ষার্থীদের জন্য ডানে ১টা ও বামে ১টা — পাশাপাশি ২ কলামের প্রিন্ট লেআউট')}</small>
           </div>
           <div style="display:flex;gap:6px">
             <button class="btn btn-outline btn-sm" onclick="EC.S.admitStudio.subMode='admit';EC.renderApp()">← ${tr('Admit Card','প্রবেশপত্র')}</button>
@@ -414,7 +418,8 @@
           <div><label>${tr('Room Name / No','রুম নম্বর')}</label><input value="${esc(ss.roomName)}" oninput="EduCoreStudios.setSeatProp('roomName',this.value,false)"></div>
           <div><label>${tr('Exam Date','তারিখ')}</label><input type="date" value="${esc(ss.examDate)}" onchange="EduCoreStudios.setSeatProp('examDate',this.value)"></div>
           <div><label>${tr('Per Bench','প্রতি বেঞ্চে')}</label><select onchange="EduCoreStudios.setSeatProp('perBench',Number(this.value))"><option value="1" ${ss.perBench===1?'selected':''}>1</option><option value="2" ${ss.perBench===2?'selected':''}>2</option><option value="3" ${ss.perBench===3?'selected':''}>3</option></select></div>
-          <div><label>${tr('Print Format','ফরম্যাট')}</label><select onchange="EduCoreStudios.setSeatProp('format',this.value)"><option value="stickers" ${ss.format==='stickers'?'selected':''}>Desk Stickers (96×42mm)</option><option value="chart" ${ss.format==='chart'?'selected':''}>Room Door Chart (A4)</option></select></div>
+          <div><label>${tr('Print Format','ফরম্যাট')}</label><select onchange="EduCoreStudios.setSeatProp('format',this.value)"><option value="stickers" ${ss.format==='stickers'?'selected':''}>2-Column Cards (Left + Right)</option><option value="chart" ${ss.format==='chart'?'selected':''}>Room Door Chart (A4)</option></select></div>
+          ${ss.format === 'stickers' ? `<div><label>${tr('Card Height / Per Page','কার্ডের সাইজ (প্রতি পেজে)')}</label><select onchange="EduCoreStudios.setSeatProp('cardSize',this.value)"><option value="compact" ${ss.cardSize==='compact'?'selected':''}>Compact (2×6 = 12 / Page)</option><option value="med" ${ss.cardSize==='med'?'selected':''}>Medium (2×4 = 8 / Page)</option><option value="large" ${ss.cardSize==='large'?'selected':''}>Large (2×2 = 4 / Page)</option></select></div>` : ''}
         </div>
 
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px;padding:10px;background:#FAF8FB;border:1px solid #E5DFEA;border-radius:4px">
