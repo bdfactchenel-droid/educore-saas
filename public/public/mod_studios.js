@@ -176,7 +176,7 @@
           <div style="font-size:7.6px;line-height:1.38;min-width:0">
             <div style="font-size:9.5px;font-weight:800;color:${c};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.name)}</div>
             <div><b>ID No:</b> <span style="color:${c};font-weight:800">${esc(s.student_uid)}</span></div>
-            <div><b>Class:</b> ${esc(s.class_name)} (${esc(s.section || 'A')}) • <b>Roll:</b> ${s.roll}</div>
+            <div>${S.idStudio.hscMode ? `<b>HSC</b> • <b>Session:</b> ${esc(sess)} • <b>Roll:</b> ${s.roll}` : `<b>Class:</b> ${esc(s.class_name)} (${esc(s.section || 'A')}) • <b>Roll:</b> ${s.roll}`}</div>
             <div><b>Father:</b> ${esc(s.father_name || '-')}</div>
             <div><b>Blood:</b> <span style="color:#9F1239;font-weight:700">${esc(s.blood_group || 'N/A')}</span> • <b>Mob:</b> ${esc(s.guardian_phone)}</div>
           </div>
@@ -757,6 +757,7 @@
           <div class="id-tpl-grid">${ID_TEMPLATES.map(tp => `<button class="id-tpl-btn ${st.tpl === tp.id ? 'active' : ''}" onclick="EC.S.idStudio.tpl=${tp.id};EC.renderApp()"><span><span style="display:inline-block;width:10px;height:10px;background:${tp.color};border-radius:2px;margin-right:6px"></span>${esc(tp.name)}</span><small style="color:var(--ec-muted)">${tp.orient === 'land' ? 'H' : 'V'}</small></button>`).join('')}</div>
           <div class="ec-grid">
             <div><label>${tr('Card Side','কার্ডের অংশ')}</label><select onchange="EC.S.idStudio.side=this.value;EC.renderApp()"><option value="front" ${st.side==='front'?'selected':''}>Front Only</option><option value="back" ${st.side==='back'?'selected':''}>Back Only</option><option value="both" ${st.side==='both'?'selected':''}>Front &amp; Back (Pair)</option></select></div>
+            <div><label>${tr('Card Mode','কার্ড মোড')}</label><select onchange="EC.S.idStudio.hscMode=this.value==='1';EC.renderApp()"><option value="0" ${!st.hscMode?'selected':''}>${tr('School (With Class)','স্কুল (ক্লাস সহ)')}</option><option value="1" ${st.hscMode?'selected':''}>${tr('College HSC (Session Only)','কলেজ HSC (শুধু সেশন)')}</option></select></div>
             <div><label>${tr('Session','সেশন')}</label><select onchange="EC.S.idStudio.sessionFilter=this.value;EC.S.idStudio.studentId='ALL';EC.S.idStudio.page=0;EC.renderApp()"><option value="ALL">${tr('All Sessions','সকল সেশন')}</option>${sessions.map(y => `<option value="${esc(y)}" ${st.sessionFilter === y ? 'selected' : ''}>${esc(y)}</option>`).join('')}</select></div>
             <div><label>${tr('Class','শ্রেণি')}</label><select onchange="EC.S.idStudio.classFilter=this.value;EC.S.idStudio.studentId='ALL';EC.S.idStudio.page=0;EC.renderApp()"><option value="ALL">${tr('All','সকল')} (${d.students.length})</option>${classes.map(c => `<option value="${esc(c)}" ${st.classFilter === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
             <div><label>${tr('Section','শাখা')}</label><select onchange="EC.S.idStudio.sectionFilter=this.value;EC.S.idStudio.studentId='ALL';EC.S.idStudio.page=0;EC.renderApp()"><option value="ALL">${tr('All','সকল')}</option>${sections.map(sc => `<option value="${esc(sc)}" ${st.sectionFilter === sc ? 'selected' : ''}>${esc(sc)}</option>`).join('')}</select></div>
