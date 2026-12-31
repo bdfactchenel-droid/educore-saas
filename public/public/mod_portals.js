@@ -19,6 +19,11 @@ window.EduCorePortals = {
     try {
       const q = this.previewStudentId ? `?studentId=${encodeURIComponent(this.previewStudentId)}` : '';
       const role = window.EC.S.user?.role || '';
+      if (role === 'student' && !this.previewStudentId) {
+        this.data = await window.EC.api('/api/portals/student/dashboard');
+        this.loadedKey = key;
+        return;
+      }
       const isAdm = ['super_admin', 'institution_admin', 'school_admin', 'principal', 'vice_principal'].includes(role);
       const reqs = [window.EC.api('/api/portals/me' + q)];
       if (isAdm) reqs.push(window.EC.api('/api/portals/links'));
