@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     subdomain TEXT UNIQUE NOT NULL,
+    custom_domain TEXT DEFAULT '',
     eiin TEXT DEFAULT '',
     phone TEXT DEFAULT '',
     address TEXT DEFAULT '',
