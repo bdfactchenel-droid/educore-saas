@@ -898,10 +898,32 @@ app.post('/api/school/staff/:id/pay', requireAuth, async (c) => {
   await c.env.DB.batch([c.env.DB.prepare('UPDATE staff SET last_paid_month = ? WHERE id = ?').bind(month, st.id), c.env.DB.prepare("INSERT INTO ledger_entries (id, tenant_id, entry_type, category, description, amount, entry_date) VALUES (?, ?, 'Expense', 'Staff Payroll', ?, ?, ?)").bind(crypto.randomUUID(), tid, `Salary: ${st.name} (${month})`, st.basic_salary, new Date().toISOString().slice(0, 10))]);
   return c.json({ success: true });
 });
+const ALLOWED_SCHOOL_USER_ROLES = [
+  'institution_admin', 'school_admin', 'principal', 'vice_principal',
+  'exam_controller', 'teacher', 'operator', 'accountant',
+  'librarian', 'admission_officer', 'hr_manager', 'receptionist',
+  'staff', 'student', 'parent'
+];
 app.post('/api/school/users', requireAuth, async (c) => {
-  const u = c.get('user'); if (!isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
+  const u = c.get('user'); if (!u.tenantId || !isPrincipalOrAdmin(u.role)) return c.json({ error: 'Forbidden' }, 403);
   const { name, email, password, role } = await c.req.json();
-  await c.env.DB.prepare('INSERT INTO users (id, tenant_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), u.tenantId, name, email.trim().toLowerCase(), await hashPassword(password, c.env.JWT_SECRET), role).run();
+  const cleanName = String(name || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanPassword = String(password || '');
+  const cleanRole = String(role || '').trim().toLowerCase();
+  if (!cleanName || !cleanEmail || cleanPassword.length < 6) {
+    return c.json({ error: 'Valid name, email & 6+ char password required' }, 400);
+  }
+  if (!ALLOWED_SCHOOL_USER_ROLES.includes(cleanRole)) {
+    return c.json({ error: 'Invalid or forbidden role' }, 403);
+  }
+  if (['institution_admin', 'school_admin'].includes(cleanRole) && !['super_admin', 'institution_admin', 'school_admin'].includes(u.role)) {
+    return c.json({ error: 'Only institution admins can assign admin roles' }, 403);
+  }
+  const dup = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(cleanEmail).first();
+  if (dup) return c.json({ error: 'Email already exists' }, 409);
+  await c.env.DB.prepare('INSERT INTO users (id, tenant_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), u.tenantId, cleanName, cleanEmail, await hashPassword(cleanPassword, c.env.JWT_SECRET), cleanRole).run();
+  await logAudit(c.env.DB, u.tenantId, u.email, 'CREATE_USER', `${cleanEmail} (${cleanRole})`);
   return c.json({ success: true });
 });
 app.post('/api/school/custom-records', requireAuth, async (c) => {
