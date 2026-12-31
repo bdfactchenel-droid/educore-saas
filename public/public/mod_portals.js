@@ -45,6 +45,101 @@ window.EduCorePortals = {
       return '<div class="ec-card">Loading Portal...</div>';
     }
     if (isAdm) return this.renderAdminPortalManager();
+    if (role === 'student' && !this.previewStudentId) return this.renderStudentSelfPortal(this.data);
+    if (role === 'student' || role === 'parent') return this.renderStudentParentPortal(this.data);
+  },
+
+  async saveStudentProfile(e) {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await window.EC.api('/api/portals/student/profile', {
+        method: 'POST',
+        body: JSON.stringify({
+          father_name: f.father_name.value,
+          mother_name: f.mother_name.value,
+          blood_group: f.blood_group.value,
+          present_address: f.present_address.value
+        })
+      });
+      window.EC.toast('Profile saved and locked!');
+      await this.ensureData(true);
+      window.EC.renderApp();
+    } catch (err) {
+      window.EC.toast(err.message, 'err');
+    }
+  },
+
+  renderStudentSelfPortal(d) {
+    const { esc, tr } = window.EC;
+    const s = d?.student || {}, notices = d?.notices || [], exams = d?.exams || [], results = d?.results || [];
+    const locked = Number(s.profile_locked) === 1;
+    return `
+      <div class="ec-card" style="border-top:3px solid var(--ec-navy)">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <div>
+            <h3>${esc(s.name || 'Student')}</h3>
+            <small style="color:var(--ec-muted)">ID: <b>${esc(s.student_uid || '-')}</b> • Class: <b>${esc(s.class_name || '-')}</b> • Roll: <b>${esc(s.roll || '-')}</b> • Session: <b>${esc(s.session_year || '-')}</b></small>
+          </div>
+          <span class="badge ${locked ? 'badge-warn' : 'badge-ok'}">${locked ? tr('Profile Locked', 'প্রোফাইল লক করা') : tr('Editable Once', '১-বার এডিটযোগ্য')}</span>
+        </div>
+      </div>
+
+      <div class="ec-card">
+        <h3>${tr('My Profile', 'আমার প্রোফাইল')}</h3>
+        ${locked ? `
+          <div class="ec-grid" style="margin-top:10px">
+            <div><label>Father's Name</label><b>${esc(s.father_name || '-')}</b></div>
+            <div><label>Mother's Name</label><b>${esc(s.mother_name || '-')}</b></div>
+            <div><label>Blood Group</label><b>${esc(s.blood_group || '-')}</b></div>
+            <div><label>Mobile</label><b>${esc(s.guardian_phone || '-')}</b></div>
+            <div><label>Address</label><b>${esc(s.present_address || '-')}</b></div>
+          </div>
+          <p style="margin-top:10px;font-size:12px;color:var(--ec-muted)">${tr('Your profile is locked. Contact the Principal to unlock if changes are needed.', 'আপনার প্রোফাইল লক করা আছে। পরিবর্তনের প্রয়োজন হলে প্রিন্সিপালের সাথে যোগাযোগ করুন।')}</p>
+        ` : `
+          <form onsubmit="EduCorePortals.saveStudentProfile(event)" style="margin-top:10px">
+            <div class="ec-grid">
+              <div><label>Father's Name</label><input name="father_name" value="${esc(s.father_name || '')}" required></div>
+              <div><label>Mother's Name</label><input name="mother_name" value="${esc(s.mother_name || '')}" required></div>
+              <div><label>Blood Group</label><input name="blood_group" value="${esc(s.blood_group || '')}" placeholder="O+"></div>
+              <div><label>Address</label><input name="present_address" value="${esc(s.present_address || '')}" required></div>
+            </div>
+            <button class="btn btn-primary btn-sm">${tr('Save & Lock Profile', 'সেভ ও লক করুন')}</button>
+          </form>
+        `}
+      </div>
+
+      <div class="ec-card">
+        <h3>${tr('Published Exam Results', 'প্রকাশিত পরীক্ষার ফলাফল')}</h3>
+        ${results.length ? `
+          <div class="ec-table-wrap" style="margin-top:10px">
+            <table>
+              <thead><tr><th>Exam</th><th>Subject</th><th>Marks</th><th>Grade / GPA</th></tr></thead>
+              <tbody>
+                ${results.map(r => {
+                  const ex = exams.find(e => e.id === r.exam_id);
+                  return `<tr><td><b>${esc(ex?.exam_name || 'Exam')}</b></td><td>${esc(r.subject_name || r.subject || '-')}</td><td><b>${esc(r.obtained_marks ?? r.total_marks ?? '-')}</b></td><td>${esc(r.grade || '-')} ${r.gpa ? '(' + esc(r.gpa) + ')' : ''}</td></tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : `<p style="margin-top:8px;color:var(--ec-muted)">${tr('No published results available yet.', 'এখনও কোনো ফলাফল প্রকাশিত হয়নি।')}</p>`}
+      </div>
+
+      <div class="ec-card">
+        <h3>${tr('Notices & News', 'নোটিশ ও নিউজ')}</h3>
+        ${notices.length ? `
+          <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
+            ${notices.map(n => `
+              <div style="padding:10px 12px;border:1px solid var(--ec-border);border-radius:6px;background:#FAF8FB">
+                <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(n.title)}</b><small style="color:var(--ec-muted)">${esc(n.published_date || '')}</small></div>
+                ${n.image_data && String(n.image_data).startsWith('data:image/') ? `<img src="${esc(n.image_data)}" loading="lazy" style="max-width:360px;width:100%;max-height:180px;object-fit:cover;border-radius:6px;margin-top:8px">` : ''}
+              </div>
+            `).join('')}
+          </div>
+        ` : `<p style="margin-top:8px;color:var(--ec-muted)">${tr('No notices published yet.', 'এখনও কোনো নোটিশ প্রকাশিত হয়নি।')}</p>`}
+      </div>
+    `;
     if (role === 'student' || role === 'parent') return this.renderStudentParentPortal(this.data);
     return this.renderTeacherPortal(this.data);
   },
