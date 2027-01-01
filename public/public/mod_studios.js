@@ -203,7 +203,7 @@
         <div style="display:inline-block;background:${c};color:#FFF;font-size:7.2px;font-weight:700;padding:1px 7px;border-radius:2px;margin-top:2px">ID: ${esc(s.student_uid)}</div>
       </div>
       <div style="padding:1.5mm 3.5mm;font-size:7.3px;line-height:1.42;color:#1E293B">
-        <div style="display:flex;justify-content:space-between;border-bottom:1px dashed #E2E8F0"><span>Class:</span><b>${esc(s.class_name)} (${esc(s.section || 'A')})</b></div>
+        <div style="display:flex;justify-content:space-between;border-bottom:1px dashed #E2E8F0">${S.idStudio.hscMode ? `<span>Program / Session:</span><b>HSC (${esc(sess)})</b>` : `<span>Class:</span><b>${esc(s.class_name)} (${esc(s.section || 'A')})</b>`}</div>
         <div style="display:flex;justify-content:space-between;border-bottom:1px dashed #E2E8F0"><span>Roll / Group:</span><b>${s.roll} / ${esc(s.group_name || 'Gen')}</b></div>
         <div style="display:flex;justify-content:space-between;border-bottom:1px dashed #E2E8F0"><span>Blood:</span><b style="color:#9F1239">${esc(s.blood_group || 'N/A')}</b></div>
         <div style="display:flex;justify-content:space-between"><span>Guardian:</span><b>${esc(s.guardian_phone)}</b></div>
