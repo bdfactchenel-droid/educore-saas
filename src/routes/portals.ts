@@ -157,26 +157,35 @@ portalsApp.get('/me', async (c) => {
     myRoutines: routines.filter((r: any) => String(r.teacher_name || '').toLowerCase().includes(tName.toLowerCase())),
     diaries, exams, courses, assignments
   });
-  portalsApp.get('/student/dashboard', async (c) => {
+});
+
+// ---------- STUDENT SELF PORTAL (mobile + student UID login) ----------
+async function ensureProfileColumn(db: D1Database) {
+  await db.prepare('ALTER TABLE students ADD COLUMN profile_locked INTEGER DEFAULT 0').run().catch(() => {});
+}
+
+// Student sees ONLY: own profile (one-time update), own published results, tenant-wide notices.
+portalsApp.get('/student/dashboard', async (c) => {
   const u = c.get('user');
   if (u.role !== 'student') return c.json({ error: 'Student access only' }, 403);
-  const tid = u.tenantId, sid = u.studentId || u.userId;
-  await c.env.DB.prepare('ALTER TABLE students ADD COLUMN profile_locked INTEGER DEFAULT 0').run().catch(() => {});
-  const student = await c.env.DB.prepare('SELECT id, student_uid, name, class_name, section, group_name, roll, session_year, father_name, mother_name, guardian_phone, present_address, blood_group, photo_data, profile_locked FROM students WHERE id = ? AND tenant_id = ? AND is_deleted = 0').bind(sid, tid).first<any>();
+  const tid = u.tenantId, sid = u.userId;
+  await ensureProfileColumn(c.env.DB);
+  const student = await c.env.DB.prepare('SELECT id, student_uid, name, name_bn, class_name, section, group_name, roll, session_year, gender, father_name, mother_name, guardian_phone, present_address, blood_group, photo_url, profile_locked FROM students WHERE id = ? AND tenant_id = ? AND is_deleted = 0').bind(sid, tid).first<any>();
   if (!student) return c.json({ error: 'Student not found' }, 404);
   const [notices, exams, results] = await Promise.all([
-    safeAll(c.env.DB, 'SELECT id, title, published_date, image_data FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 30', tid),
-    safeAll(c.env.DB, 'SELECT * FROM exams WHERE tenant_id = ? AND is_published = 1 ORDER BY rowid DESC', tid),
-    safeAll(c.env.DB, 'SELECT * FROM marks WHERE tenant_id = ? AND student_id = ?', tid, sid)
+    safeAll(c.env.DB, 'SELECT id, title, published_date FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 30', tid),
+    safeAll(c.env.DB, 'SELECT id, exam_name, exam_type, session_year, class_name, is_published FROM exams WHERE tenant_id = ? AND is_published = 1 ORDER BY rowid DESC', tid),
+    safeAll(c.env.DB, 'SELECT r.*, st.subject_name, e.exam_name FROM subject_result_records r JOIN exam_mark_structures st ON r.structure_id = st.id JOIN exams e ON r.exam_id = e.id WHERE r.tenant_id = ? AND r.student_id = ? AND e.is_published = 1 ORDER BY r.rowid DESC', tid, sid)
   ]);
   return c.json({ student, notices, exams, results });
 });
 
+// One-time profile update. Mobile number and Student ID are NEVER editable.
 portalsApp.post('/student/profile', async (c) => {
   const u = c.get('user');
   if (u.role !== 'student') return c.json({ error: 'Student access only' }, 403);
-  const tid = u.tenantId, sid = u.studentId || u.userId;
-  await c.env.DB.prepare('ALTER TABLE students ADD COLUMN profile_locked INTEGER DEFAULT 0').run().catch(() => {});
+  const tid = u.tenantId, sid = u.userId;
+  await ensureProfileColumn(c.env.DB);
   const cur = await c.env.DB.prepare('SELECT profile_locked FROM students WHERE id = ? AND tenant_id = ? AND is_deleted = 0').bind(sid, tid).first<any>();
   if (!cur) return c.json({ error: 'Student not found' }, 404);
   if (Number(cur.profile_locked) === 1) return c.json({ error: 'Profile is locked. Contact Principal to unlock.' }, 403);
@@ -194,8 +203,7 @@ portalsApp.post('/student/profile', async (c) => {
 portalsApp.post('/student/:id/unlock-profile', async (c) => {
   const u = c.get('user');
   if (!['institution_admin', 'principal', 'super_admin'].includes(u.role)) return c.json({ error: 'Principal/Admin only' }, 403);
-  await c.env.DB.prepare('ALTER TABLE students ADD COLUMN profile_locked INTEGER DEFAULT 0').run().catch(() => {});
+  await ensureProfileColumn(c.env.DB);
   await c.env.DB.prepare('UPDATE students SET profile_locked = 0 WHERE id = ? AND tenant_id = ?').bind(c.req.param('id'), u.tenantId).run();
   return c.json({ ok: true, profile_locked: 0 });
-});
 });
