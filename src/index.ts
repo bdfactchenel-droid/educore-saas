@@ -8,6 +8,7 @@ import { academicProApp } from './routes/academic_pro';
 import { examSuiteApp } from './routes/exam_suite';
 import { studentSuiteApp } from './routes/student_suite';
 import { settingsProApp } from './routes/settings_pro';
+import { webApp } from './routes/website';
 import { brandingApp } from './routes/branding';
 import { pwaIconsApp } from './routes/pwa_icons';
 
