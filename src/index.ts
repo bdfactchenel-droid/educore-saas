@@ -1050,6 +1050,8 @@ app.use('/api/student-suite/*', requireAuth);
 app.route('/api/student-suite', studentSuiteApp);
 app.use('/api/settings-pro/*', requireAuth);
 app.route('/api/settings-pro', settingsProApp);
+app.use('/api/website/*', requireAuth);
+app.route('/api/website', webApp);
 app.use('/api/branding/all', requireAuth);
 app.use('/api/branding/logo', requireAuth);
 app.use('/api/branding/signature', requireAuth);
