@@ -74,7 +74,7 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
   const [noticesRes, blocksRes, staffRes, stdCountRow, sessionsRes, classesRes, examsRes, brandRow, sigRow] = await Promise.all([
     db.prepare('SELECT id, title, published_date, image_data FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 25').bind(t.id).all<any>().catch(() => db.prepare('SELECT id, title, published_date FROM notices WHERE tenant_id = ? ORDER BY rowid DESC LIMIT 25').bind(t.id).all<any>().catch(() => ({ results: [] }))),
     db.prepare('SELECT id, title, content FROM custom_web_blocks WHERE tenant_id = ? ORDER BY rowid ASC').bind(t.id).all<any>().catch(() => ({ results: [] })),
-    db.prepare('SELECT name, designation, subject, photo_data, phone FROM staff WHERE tenant_id = ? ORDER BY rowid ASC LIMIT 40').bind(t.id).all<any>().catch(() => db.prepare('SELECT name, designation FROM staff WHERE tenant_id = ? ORDER BY rowid ASC LIMIT 40').bind(t.id).all<any>().catch(() => ({ results: [] }))),
+    db.prepare("SELECT name, designation, subject, photo_data, phone FROM staff WHERE tenant_id = ? ORDER BY rowid ASC LIMIT 40").bind(t.id).all<any>().catch(() => db.prepare('SELECT name, designation FROM staff WHERE tenant_id = ? ORDER BY rowid ASC LIMIT 40').bind(t.id).all<any>().catch(() => ({ results: [] }))),
     db.prepare("SELECT COUNT(*) as cnt FROM students WHERE tenant_id = ? AND is_deleted = 0 AND status = 'Active'").bind(t.id).first<any>().catch(() => ({ cnt: 0 })),
     db.prepare('SELECT session_name, is_current, status FROM academic_sessions WHERE tenant_id = ? ORDER BY is_current DESC, session_name DESC').bind(t.id).all<any>().catch(() => ({ results: [] })),
     db.prepare('SELECT class_name FROM master_classes WHERE tenant_id = ? ORDER BY sort_order ASC, class_name ASC').bind(t.id).all<any>().catch(() => ({ results: [] })),
@@ -133,7 +133,7 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
           </div>
           <div class="panel pad-24">
             <div class="principal-head">
-              <img src="${esc(principalPhoto)}" onerror="this.src='/logo.svg'" alt="" style="object-fit:cover;border-radius:6px">
+              <img src="${esc(principalPhoto)}" onerror="this.src='/logo.svg'" alt="Principal" style="object-fit:cover">
               <div><small>PRINCIPAL'S DESK</small><h3>${esc(principalName)}</h3><div class="muted">${esc(t.name)}</div></div>
             </div>
             <p class="quote">“${esc(principalMsg)}”</p>
@@ -210,11 +210,12 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
       <section class="page-head"><div class="container"><h1>About ${esc(t.name)}</h1><p>${t.eiin ? 'EIIN: ' + esc(t.eiin) + ' • ' : ''}${esc(t.address || 'Bangladesh')}</p></div></section>
       <section class="section"><div class="container">
         <div class="split-2">
-          <div class="panel pad-24">
-            <h3 style="margin-bottom:10px">Principal's Message</h3>
+          <div class="panel pad-24" style="text-align:center">
+            <img src="${esc(principalPhoto)}" onerror="this.src='/logo.svg'" alt="Principal" style="width:130px;height:130px;object-fit:cover;border:3px solid var(--plum);border-radius:50%;margin:0 auto 10px;display:block">
+            <h3 style="margin-bottom:2px">${esc(principalName)}</h3>
+            <div class="muted" style="margin-bottom:10px">${esc(t.name)}</div>
             <p class="quote">“${esc(principalMsg)}”</p>
-            <div style="margin-top:14px;font-weight:700">${esc(principalName)}</div>
-            <div class="muted">${esc(t.name)}</div>
+            <div style="margin-top:14px">${sigRow?.sig_data ? `<img src="${esc(sigRow.sig_data)}" style="max-height:36px">` : ''}</div>
           </div>
           <div class="panel pad-24">
             <h3 style="margin-bottom:12px">Institution Overview</h3>
@@ -226,15 +227,19 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
         </div>
         ${staffList.length ? (() => {
           const isLec = (d: string) => /lecturer|প্রভাষক/i.test(d || '');
-          const isSen = (d: string) => /senior|সিনিয়র|সহযোগী|প্রধান/i.test(d || '');
+          const isSen = (d: string) => /senior|সিনিয়র|সহযোগী|প্রধান/i.test(d || '');
           const isAsst = (d: string) => /assistant|সহকারী/i.test(d || '');
           const groups = [
             { title: 'প্রভাষক (Lecturers)', items: staffList.filter((s: any) => isLec(s.designation)) },
-            { title: 'সিনিয়র শিক্ষক (Senior Teachers)', items: staffList.filter((s: any) => !isLec(s.designation) && isSen(s.designation)) },
+            { title: 'সিনিয়র শিক্ষক (Senior Teachers)', items: staffList.filter((s: any) => !isLec(s.designation) && isSen(s.designation)) },
             { title: 'সহকারী শিক্ষক (Assistant Teachers)', items: staffList.filter((s: any) => !isLec(s.designation) && !isSen(s.designation) && isAsst(s.designation)) },
             { title: 'অন্যান্য শিক্ষক ও স্টাফ (Other Faculty & Staff)', items: staffList.filter((s: any) => !isLec(s.designation) && !isSen(s.designation) && !isAsst(s.designation)) }
           ].filter(g => g.items.length);
-          return groups.map(g => `<h2 class="sec-h" style="margin-top:28px">${g.title}</h2><div class="faculty-grid">${g.items.map((st: any) => `<div class="faculty-card"><div class="avatar">${esc((st.name || 'T').charAt(0).toUpperCase())}</div><div><b>${esc(st.name)}</b><div class="muted" style="font-size:12.5px">${esc(st.designation || 'Teacher')}${st.subject ? ' • ' + esc(st.subject) : ''}</div>${st.phone ? `<div style="font-size:12px;margin-top:2px"><a href="tel:${esc(st.phone)}" style="color:var(--brand);text-decoration:none;font-weight:600">📞 ${esc(st.phone)}</a></div>` : ''}</div></div>`).join('')}</div>`).join('');
+          return groups.map(g => `<h2 class="sec-h" style="margin-top:28px">${g.title}</h2><div class="faculty-grid">${g.items.map((st: any) => {
+            const photo = st.photo_data && String(st.photo_data).startsWith('data:image/') ? st.photo_data : '';
+            const avatar = photo ? `<img class="staff-img" src="${esc(photo)}" alt="" loading="lazy">` : `<div class="avatar">${esc((st.name || 'T').charAt(0).toUpperCase())}</div>`;
+            return `<div class="faculty-card">${avatar}<div><b>${esc(st.name)}</b><div class="muted" style="font-size:12.5px">${esc(st.designation || 'Teacher')}${st.subject ? ' • ' + esc(st.subject) : ''}</div>${st.phone ? `<div style="font-size:12px;margin-top:2px"><a href="tel:${esc(st.phone)}" style="color:var(--plum);text-decoration:none;font-weight:600">📞 ${esc(st.phone)}</a></div>` : ''}</div></div>`;
+          }).join('')}</div>`).join('');
         })() : ''}
         <div class="panel pad-24" style="margin-top:34px;border-top-color:#065F46">
           <h3 style="margin-bottom:12px">জাতীয় জরুরি সেবা ও হেল্পলাইন (Bangladesh Govt.)</h3>
@@ -300,8 +305,8 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
     .notice-list li{display:flex;gap:12px;padding:12px 18px;border-bottom:1px solid #F1EDF3;align-items:center}
     .date-pill{min-width:46px;text-align:center;padding:3px 6px;background:var(--plum-tint);border:1px solid #E5DFEA}
     .date-pill b{display:block;font-size:15px;color:var(--plum)}.date-pill span{display:block;font-size:10px;font-weight:700;color:var(--muted)}
-    .principal-head{display:flex;gap:14px;align-items:center;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
-    .principal-head img{width:56px;height:56px;object-fit:contain;border:1px solid var(--line);padding:3px}
+    .principal-head{display:flex;flex-direction:column;gap:12px;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line);text-align:center}
+    .principal-head img{width:110px;height:110px;object-fit:cover;border:3px solid var(--plum);border-radius:50%;padding:0;margin:0 auto}
     .principal-head small{font-size:11px;font-weight:700;color:var(--plum)}
     .quote{font-size:15.5px;line-height:1.75;color:#2A2230;white-space:pre-line}
     .text-link{color:var(--plum);font-weight:700;font-size:13.5px;text-decoration:underline}
@@ -315,6 +320,7 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
     .stat-row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #F1EDF3}
     .faculty-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
     .faculty-card{background:#FFF;border:1px solid var(--line);padding:14px;display:flex;gap:12px;align-items:center}
+    .faculty-card .staff-img{width:56px;height:56px;object-fit:cover;border-radius:50%;border:2px solid var(--plum);flex-shrink:0}
     .avatar{width:40px;height:40px;background:var(--plum);color:#FFF;font-weight:800;display:flex;align-items:center;justify-content:center;border-radius:3px;flex-shrink:0}
     .hl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
     .hl-card{display:flex;justify-content:space-between;align-items:center;padding:12px;background:var(--bg-soft);border:1px solid var(--line);border-left:4px solid var(--hl)}
