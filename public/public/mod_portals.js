@@ -95,7 +95,7 @@ window.EduCorePortals = {
             <div><label>Mobile</label><b>${esc(s.guardian_phone || '-')}</b></div>
             <div><label>Address</label><b>${esc(s.present_address || '-')}</b></div>
           </div>
-          <p style="margin-top:10px;font-size:12px;color:var(--ec-muted)">${tr('Your profile is locked. Contact the Principal to unlock if changes are needed.', 'আপনার প্রোফাইল লক করা আছে। পরিবর্তনের প্রয়োজন হলে প্রিন্সিপালের সাথে যোগাযোগ করুন।')}</p>
+          <p style="margin-top:10px;font-size:12px;color:var(--ec-muted)">${tr('Your profile is locked. Contact the Principal to unlock if changes are needed.', 'আপনার প্রোফাইল লক করা আছে। পরিবর্তনের প্রয়োজন হলে প্রিন্সিপালের সাথে যোগাযোগ করুন।')}</p>
         ` : `
           <form onsubmit="EduCorePortals.saveStudentProfile(event)" style="margin-top:10px">
             <div class="ec-grid">
@@ -118,12 +118,12 @@ window.EduCorePortals = {
               <tbody>
                 ${results.map(r => {
                   const ex = exams.find(e => e.id === r.exam_id);
-                  return `<tr><td><b>${esc(ex?.exam_name || 'Exam')}</b></td><td>${esc(r.subject_name || r.subject || '-')}</td><td><b>${esc(r.obtained_marks ?? r.total_marks ?? '-')}</b></td><td>${esc(r.grade || '-')} ${r.gpa ? '(' + esc(r.gpa) + ')' : ''}</td></tr>`;
+                  return `<tr><td><b>${esc(ex?.exam_name || r.exam_name || 'Exam')}</b></td><td>${esc(r.subject_name || '-')}</td><td><b>${esc(r.total_obtained ?? '-')}</b> / ${esc(r.total_full ?? '-')}</td><td>${esc(r.grade || '-')} ${r.gpa ? '(' + Number(r.gpa).toFixed(2) + ')' : ''}</td></tr>`;
                 }).join('')}
               </tbody>
             </table>
           </div>
-        ` : `<p style="margin-top:8px;color:var(--ec-muted)">${tr('No published results available yet.', 'এখনও কোনো ফলাফল প্রকাশিত হয়নি।')}</p>`}
+        ` : `<p style="margin-top:8px;color:var(--ec-muted)">${tr('No published results available yet.', 'এখনও কোনো ফলাফল প্রকাশিত হয়নি।')}</p>`}
       </div>
 
       <div class="ec-card">
@@ -133,15 +133,12 @@ window.EduCorePortals = {
             ${notices.map(n => `
               <div style="padding:10px 12px;border:1px solid var(--ec-border);border-radius:6px;background:#FAF8FB">
                 <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(n.title)}</b><small style="color:var(--ec-muted)">${esc(n.published_date || '')}</small></div>
-                ${n.image_data && String(n.image_data).startsWith('data:image/') ? `<img src="${esc(n.image_data)}" loading="lazy" style="max-width:360px;width:100%;max-height:180px;object-fit:cover;border-radius:6px;margin-top:8px">` : ''}
               </div>
             `).join('')}
           </div>
-        ` : `<p style="margin-top:8px;color:var(--ec-muted)">${tr('No notices published yet.', 'এখনও কোনো নোটিশ প্রকাশিত হয়নি।')}</p>`}
+        ` : `<p style="margin-top:8px;color:var(--ec-muted)">${tr('No notices published yet.', 'এখনও কোনো নোটিশ প্রকাশিত হয়নি।')}</p>`}
       </div>
     `;
-    if (role === 'student' || role === 'parent') return this.renderStudentParentPortal(this.data);
-    return this.renderTeacherPortal(this.data);
   },
 
   renderStudentParentPortal(p) {
@@ -378,27 +375,7 @@ window.EduCorePortals = {
             <select name="studentId" required><option value="">-- Select Student --</option>${stdOpts}</select>
             <button class="btn btn-outline" style="margin-top:10px;width:100%">Save Link</button>
           </form>
-
-          <hr style="margin:14px 0;border:none;border-top:1px solid var(--ec-border)">
-          <h4>Preview Student / Parent Portal</h4>
-          <div style="display:flex;gap:8px;margin-top:8px">
-            <select id="epPreviewSel"><option value="">-- Pick Student to Preview --</option>${stdOpts}</select>
-            <button class="btn btn-primary btn-sm" onclick="EduCorePortals.previewStudentId=document.getElementById('epPreviewSel').value;EduCorePortals.ensureData(true).then(()=>window.EC.renderApp())">Preview</button>
-          </div>
         </div>
-      </div>
-
-      ${this.previewStudentId && this.data ? `<div class="ec-card" style="border:2px solid var(--ec-teal)"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>Live Student Portal Preview</b><button class="btn btn-danger btn-sm" onclick="EduCorePortals.previewStudentId='';EduCorePortals.ensureData(true).then(()=>window.EC.renderApp())">Close Preview</button></div>${this.renderStudentParentPortal(this.data)}</div>` : ''}
-
-      <div class="ec-card">
-        <h3>Portal Accounts & Linked Profiles</h3>
-        <div class="ec-table-wrap" style="margin-top:8px"><table>
-          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Linked Student / Class</th></tr></thead>
-          <tbody>${users.map(u => {
-            const lk = links.find(l => l.user_id === u.id);
-            return `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td><span class="badge badge-ok">${esc(u.role)}</span></td><td>${lk?.student_uid ? `${esc(lk.student_uid)} (${esc(lk.class_name)})` : (lk?.class_name || '-')}</td></tr>`;
-          }).join('')}</tbody>
-        </table></div>
       </div>
     `;
   },
