@@ -143,6 +143,13 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
             </div>
           </div>
         </div>
+
+        <div class="stats-band">
+          <div><b>${studentCount}+</b><span>Active Students</span></div>
+          <div><b>${staffList.length}</b><span>Faculty &amp; Staff</span></div>
+          <div><b>${notices.length}</b><span>Official Notices</span></div>
+          <div><b>${pubExams.length}</b><span>Published Exams</span></div>
+        </div>
       </div></section>
       ${webBlocks.length ? `<section class="section section-alt"><div class="container"><h2 class="sec-h">Campus Highlights</h2><div class="cards-3">${webBlocks.map((b: any) => `<div class="panel pad-24"><h3 style="margin-bottom:8px">${esc(b.title)}</h3><p class="muted" style="white-space:pre-line">${esc(b.content)}</p></div>`).join('')}</div></div></section>` : ''}`;
   } else if (page === 'notices') {
@@ -261,27 +268,35 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
     body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Hind Siliguri',sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.6}
     a{color:inherit;text-decoration:none}
     .container{max-width:1140px;margin:0 auto;padding:0 20px}
-    .topbar{background:var(--bg-soft);border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted);padding:6px 0}
+    .topbar{background:#1B1420;border-bottom:1px solid rgba(255,255,255,.08);font-size:12.5px;color:#C9BFD1;padding:7px 0}
+    .topbar a{color:#E9D5F0;font-weight:600}
+    .topbar b{color:#FFF}
     .topbar-in{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-    .header{background:#FFF;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:50}
-    .header-in{display:flex;justify-content:space-between;align-items:center;min-height:70px;padding:8px 0;gap:14px}
+    .header{background:#FFF;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:50;box-shadow:0 1px 14px rgba(36,10,39,.06)}
+    .header-in{display:flex;justify-content:space-between;align-items:center;min-height:78px;padding:8px 0;gap:14px}
     .brand{display:flex;align-items:center;gap:12px;min-width:0}
     .brand img{width:46px;height:46px;object-fit:contain;border:1px solid var(--line);padding:3px;background:#FFF;flex-shrink:0}
     .brand-name{font-size:clamp(16px,2vw,21px);font-weight:800;color:var(--plum-ink);line-height:1.2}
     .brand-sub{font-size:12px;color:var(--muted)}
-    .nav{display:flex;align-items:center;gap:16px}
-    .nav a{font-size:14px;font-weight:600;color:var(--ink);padding:4px 2px}
+    .nav{display:flex;align-items:center;gap:20px}
+    .nav a{font-size:14px;font-weight:600;color:var(--ink);padding:6px 2px;position:relative}
+    .nav a::after{content:'';position:absolute;left:0;bottom:0;width:0;height:2.5px;background:var(--plum);transition:width .22s ease}
+    .nav a:hover::after,.nav a.active::after{width:100%}
     .nav a.active,.nav a:hover{color:var(--plum)}
     .menu-btn{display:none;background:#FFF;border:1px solid var(--line);padding:6px 10px;font-size:16px;cursor:pointer}
-    .btn{display:inline-flex;align-items:center;justify-content:center;padding:10px 18px;font:inherit;font-size:13.5px;font-weight:700;border-radius:3px;border:1.5px solid transparent;cursor:pointer;white-space:nowrap}
+    .btn{display:inline-flex;align-items:center;justify-content:center;padding:11px 20px;font:inherit;font-size:13.5px;font-weight:700;border-radius:6px;border:1.5px solid transparent;cursor:pointer;white-space:nowrap;transition:transform .15s,box-shadow .15s}
+    .btn:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(36,10,39,.14)}
     .btn-sm{padding:6px 12px;font-size:12.5px}
     .btn-plum{background:var(--plum);color:#FFF;border-color:var(--plum)}
     .btn-outline{background:#FFF;color:var(--ink);border-color:var(--plum)}
     .btn-ghost{background:rgba(255,255,255,.12);color:#FFF;border-color:rgba(255,255,255,.65)}
-    .hero{background:linear-gradient(125deg,#190C1D 0%,#2D1233 50%,var(--plum) 100%);color:#FFF;padding:56px 0}
-    .hero-kicker{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#E9D5F0;margin-bottom:10px}
-    .hero h1{font-size:clamp(28px,4vw,46px);font-weight:800;line-height:1.15;margin-bottom:12px}
-    .hero-sub{font-size:16px;color:#ECE7EF;max-width:600px;margin-bottom:24px}
+    .hero{background:radial-gradient(1100px 500px at 85% -10%,rgba(255,255,255,.14),transparent 60%),linear-gradient(125deg,#120A16 0%,#2D1233 55%,var(--plum) 100%);color:#FFF;padding:96px 0;position:relative;overflow:hidden}
+    .hero::after{content:'';position:absolute;inset:auto -80px -140px auto;width:420px;height:420px;border:1px solid rgba(255,255,255,.12);border-radius:50%}
+    .hero-kicker{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:#E9D5F0;margin-bottom:12px;display:inline-flex;align-items:center;gap:8px}
+    .hero-kicker::before{content:'';width:26px;height:2px;background:#E9D5F0;display:inline-block}
+    .hero h1{font-size:clamp(30px,4.4vw,50px);font-weight:800;line-height:1.12;margin-bottom:14px;letter-spacing:-.01em;animation:heroIn .6s ease both}
+    @keyframes heroIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+    .hero-sub{font-size:17px;color:#ECE7EF;max-width:620px;margin-bottom:26px;line-height:1.7}
     .hero-actions{display:flex;gap:10px;flex-wrap:wrap}
     .page-head{background:linear-gradient(125deg,#190C1D,var(--plum));color:#FFF;padding:34px 0}
     .page-head h1{font-size:clamp(24px,3vw,34px);font-weight:800}
@@ -291,14 +306,19 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
     .ticker-tag{background:var(--plum);color:#FFF;font-size:11px;font-weight:800;padding:8px 14px;flex-shrink:0}
     .ticker-track{flex:1;overflow:hidden;white-space:nowrap;padding:6px 14px;color:var(--plum-ink);font-weight:600}
     .ticker-move{display:inline-block;padding-left:100%;animation:tkr 34s linear infinite}@keyframes tkr{0%{transform:translateX(0)}100%{transform:translateX(-100%)}}
-    .section{padding:42px 0}.section-alt{background:var(--bg-soft);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-    .sec-h{font-size:22px;font-weight:800;color:var(--plum-ink);margin-bottom:18px}
+    .section{padding:56px 0}.section-alt{background:var(--bg-soft);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+    .sec-h{font-size:24px;font-weight:800;color:var(--plum-ink);margin-bottom:22px;position:relative;padding-left:16px}
+    .sec-h::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:5px;border-radius:3px;background:var(--plum)}
     .cards-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
-    .quick-card{background:#FFF;border:1px solid var(--line);border-top:4px solid var(--plum);padding:20px;display:flex;flex-direction:column;gap:8px;transition:transform .15s}
-    .quick-card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(36,10,39,.07)}
+    .quick-card{background:#FFF;border:1px solid var(--line);border-top:4px solid var(--plum);padding:24px;display:flex;flex-direction:column;gap:8px;transition:transform .18s,box-shadow .18s;border-radius:8px}
+    .quick-card:hover{transform:translateY(-4px);box-shadow:0 14px 30px rgba(36,10,39,.1)}
     .quick-card b{font-size:17px;color:var(--plum-ink)}.quick-card span{font-size:13.5px;color:var(--muted)}.quick-card u{color:var(--plum);font-weight:700;font-size:13px}
     .split-2{display:grid;grid-template-columns:1fr 1fr;gap:24px}
-    .panel{background:#FFF;border:1px solid var(--line);border-top:3px solid var(--plum)}
+    .panel{background:#FFF;border:1px solid var(--line);border-top:3px solid var(--plum);border-radius:8px;overflow:hidden}
+    .stats-band{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:34px}
+    .stats-band>div{background:#1B1420;color:#FFF;padding:24px 18px;text-align:center}
+    .stats-band b{display:block;font-size:30px;font-weight:800;color:#FFF;line-height:1.1}
+    .stats-band span{font-size:12.5px;color:#C9BFD1;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
     .pad-24{padding:22px}
     .panel-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
     .notice-list{list-style:none}
@@ -331,7 +351,8 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
     .board-marks{width:100%;border-collapse:collapse;margin-top:14px;font-size:13.5px}
     .board-marks th{background:#1E293B;color:#FFF;padding:8px 10px;text-align:left;border:1px solid #1E293B}
     .board-marks td{padding:7px 10px;border:1px solid #CBD5E1}
-    .footer{background:var(--bg-soft);border-top:1px solid var(--line);padding:26px 0;font-size:13px;color:var(--muted)}
+    .footer{background:#1B1420;border-top:1px solid var(--line);padding:36px 0;font-size:13px;color:#C9BFD1}
+    .footer b{color:#FFF}.footer a{color:#E9D5F0;font-weight:600}
     .footer-in{display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px;align-items:center}
     @media(max-width:860px){.split-2,.grid-2{grid-template-columns:1fr}.nav{display:none;position:absolute;top:100%;left:0;right:0;background:#FFF;flex-direction:column;align-items:flex-start;padding:14px 20px;border-bottom:2px solid var(--plum)}.nav.open{display:flex}.menu-btn{display:inline-block}}
     @media print{body *{visibility:hidden}#transcriptPrintZone,#transcriptPrintZone *{visibility:visible}#transcriptPrintZone{position:absolute;left:0;top:0;width:100%;background:#FFF}.no-print{display:none!important}}
@@ -359,7 +380,7 @@ async function renderSchoolShell(c: any, sub: string, page: 'home' | 'notices' |
   <main>${mainHtml}</main>
 
   <footer class="footer"><div class="container footer-in">
-    <div><b style="color:var(--ink)">${esc(t.name)}</b> • ${esc(t.address || '')} ${t.eiin ? '• EIIN: ' + esc(t.eiin) : ''}</div>
+    <div><b style="color:#FFF">${esc(t.name)}</b> • ${esc(t.address || '')} ${t.eiin ? '• EIIN: ' + esc(t.eiin) : ''}</div>
     <div>© ${new Date().getFullYear()} ${esc(t.name)}</div>
   </div></footer>
 
